@@ -33,7 +33,7 @@ async function proxyApi(request, response, requestUrl) {
   }
 
   const headers = {};
-  for (const name of ["accept", "authorization", "content-type"]) {
+  for (const name of ["accept", "authorization", "content-type", "x-company-id", "idempotency-key"]) {
     if (request.headers[name]) headers[name] = request.headers[name];
   }
 

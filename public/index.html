@@ -57,6 +57,10 @@
             <div id="breadcrumbs" class="breadcrumbs">Workspace <span>/</span> <strong>Tổng quan</strong></div>
           </div>
           <div class="topbar-right">
+            <div id="company-switcher-wrap" class="company-switcher" hidden>
+              <label class="sr-only" for="company-switcher">Công ty làm việc</label>
+              <select id="company-switcher" class="select-control" aria-label="Chọn công ty làm việc"></select>
+            </div>
             <span class="today-label" id="today-label"></span>
             <span class="topbar-divider"></span>
             <div class="top-user"><div class="avatar avatar-small" id="top-avatar">U</div><span id="top-user-name">Người dùng</span></div>
@@ -69,6 +73,6 @@
 
     <div id="modal-root"></div>
     <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
-    <script src="/app.js" defer></script>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>
