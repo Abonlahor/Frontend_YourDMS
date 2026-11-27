@@ -1,7 +1,8 @@
 import {
-  $, api, escapeHtml, formatValue, getValue, normalizeArray,
+  $, api, escapeHtml, formatValue, getDefaultCurrencyCode, getValue, normalizeArray,
   state, getCurrentWeekRange, isValidDateRange, diffDays, formatDateDisplay, formatDateInput, isMtEmployee
 } from "./core.js";
+import { t } from "./i18n.js";
 import { pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
 import { renderDataTable, selectOptionsHtml } from "./ui-table.js";
 
@@ -15,7 +16,7 @@ export async function renderDashboard(content) {
     <div class="panel dashboard-filter-panel">
       <div class="toolbar-left">
         <select id="dashboard-range" class="filter-control" aria-label="Khoảng thời gian">
-          <option value="week" ${state.dashboardRange === "week" ? "selected" : ""}>Tuần hiện tại (Thứ 2 - Chủ nhật)</option>
+          <option value="week" ${state.dashboardRange === "week" ? "selected" : ""}>Tuần hiện tại (thứ 2 - chủ nhật)</option>
           <option value="today" ${state.dashboardRange === "today" ? "selected" : ""}>Hôm nay</option>
           <option value="7" ${state.dashboardRange === "7" ? "selected" : ""}>7 ngày gần nhất</option>
           <option value="30" ${state.dashboardRange === "30" ? "selected" : ""}>30 ngày gần nhất</option>
@@ -30,12 +31,12 @@ export async function renderDashboard(content) {
     <div class="stats-grid" id="dashboard-stats">${[0, 1, 2, 3, 4].map(() => `<div class="stat-card"><div class="skeleton" style="height:13px;width:62%"></div><div class="skeleton" style="height:27px;width:48%;margin-top:18px"></div><div class="skeleton" style="height:10px;width:72%;margin-top:8px"></div></div>`).join("")}</div>
     <div class="dashboard-grid">
       <section class="panel"><div class="panel-header"><div><h2>Giá trị đơn GT theo ngày</h2><div id="dashboard-chart-period" class="panel-subtitle"></div></div></div><div id="dashboard-chart" class="chart-area"><div class="loading-state">Đang tải báo cáo...</div></div><div class="chart-legend"><span class="legend-key"><span class="legend-dot"></span> Sell-out (GT)</span><span class="legend-key"><span class="legend-dot alt"></span> Sell-in (GT)</span></div></section>
-      <section class="panel"><div class="panel-header"><div><h2>Cần xử lý & Chỉ số nhanh</h2><div class="panel-subtitle">Truy cập nhanh các phân hệ</div></div></div>
+      <section class="panel"><div class="panel-header"><div><h2>Cần xử lý &amp; chỉ số nhanh</h2><div class="panel-subtitle">Truy cập nhanh các phân hệ</div></div></div>
         <div class="quick-list">
-          <button class="quick-item" data-page="approvals" type="button"><span class="quick-icon">✓</span><span class="quick-copy"><strong>Phê duyệt DOA chờ xử lý</strong><small>Outlet, Lead, Tuyến, Lịch công tác</small></span><span class="quick-count" id="dash-pending-approvals">—</span></button>
-          <button class="quick-item" data-page="sellout" type="button"><span class="quick-icon">▤</span><span class="quick-copy"><strong>Đơn Sell-out đang mở / chờ duyệt</strong><small>Kênh GT</small></span><span class="quick-count" id="dash-open-sellout">—</span></button>
+          <button class="quick-item" data-page="approvals" type="button"><span class="quick-icon">✓</span><span class="quick-copy"><strong>Phê duyệt DOA chờ xử lý</strong><small>Outlet, lead, tuyến, lịch công tác</small></span><span class="quick-count" id="dash-pending-approvals">—</span></button>
+          <button class="quick-item" data-page="sellout" type="button"><span class="quick-icon">▤</span><span class="quick-copy"><strong>Đơn sell-out đang mở / chờ duyệt</strong><small>Kênh GT</small></span><span class="quick-count" id="dash-open-sellout">—</span></button>
           <button class="quick-item" data-page="outlets" type="button"><span class="quick-icon">⌂</span><span class="quick-copy"><strong>Điểm bán hoạt động (GT / MT)</strong><small id="dash-outlet-split">Đang tải...</small></span><span class="quick-count" id="dash-active-outlets">—</span></button>
-          <button class="quick-item" data-page="visits" type="button"><span class="quick-icon">⚑</span><span class="quick-copy"><strong>Lượt viếng thăm 30 ngày</strong><small>GT & MT</small></span><span class="quick-count" id="dash-visits-30d">—</span></button>
+          <button class="quick-item" data-page="visits" type="button"><span class="quick-icon">⚑</span><span class="quick-copy"><strong>Lượt viếng thăm 30 ngày</strong><small>GT &amp; MT</small></span><span class="quick-count" id="dash-visits-30d">—</span></button>
         </div>
       </section>
     </div>`;
@@ -79,15 +80,15 @@ async function loadDashboardData() {
     const sellOutValue = sellOut.reduce((s, o) => s + Number(getValue(o, "total") || 0), 0);
 
     const cards = [
-      ["Doanh số Sell-out (kỳ lọc)", formatValue(sellOutValue, "total"), "▤", "orange", `${sellOut.length} đơn GT trong kỳ`],
-      ["Giá trị Sell-in (kỳ lọc)", formatValue(sellInValue, "total"), "▧", "green", `${sellIn.length} đơn nhập NPP`],
-      ["NPP & Chuỗi MT", `${overview.distributors ?? 0} / ${overview.chains ?? 0}`, "◎", "", "NPP GT / Chuỗi MT"],
-      ["Nhân sự thị trường", String(overview.activeFieldSales ?? 0), "♙", "", `${overview.pendingDmsReview ?? 0} đơn chờ NPP duyệt`],
-      ["Sell-out 30 ngày", formatValue(Number(overview.sellOutValue30Days || 0), "total"), "▥", "pink", `${overview.openSellOutOrders ?? 0} đơn đang mở`]
+      ["Doanh số sell-out (kỳ lọc)", formatValue(sellOutValue, "total", getDefaultCurrencyCode()), "▤", "orange", t(`${sellOut.length} đơn GT trong kỳ`)],
+      ["Giá trị sell-in (kỳ lọc)", formatValue(sellInValue, "total", getDefaultCurrencyCode()), "▧", "green", t(`${sellIn.length} đơn nhập NPP`)],
+      ["NPP & chuỗi MT", `${overview.distributors ?? 0} / ${overview.chains ?? 0}`, "◎", "", "NPP GT / chuỗi MT"],
+      ["Nhân sự thị trường", String(overview.activeFieldSales ?? 0), "♙", "", t(`${overview.pendingDmsReview ?? 0} đơn chờ NPP duyệt`)],
+      ["Sell-out 30 ngày", formatValue(Number(overview.sellOutValue30Days || 0), "total", getDefaultCurrencyCode()), "▥", "pink", t(`${overview.openSellOutOrders ?? 0} đơn đang mở`)]
     ];
 
     $("#dashboard-stats").innerHTML = cards.map(([label, val, icon, color, note]) =>
-      `<article class="stat-card"><div class="stat-top"><span>${escapeHtml(label)}</span><span class="stat-icon ${color}">${icon}</span></div><div class="stat-number">${escapeHtml(val)}</div><div class="stat-note">${escapeHtml(note)}</div></article>`
+      `<article class="stat-card"><div class="stat-top"><span>${escapeHtml(t(label))}</span><span class="stat-icon ${color}">${icon}</span></div><div class="stat-number">${escapeHtml(val)}</div><div class="stat-note">${escapeHtml(t(note))}</div></article>`
     ).join("");
 
     $("#dash-pending-approvals").textContent = String(normalizeArray(pendingApprovals).length);
@@ -179,26 +180,35 @@ function renderSalesChart(container, { from, to, sellIn, sellOut }) {
     return;
   }
   const max = Math.max(1, ...buckets.map((b) => Math.max(b.sellIn, b.sellOut)));
-  const makePoints = (key) => buckets.map((b, idx) => {
+  const coords = (key) => buckets.map((b, idx) => {
     const x = buckets.length === 1 ? 50 : 2 + (idx / (buckets.length - 1)) * 96;
-    const y = 93 - (b[key] / max) * 76;
-    return `${x},${y}`;
-  }).join(" ");
+    const y = 92 - (b[key] / max) * 76;
+    return [x, y];
+  });
+  const sellOutPts = coords("sellOut");
+  const sellInPts = coords("sellIn");
+  const toPointsStr = (pts) => pts.map(([x, y]) => `${x},${y}`).join(" ");
+  const toAreaStr = (pts) => {
+    if (!pts.length) return "";
+    const firstX = pts[0][0];
+    const lastX = pts[pts.length - 1][0];
+    return `${firstX},94 ${toPointsStr(pts)} ${lastX},94`;
+  };
   const labelIndexes = [...new Set([0, Math.floor((buckets.length - 1) / 2), buckets.length - 1])];
-  container.innerHTML = `<div class="chart-y-labels"><span>${escapeHtml(formatValue(max, "total"))}</span><span>${escapeHtml(formatValue(max * 0.5, "total"))}</span><span>0 ₫</span></div><div class="chart-grid"><span></span><span></span><span></span></div><svg class="chart-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${makePoints("sellOut")}" fill="none" stroke="#5578e6" stroke-width="1.8" vector-effect="non-scaling-stroke"/><polyline points="${makePoints("sellIn")}" fill="none" stroke="#55c5a5" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg><div class="chart-x-labels">${labelIndexes.map((idx) => `<span>${escapeHtml(formatDateDisplay(buckets[idx].key))}</span>`).join("")}</div>`;
+  container.innerHTML = `<div class="chart-y-labels"><span>${escapeHtml(formatValue(max, "total", getDefaultCurrencyCode()))}</span><span>${escapeHtml(formatValue(max * 0.5, "total", getDefaultCurrencyCode()))}</span><span>0</span></div><div class="chart-grid"><span></span><span></span><span></span></div><svg class="chart-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="grad-sellout" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.24"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0.01"/></linearGradient><linearGradient id="grad-sellin" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--chart-alt)" stop-opacity="0.18"/><stop offset="100%" stop-color="var(--chart-alt)" stop-opacity="0.01"/></linearGradient></defs><polygon points="${toAreaStr(sellOutPts)}" fill="url(#grad-sellout)"/><polygon points="${toAreaStr(sellInPts)}" fill="url(#grad-sellin)"/><polyline points="${toPointsStr(sellOutPts)}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><polyline points="${toPointsStr(sellInPts)}" fill="none" stroke="var(--chart-alt)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><div class="chart-x-labels">${labelIndexes.map((idx) => `<span>${escapeHtml(formatDateDisplay(buckets[idx].key))}</span>`).join("")}</div>`;
 }
 
 export async function renderSalesReport(content) {
-  setBreadcrumbs("Báo cáo & Bản đồ");
+  setBreadcrumbs("Báo cáo & bản đồ");
   if (!["grid", "orders", "leads", "birthdays", "maps"].includes(state.tab)) state.tab = "grid";
   const tabs = [
-    { label: "Lưới Sell-out (GT)", value: "grid" },
+    { label: "Lưới sell-out (GT)", value: "grid" },
     { label: "Tổng hợp đơn hàng", value: "orders" },
-    { label: "Phễu CRM Lead", value: "leads" },
-    { label: "Sinh nhật Outlet", value: "birthdays" },
+    { label: "Phễu CRM lead", value: "leads" },
+    { label: "Sinh nhật outlet", value: "birthdays" },
     { label: "Bản đồ GPS", value: "maps" }
   ];
-  content.innerHTML = `${pageHeading("Báo cáo Quản trị & Bản đồ GPS", "Phân tích doanh số GT, tỷ lệ chuyển đổi Lead, sinh nhật điểm bán và tọa độ GPS.")}${renderTabs(tabs, state.tab)}<div id="report-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Báo cáo quản trị & bản đồ GPS", "Phân tích doanh số GT, tỷ lệ chuyển đổi lead, sinh nhật điểm bán và tọa độ GPS.")}${renderTabs(tabs, state.tab)}<div id="report-region">${loadingPanel()}</div>`;
   const region = $("#report-region");
   const today = new Date();
   const prior = new Date(Date.now() - 29 * 86400000);
@@ -257,15 +267,15 @@ export async function renderSalesReport(content) {
       const data = await api("/api/dms/reports/leads");
       const depts = normalizeArray(data.byDepartment || []);
       region.innerHTML = `<div class="stats-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-        <article class="stat-card"><div class="stat-top"><span>Tổng Lead</span></div><div class="stat-number">${data.total ?? 0}</div></article>
-        <article class="stat-card"><div class="stat-top"><span>Đã chuyển đổi Outlet</span></div><div class="stat-number">${data.converted ?? 0}</div><div class="stat-note">Tỷ lệ: ${data.conversionRatePercent ?? 0}%</div></article>
-        <article class="stat-card"><div class="stat-top"><span>Thất bại (Lost)</span></div><div class="stat-number">${data.lost ?? 0}</div></article>
+        <article class="stat-card"><div class="stat-top"><span>Tổng lead</span></div><div class="stat-number">${data.total ?? 0}</div></article>
+        <article class="stat-card"><div class="stat-top"><span>Đã chuyển đổi outlet</span></div><div class="stat-number">${data.converted ?? 0}</div><div class="stat-note">Tỷ lệ: ${data.conversionRatePercent ?? 0}%</div></article>
+        <article class="stat-card"><div class="stat-top"><span>Thất bại (lost)</span></div><div class="stat-number">${data.lost ?? 0}</div></article>
         <article class="stat-card"><div class="stat-top"><span>Thiếu ngày sinh</span></div><div class="stat-number">${data.missingBirthDate ?? 0}</div></article>
       </div><div id="lead-dept-table"></div>`;
       renderDataTable($("#lead-dept-table"), {
         rows: depts,
         disableSearch: true,
-        columns: [["department", "Phòng ban nguồn"], ["count", "Số Lead"], ["converted", "Đã chuyển đổi"]]
+        columns: [["department", "Phòng ban nguồn"], ["count", "Số lead"], ["converted", "Đã chuyển đổi"]]
       });
     } else if (state.tab === "birthdays") {
       const data = await api("/api/dms/reports/birthdays");
@@ -273,10 +283,10 @@ export async function renderSalesReport(content) {
       renderDataTable(region, {
         rows: upcoming,
         columns: [
-          ["code", "Mã Outlet"], ["name", "Tên điểm bán"], ["channel", "Kênh"],
+          ["code", "Mã outlet"], ["name", "Tên điểm bán"], ["channel", "Kênh"],
           ["phone", "Số điện thoại"], ["representativeBirthDate", "Ngày sinh đại diện"]
         ],
-        emptyText: "Không có sinh nhật người đại diện Outlet trong 7 ngày tới."
+        emptyText: "Không có sinh nhật người đại diện outlet trong 7 ngày tới."
       });
     } else if (state.tab === "maps") {
       const mapType = state.filters?.mapType || "visits";
@@ -285,9 +295,9 @@ export async function renderSalesReport(content) {
       const points = mapType === "sales" ? normalizeArray(res.points || []) : normalizeArray(res);
       region.innerHTML = `<div class="table-panel"><div class="table-toolbar"><div class="toolbar-left">
         <select id="map-type" class="filter-control">
-          <option value="visits" ${mapType === "visits" ? "selected" : ""}>Bản đồ Viếng thăm (GT & MT)</option>
-          <option value="sales" ${mapType === "sales" ? "selected" : ""}>Bản đồ Doanh số điểm bán (GT)</option>
-          <option value="attendance" ${mapType === "attendance" ? "selected" : ""}>Bản đồ Chấm công GPS</option>
+          <option value="visits" ${mapType === "visits" ? "selected" : ""}>Bản đồ viếng thăm (GT &amp; MT)</option>
+          <option value="sales" ${mapType === "sales" ? "selected" : ""}>Bản đồ doanh số điểm bán (GT)</option>
+          <option value="attendance" ${mapType === "attendance" ? "selected" : ""}>Bản đồ chấm công GPS</option>
         </select></div><span class="cell-secondary">${points.length} tọa độ GPS từ API</span></div>
         <div class="map-layout"><div class="map-placeholder"><div class="map-message">Hiển thị tọa độ GPS trả về trực tiếp từ API (${escapeHtml(mapType)}).</div>${points.slice(0, 24).map((p, idx) => {
           const lat = Number(p.latitude ?? p.checkInLatitude ?? 0);

@@ -3,10 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f5f7fb">
-    <meta name="description" content="YourDMS - Không gian quản trị kinh doanh và vận hành">
-    <title>YourDMS — Không gian làm việc</title>
+    <meta name="theme-color" content="#f8fafc">
+    <meta name="description" content="YourDMS - Nền tảng quản trị hệ thống phân phối đa công ty GT & MT">
+    <title>YourDMS — Không gian quản trị phân phối</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
@@ -15,18 +18,30 @@
         <div class="brand-mark">Y</div>
         <span>Your<span class="brand-light">DMS</span></span>
       </div>
+      <div class="login-lang">
+        <label class="sr-only" for="login-lang-switcher">Chọn ngôn ngữ</label>
+        <select id="login-lang-switcher" class="lang-select" aria-label="Chọn ngôn ngữ">
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+        </select>
+      </div>
       <section class="login-card">
-        <div class="eyebrow">KHÔNG GIAN LÀM VIỆC</div>
+        <div class="eyebrow">Cổng quản trị phân phối doanh nghiệp</div>
         <h1>Chào mừng trở lại</h1>
-        <p>Đăng nhập để tiếp tục quản lý hoạt động kinh doanh.</p>
-        <p id="login-config-note" class="form-error" hidden>API chưa được cấu hình. Hãy đặt API_BASE_URL rồi khởi động lại ứng dụng.</p>
+        <p>Đăng nhập để quản lý hoạt động kinh doanh, hệ thống phân phối, kho vận &amp; CRM đa công ty.</p>
+        <p id="login-config-note" class="form-error" hidden>API chưa được cấu hình. Hãy đặt API_BASE_URL trỏ tới backend rồi khởi động lại ứng dụng.</p>
         <form id="login-form">
           <label>Tên đăng nhập<input name="userName" autocomplete="username" required placeholder="Nhập tên đăng nhập"></label>
-          <label>Mật khẩu<div class="password-field"><input name="password" type="password" autocomplete="current-password" required placeholder="Nhập mật khẩu"><button class="password-toggle" type="button" data-action="toggle-password" aria-label="Hiện mật khẩu">Hiện</button></div></label>
+          <label>Mật khẩu
+            <div class="password-field">
+              <input name="password" type="password" autocomplete="current-password" required placeholder="Nhập mật khẩu">
+              <button class="password-toggle" type="button" data-action="toggle-password" aria-label="Hiện mật khẩu">Hiện</button>
+            </div>
+          </label>
           <div id="login-error" class="form-error" role="alert"></div>
           <button class="button button-primary button-wide" type="submit">Đăng nhập <span aria-hidden="true">→</span></button>
         </form>
-        <div class="login-foot"><span class="status-dot"></span> Hệ thống quản lý nội bộ</div>
+        <div class="login-foot"><span class="status-dot"></span> Hệ thống quản trị phân phối đa công ty</div>
       </section>
       <div class="login-decoration decoration-one"></div>
       <div class="login-decoration decoration-two"></div>
@@ -35,16 +50,25 @@
     <div id="app-shell" class="app-shell" hidden>
       <aside id="sidebar" class="sidebar">
         <a class="brand" href="#" data-page="overview" aria-label="YourDMS trang chủ">
-          <span class="brand-mark">Y</span><span class="brand-name">Your<span class="brand-light">DMS</span></span>
+          <span class="brand-mark">Y</span>
+          <span class="brand-name">Your<span class="brand-light">DMS</span></span>
         </a>
-        <div class="workspace-label">WORKSPACE</div>
+        <div class="sidebar-company-pill" id="sidebar-company-badge" hidden>
+          <span class="company-dot"></span>
+          <span class="company-pill-text" id="sidebar-company-name">Công ty mặc định</span>
+        </div>
+        <div class="nav-search-wrap">
+          <input id="nav-search" class="nav-search" type="search" placeholder="Tìm nhanh chức năng..." aria-label="Tìm nhanh chức năng">
+          <kbd class="nav-search-kbd" aria-hidden="true">Ctrl+K</kbd>
+        </div>
         <nav id="navigation" class="navigation" aria-label="Điều hướng chính"></nav>
         <div class="sidebar-bottom">
-          <div class="help-card"><span class="help-icon">?</span><div><strong>Cần trợ giúp?</strong><small>Liên hệ quản trị viên</small></div></div>
           <div class="user-card">
             <div class="avatar" id="user-avatar">U</div>
             <div class="user-meta"><strong id="user-name">Người dùng</strong><small id="user-role">Nhân viên</small></div>
-            <button id="logout-button" class="icon-button logout-button" title="Đăng xuất" aria-label="Đăng xuất">↗</button>
+            <button id="logout-button" class="icon-button logout-button" title="Đăng xuất" aria-label="Đăng xuất">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </button>
           </div>
         </div>
       </aside>
@@ -54,13 +78,21 @@
         <header class="topbar">
           <div class="topbar-left">
             <button id="menu-toggle" class="icon-button menu-toggle" aria-label="Mở menu" aria-controls="sidebar" aria-expanded="false">☰</button>
-            <div id="breadcrumbs" class="breadcrumbs">Workspace <span>/</span> <strong>Tổng quan</strong></div>
+            <div id="breadcrumbs" class="breadcrumbs">Không gian làm việc <span>/</span> <strong>Tổng quan</strong></div>
           </div>
           <div class="topbar-right">
             <div id="company-switcher-wrap" class="company-switcher" hidden>
               <label class="sr-only" for="company-switcher">Công ty làm việc</label>
               <select id="company-switcher" class="select-control" aria-label="Chọn công ty làm việc"></select>
             </div>
+            <select id="lang-switcher" class="lang-select" aria-label="Chọn ngôn ngữ" title="Ngôn ngữ">
+              <option value="vi">Tiếng Việt</option>
+              <option value="en">English</option>
+            </select>
+            <button id="btn-theme-studio" class="theme-trigger" type="button" title="Chọn giao diện &amp; theme cho công ty hiện tại">
+              <span class="theme-trigger-swatch" id="theme-studio-swatch"></span>
+              <span class="theme-trigger-label" id="theme-studio-label">Theme</span>
+            </button>
             <span class="today-label" id="today-label"></span>
             <span class="topbar-divider"></span>
             <div class="top-user"><div class="avatar avatar-small" id="top-avatar">U</div><span id="top-user-name">Người dùng</span></div>

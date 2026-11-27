@@ -26,19 +26,20 @@
    - `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/users`
    - `GET/POST /api/platform/company-groups`
    - `GET/POST/DELETE /api/platform/companies`, `PUT /api/platform/companies/user-access`
-   - `GET/PUT /api/dms/company-settings`
+   - `GET/PUT /api/dms/company-settings`, `PUT /api/dms/company-settings/theme` (`themePreset`, `themeMode`, `brandAccentColor`, `defaultCurrencyCode`)
+   - `GET/POST/PUT/DELETE /api/dms/currencies` (`code`, `name`, `symbol`, `decimalPlaces`, `isDefault`, `isActive`, `displayOrder`; chưa quy đổi tỷ giá)
 2. **Phân quyền động**:
    - `GET/POST/PUT/DELETE /api/dms/roles`, `POST /api/dms/roles/assign`
 3. **Dữ liệu nền Địa bàn, Chuỗi, Tuyến, NPP, Điểm bán, Nhân sự**:
    - `GET /api/dms/master/provinces`, `GET /api/dms/master/wards?provinceCode=`
    - `GET/POST/PUT/DELETE /api/dms/chains` (alias `/api/dms/brands`)
-   - `GET/POST/DELETE /api/dms/distributors`, `GET/PUT /api/dms/distributors/{id}/coverage`
-   - `GET/POST/PUT/DELETE /api/dms/territories`
-   - `GET/POST/PUT/DELETE /api/dms/routes`, `GET/PUT /api/dms/routes/{id}/outlets`, `POST /api/dms/routes/transfer-requests`
-   - `GET/POST/DELETE /api/dms/outlets`, `GET /api/dms/outlets/{id}`, `GET/POST /api/dms/outlets/drafts`, `POST /api/dms/outlets/{id}/submit`
-   - `GET/POST/DELETE /api/dms/employees`, `GET/PUT /api/dms/employees/{id}/assignments`
+   - `GET/POST/PUT/DELETE /api/dms/distributors` (địa chỉ hành chính 2 cấp `provinceCode`, `wardCode` cha–con), `GET/PUT /api/dms/distributors/{id}/coverage`
+   - `GET/POST/PUT/DELETE /api/dms/territories` (`GT`: `Vùng → Miền → Địa bàn`, mỗi Phường/Xã tối đa 1 địa bàn GT cùng thời điểm; `MT`: `Chuỗi → Vùng → Miền → Địa bàn`, khác chuỗi được trùng Tỉnh.Phường, cùng chuỗi không trùng; hỗ trợ chọn nhiều `wardCodes`)
+   - `GET/POST/PUT/DELETE /api/dms/routes` (mã tuyến tự tăng `Tuyen-01`, `Tuyen-02`... theo công ty khi tạo mới), `GET/PUT /api/dms/routes/{id}/outlets`, `POST /api/dms/routes/transfer-requests`
+   - `GET/POST/PUT/DELETE /api/dms/outlets`, `GET /api/dms/outlets/{id}`, `GET/POST /api/dms/outlets/drafts`, `POST /api/dms/outlets/{id}/submit`
+   - `GET/POST/PUT/DELETE /api/dms/employees`, `GET/PUT /api/dms/employees/{id}/assignments`
 4. **Sản phẩm, Giá, Kho & Module tùy chọn**:
-   - `GET/POST/DELETE /api/dms/products`, `GET/PUT /api/dms/prices`
+   - `GET/POST/PUT/DELETE /api/dms/products`, `GET/PUT /api/dms/prices`
    - `GET/POST /api/dms/warehouses`, `PUT /api/dms/warehouses/{id}/types`, `GET/POST /api/dms/warehouse-types`
    - `GET/PUT /api/dms/inventory`, `GET/POST /api/dms/inventory/receipts`, `POST /api/dms/inventory/receipts/{id}/post`
    - `GET/PUT /api/dms/inventory/lots`, `GET/POST /api/dms/inventory/min-max-rules`, `GET /api/dms/inventory/alerts`
@@ -60,4 +61,4 @@
    - `GET/POST/DELETE /api/approvals/workflows`, `GET/POST /api/approvals/requests`, `POST /api/approvals/requests/{id}/decision`
    - `GET/POST /api/invoices/electronic`, `POST /{id}/issue` (`501`)
    - `GET/POST /api/communications/messages`, `GET /api/communications/logs`
-   - `GET /api/audit`
+   - `GET /api/audit` (`entityType`, `entityId`, `actor`, `from`, `to`; theo dõi `oldValue` / `newValue`)

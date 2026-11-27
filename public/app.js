@@ -1,6 +1,8 @@
 import {
   $, api, closeModal, escapeHtml, isAdminUser, loadCompaniesAndSettings, normalizeArray, state, toast
 } from "./js/core.js";
+import { applyDomTranslations, getLang, getLocale, installDomTranslator, setLang, t } from "./js/i18n.js";
+import { applyCachedCompanyTheme, applyCompanyThemeFromSettings, openThemeStudioModal } from "./js/theme.js";
 import { navigationGroups } from "./js/pages-config.js";
 import { renderDashboard, renderSalesReport } from "./js/views-dashboard-reports.js";
 import { renderDistributionPage } from "./js/views-distribution.js";
@@ -13,16 +15,45 @@ function showLogin(message = "") {
   $("#login-error").textContent = message;
 }
 
+function findGroupIdByPage(pageId) {
+  const found = navigationGroups.find((g) => g.items.some((i) => i.id === pageId));
+  return found?.id || "";
+}
+
 function renderNavigation() {
   const admin = isAdminUser();
-  $("#navigation").innerHTML = navigationGroups
-    .filter((group) => !group.adminOnly || admin)
-    .map((group) => `
-      ${group.label ? `<div class="nav-group-label">${escapeHtml(group.label)}</div>` : ""}
-      ${group.items.map((item) =>
+  const query = String(state.navSearch || "").trim().toLocaleLowerCase("vi");
+  const groups = navigationGroups.filter((group) => !group.adminOnly || admin);
+
+  $("#navigation").innerHTML = groups.map((group) => {
+    const visibleItems = query
+      ? group.items.filter((item) => item.label.toLocaleLowerCase("vi").includes(query))
+      : group.items;
+    if (query && !visibleItems.length) return "";
+
+    if (group.pinned) {
+      return `<div class="nav-pinned">${visibleItems.map((item) =>
         `<button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}" type="button"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span>${escapeHtml(item.label)}</span></button>`
-      ).join("")}
-    `).join("");
+      ).join("")}</div>`;
+    }
+
+    const hasActiveChild = group.items.some((i) => i.id === state.page);
+    const isOpen = Boolean(query) || state.openNavGroup === group.id || (hasActiveChild && state.openNavGroup === "");
+
+    return `<div class="nav-group ${isOpen ? "open" : ""}">
+      <button class="nav-group-toggle ${hasActiveChild ? "has-active" : ""}" type="button" data-nav-group="${escapeHtml(group.id)}" aria-expanded="${isOpen}">
+        <span class="nav-icon" aria-hidden="true">${group.icon || ""}</span>
+        <span class="nav-group-title">${escapeHtml(group.label)}</span>
+        <span class="nav-group-count">${visibleItems.length}</span>
+        <span class="nav-chevron" aria-hidden="true">›</span>
+      </button>
+      <div class="nav-group-items">
+        ${visibleItems.map((item) =>
+          `<button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}" type="button"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span>${escapeHtml(item.label)}</span></button>`
+        ).join("")}
+      </div>
+    </div>`;
+  }).join("") || `<div class="nav-empty">Không có mục phù hợp.</div>`;
 }
 
 function closeMobileMenu() {
@@ -32,9 +63,11 @@ function closeMobileMenu() {
 
 function setPage(id) {
   if (["users", "audit", "company-settings", "roles", "companies"].includes(id) && !isAdminUser()) {
-    return toast("Chỉ Admin mới có quyền truy cập mục này.", "error");
+    return toast("Chỉ admin mới có quyền truy cập mục này.", "error");
   }
   state.page = id;
+  const ownerGroup = findGroupIdByPage(id);
+  state.openNavGroup = ownerGroup && ownerGroup !== "pinned" ? ownerGroup : "";
   state.pageNumber = 1;
   state.search = "";
   state.status = "";
@@ -76,24 +109,31 @@ async function enrichEmployeeChannel() {
   }
 }
 
+function renderTodayLabel() {
+  const el = $("#today-label");
+  if (!el) return;
+  el.textContent = new Intl.DateTimeFormat(getLocale(), {
+    weekday: "short", day: "numeric", month: "short", year: "numeric"
+  }).format(new Date());
+}
+
 async function showApp(user) {
   state.user = user || {};
   $("#login-screen").hidden = true;
   $("#app-shell").hidden = false;
-  const name = state.user.userName || state.user.name || "Người dùng";
-  const role = state.user.isPlatformAdmin ? "Platform Admin" : (state.user.role || "Nhân viên");
+  const name = state.user.userName || state.user.name || t("Người dùng");
+  const role = state.user.isPlatformAdmin ? "Platform admin" : (state.user.role || "Nhân viên");
   $("#user-name").textContent = name;
   $("#top-user-name").textContent = name;
-  $("#user-role").textContent = role;
+  $("#user-role").textContent = t(role);
   $("#user-avatar").textContent = name.charAt(0).toUpperCase();
   $("#top-avatar").textContent = name.charAt(0).toUpperCase();
-  $("#today-label").textContent = new Intl.DateTimeFormat("vi-VN", {
-    weekday: "short", day: "numeric", month: "short", year: "numeric"
-  }).format(new Date());
+  renderTodayLabel();
 
   await Promise.all([loadCompaniesAndSettings(), enrichEmployeeChannel()]);
   renderNavigation();
   renderPage();
+  applyDomTranslations(document.body);
 }
 
 document.addEventListener("yourdms:unauthorized", () => {
@@ -101,6 +141,13 @@ document.addEventListener("yourdms:unauthorized", () => {
 });
 
 document.addEventListener("click", (event) => {
+  const groupToggle = event.target.closest("[data-nav-group]");
+  if (groupToggle) {
+    const groupId = groupToggle.dataset.navGroup;
+    state.openNavGroup = state.openNavGroup === groupId ? "__closed__" : groupId;
+    renderNavigation();
+    return;
+  }
   const pageButton = event.target.closest("[data-page]");
   if (pageButton) {
     event.preventDefault();
@@ -127,9 +174,13 @@ document.addEventListener("click", (event) => {
       const input = $('input[name="password"]');
       const reveal = input.type === "password";
       input.type = reveal ? "text" : "password";
-      actionButton.textContent = reveal ? "Ẩn" : "Hiện";
-      actionButton.setAttribute("aria-label", reveal ? "Ẩn mật khẩu" : "Hiện mật khẩu");
+      actionButton.textContent = t(reveal ? "Ẩn" : "Hiện");
+      actionButton.setAttribute("aria-label", t(reveal ? "Ẩn mật khẩu" : "Hiện mật khẩu"));
     }
+    return;
+  }
+  if (event.target.closest("#btn-theme-studio")) {
+    openThemeStudioModal();
     return;
   }
   if (event.target.id === "menu-toggle") {
@@ -159,7 +210,20 @@ $("#company-switcher")?.addEventListener("change", async (event) => {
   renderPage();
 });
 
+$("#nav-search")?.addEventListener("input", (event) => {
+  state.navSearch = event.target.value;
+  renderNavigation();
+});
+
 document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    const search = $("#nav-search");
+    if (search && !$("#app-shell").hidden) {
+      event.preventDefault();
+      search.focus();
+      search.select();
+    }
+  }
   if (event.key === "Escape") {
     closeModal();
     closeMobileMenu();
@@ -179,14 +243,14 @@ $("#login-form").addEventListener("submit", async (event) => {
   const error = $("#login-error");
   const values = new FormData(form);
   button.disabled = true;
-  button.textContent = "Đang đăng nhập...";
+  button.textContent = t("Đang đăng nhập...");
   error.textContent = "";
   try {
     const result = await api("/api/auth/login", {
       method: "POST",
       body: { userName: values.get("userName"), password: values.get("password") }
     });
-    if (!result?.accessToken) throw new Error("API đăng nhập không trả về accessToken.");
+    if (!result?.accessToken) throw new Error(t("API đăng nhập không trả về accessToken."));
     state.token = result.accessToken;
     localStorage.setItem("yourdms_access_token", result.accessToken);
     if (result.user?.companyId && !state.companyId) {
@@ -197,16 +261,46 @@ $("#login-form").addEventListener("submit", async (event) => {
     try { user = await api("/api/auth/me"); } catch (meError) { if (!user) throw meError; }
     await showApp(user);
   } catch (loginError) {
-    error.textContent = loginError.message === "API trả về lỗi 401."
-      ? "Tên đăng nhập hoặc mật khẩu không chính xác."
+    error.textContent = loginError.message === t("API trả về lỗi 401.")
+      ? t("Tên đăng nhập hoặc mật khẩu không chính xác.")
       : loginError.message;
   } finally {
     button.disabled = false;
-    button.innerHTML = `Đăng nhập <span aria-hidden="true">→</span>`;
+    button.innerHTML = `${escapeHtml(t("Đăng nhập"))} <span aria-hidden="true">→</span>`;
   }
 });
 
+function syncLanguageControls() {
+  const lang = getLang();
+  if ($("#lang-switcher")) $("#lang-switcher").value = lang;
+  if ($("#login-lang-switcher")) $("#login-lang-switcher").value = lang;
+}
+
+$("#lang-switcher")?.addEventListener("change", (event) => setLang(event.target.value));
+$("#login-lang-switcher")?.addEventListener("change", (event) => setLang(event.target.value));
+
+document.addEventListener("yourdms:lang-changed", () => {
+  syncLanguageControls();
+  renderTodayLabel();
+  if (state.user) {
+    const role = state.user.isPlatformAdmin ? "Platform admin" : (state.user.role || "Nhân viên");
+    $("#user-role").textContent = t(role);
+    renderNavigation();
+    renderPage();
+  }
+  applyCompanyThemeFromSettings(state.companySettings, state.companyId);
+  applyDomTranslations(document.body);
+});
+
 async function initialize() {
+  installDomTranslator();
+  syncLanguageControls();
+  applyCachedCompanyTheme(state.companyId);
+  window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener("change", () => {
+    if (document.documentElement.dataset.themeModePref === "system") {
+      applyCompanyThemeFromSettings(state.companySettings, state.companyId);
+    }
+  });
   const config = await fetch("/config").then((r) => r.json()).catch(() => ({ apiConfigured: false }));
   if (!config.apiConfigured) {
     $("#app-notice").hidden = false;

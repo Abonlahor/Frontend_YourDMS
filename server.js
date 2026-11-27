@@ -2,9 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const root = path.join(__dirname, "public");
-const port = Number(process.env.PORT || 3000);
-const apiBaseUrl = process.env.API_BASE_URL;
+const defaultRoot = path.join(__dirname, "public");
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
@@ -14,11 +12,14 @@ const mimeTypes = {
 };
 
 function sendJson(response, status, value) {
-  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
   response.end(JSON.stringify(value));
 }
 
-async function proxyApi(request, response, requestUrl) {
+async function proxyApi(request, response, requestUrl, apiBaseUrl) {
   if (!apiBaseUrl) {
     return sendJson(response, 503, {
       message: "API chưa được cấu hình. Hãy đặt biến môi trường API_BASE_URL."
@@ -60,43 +61,56 @@ async function proxyApi(request, response, requestUrl) {
   }
 }
 
-const server = http.createServer(async (request, response) => {
-  const requestUrl = new URL(request.url, `http://${request.headers.host || "localhost"}`);
+function createAppServer(options = {}) {
+  const root = options.root || defaultRoot;
+  const apiBaseUrl = options.apiBaseUrl ?? process.env.API_BASE_URL;
 
-  if (requestUrl.pathname === "/config") {
-    return sendJson(response, 200, { apiConfigured: Boolean(apiBaseUrl) });
-  }
+  return http.createServer(async (request, response) => {
+    const requestUrl = new URL(request.url, `http://${request.headers.host || "localhost"}`);
 
-  if (requestUrl.pathname.startsWith("/api/")) {
-    return proxyApi(request, response, requestUrl);
-  }
-
-  const requestedPath = requestUrl.pathname === "/" ? "index.html" : requestUrl.pathname.slice(1);
-  const filePath = path.resolve(root, requestedPath);
-  if (!filePath.startsWith(root + path.sep) && filePath !== path.join(root, "index.html")) {
-    response.writeHead(403);
-    return response.end("Forbidden");
-  }
-
-  fs.readFile(filePath, (error, content) => {
-    if (error) {
-      if (error.code === "ENOENT") {
-        response.writeHead(404);
-        return response.end("Not found");
-      }
-      response.writeHead(500);
-      return response.end("Unable to read file");
+    if (requestUrl.pathname === "/config") {
+      return sendJson(response, 200, { apiConfigured: Boolean(apiBaseUrl) });
     }
 
-    response.writeHead(200, {
-      "Content-Type": mimeTypes[path.extname(filePath)] || "application/octet-stream",
-      "X-Content-Type-Options": "nosniff"
-    });
-    response.end(content);
-  });
-});
+    if (requestUrl.pathname.startsWith("/api/")) {
+      return proxyApi(request, response, requestUrl, apiBaseUrl);
+    }
 
-server.listen(port, () => {
-  console.log(`YourDMS is running at http://localhost:${port}`);
-  if (!apiBaseUrl) console.warn("Set API_BASE_URL to connect to the backend API.");
-});
+    const requestedPath = requestUrl.pathname === "/" ? "index.html" : requestUrl.pathname.slice(1);
+    const filePath = path.resolve(root, requestedPath);
+    if (!filePath.startsWith(root + path.sep) && filePath !== path.join(root, "index.html")) {
+      response.writeHead(403);
+      return response.end("Forbidden");
+    }
+
+    fs.readFile(filePath, (error, content) => {
+      if (error) {
+        if (error.code === "ENOENT") {
+          response.writeHead(404);
+          return response.end("Not found");
+        }
+        response.writeHead(500);
+        return response.end("Unable to read file");
+      }
+
+      response.writeHead(200, {
+        "Content-Type": mimeTypes[path.extname(filePath)] || "application/octet-stream",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      });
+      response.end(content);
+    });
+  });
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT || 3000);
+  const apiBaseUrl = process.env.API_BASE_URL;
+  const server = createAppServer({ apiBaseUrl });
+  server.listen(port, () => {
+    console.log(`YourDMS is running at http://localhost:${port}`);
+    if (!apiBaseUrl) console.warn("Set API_BASE_URL to connect to the backend API.");
+  });
+}
+
+module.exports = { createAppServer };

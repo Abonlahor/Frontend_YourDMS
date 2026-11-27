@@ -1,6 +1,6 @@
 # YourDMS — Frontend
 
-Responsive Vietnamese-language Web Portal for the **YourDMS v2 (Multi-Company GT & MT)** API. The application uses Node.js built-in modules only; no dependency installation is required.
+Responsive bilingual (Vietnamese / English) Web Portal for the **YourDMS v2 (Multi-Company GT & MT)** API. The application uses Node.js built-in modules only; no dependency installation is required.
 
 > Tài liệu chuẩn nghiệp vụ & API đối chiếu từ backend:
 > - [BRD Tổng thể](file:///E:/github/backend_YourDMS/docs/brd/BRD_YourDMS_Tong_The.md)
@@ -53,11 +53,15 @@ If `API_BASE_URL` is unset, the site displays a configuration notice and API req
   - Hóa đơn điện tử (`/api/invoices/electronic` — nút Phát hành giữ trạng thái chưa khả dụng khi backend trả `501`)
   - Tin nhắn (`SMS`, `Zalo`, `Email`, `FirebasePush`) & Nhật ký tích hợp (`/api/communications/messages`, `/logs`)
 - **Quản trị & Cấu hình**:
-  - Cấu hình Hệ thống theo Công ty (`/api/dms/company-settings`)
+  - Cấu hình Hệ thống, Giao diện Theme & Đa tiền tệ theo Công ty (`/api/dms/company-settings`, `/theme`, `/api/dms/currencies` — 8 bảng màu preset, chế độ Sáng/Tối/Hệ thống, màu nhấn tùy chỉnh, và cấu hình danh sách tiền tệ UI Setup chưa quy đổi tỷ giá)
   - Vai trò & Phân quyền Động theo Resource + Gán vai trò (`/api/dms/roles`, `/assign`)
   - Tập đoàn & Công ty (`/api/platform/company-groups`, `/companies`, `/user-access`)
   - Tạo tài khoản người dùng (`/api/auth/users`) & Nhật ký kiểm toán (`/api/audit`)
 
 Desktop uses the full sidebar and tables, tablet collapses the navigation, and mobile uses a navigation drawer, stacked forms and card-style table rows. Unsupported provider actions (invoice issue and sending messages) are never presented as successful operations.
+
+## Chạy & kiểm thử local
+- Chạy FE local: `npm start` (port mặc định `3000`, proxy `/api/*` tới `API_BASE_URL`).
+- Chạy unit & integration test FE (`node --test`): `npm test`.
 
 The UI follows the API capabilities described in [All_api.md](./All_api.md) and the backend contract at [backend_YourDMS/Main/All_api.md](file:///E:/github/backend_YourDMS/Main/All_api.md).
