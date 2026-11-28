@@ -57,3 +57,26 @@ Trước khi sinh bất kỳ dòng code nào, bắt buộc in ra mục **"Tài l
 - Exception phải được viết bằng tiếng Việt, rõ ràng, ngắn gọn và dễ hiểu. Tránh viết exception quá dài hoặc quá ngắn mà không có ý nghĩa rõ ràng.
 - Exception phải được viết ở nơi thích hợp, gần với đoạn code mà nó giải thích.
 - Exception phải được viết theo chuẩn của dự án và nhóm phát triển. Nếu dự án có  quy tắc viết exception riêng, phải tuân thủ theo quy tắc đó. Nếu không có quy tắc riêng, phải tuân thủ theo chuẩn chung của ngôn ngữ lập trình và cộng đồng phát triển. Tránh viết exception không nhất quán với các phần còn lại của dự án hoặc nhóm phát triển. 
+## Bước 14: Tuân thủ quy tắc kiểm thử QA/QC
+- QA/QC phải được thực hiện bằng tiếng Việt, rõ ràng, ngắn gọn và dễ hiểu. Tránh thực hiện QA/QC quá dài hoặc quá ngắn mà không có ý nghĩa rõ ràng.
+- QA/QC phải được thực hiện ở nơi thích hợp, gần với đoạn code mà nó kiểm tra.
+- QA/QC phải được thực hiện theo chuẩn của dự án và nhóm phát triển. Nếu dự án có quy tắc QA/QC riêng, phải tuân thủ theo quy tắc đó. Nếu không có quy tắc riêng, phải tuân thủ theo chuẩn chung của ngôn ngữ lập trình và cộng đồng phát triển. Tránh thực hiện QA/QC không nhất quán với các phần còn lại của dự án hoặc nhóm phát triển.
+## Bước 15: Tuân thủ quy tắc UI/UX
+- UI/UX phải được thiết kế bằng tiếng Việt, rõ ràng, ngắn gọn và dễ hiểu. Tránh thiết kế UI/UX quá dài hoặc quá ngắn mà không có ý nghĩa rõ ràng.
+- UI/UX phải được thiết kế ở nơi thích hợp, gần với đoạn code mà nó giải thích.
+- UI/UX phải được thiết kế theo chuẩn của dự án và nhóm phát triển. Nếu dự án có quy tắc UI/UX riêng, phải tuân thủ theo quy tắc đó. Nếu không có quy tắc riêng, phải tuân thủ theo chuẩn chung của ngôn ngữ lập trình và cộng đồng phát triển. Tránh thiết kế UI/UX không nhất quán với các phần còn lại của dự án hoặc nhóm phát triển.
+- Cập nhật các giao diện mới nhất tránh sự lặp lại gây nhàm chán cho người dùng. Nếu có thể, hãy tham khảo các giao diện của các dự án khác để cải thiện UI/UX.
+- Giao diện tối ưu hóa cho các thiết bị di động và máy tính để bàn. Đảm bảo rằng giao diện hiển thị tốt trên các trình duyệt phổ biến và các kích thước màn hình khác nhau.
+## Bước 16: Tuân thủ quy tắc bảo mật
+- Bảo mật phải được thực hiện bằng tiếng Việt, rõ ràng, ngắn gọn và dễ hiểu. Tránh thực hiện bảo mật quá dài hoặc quá ngắn mà không có ý nghĩa rõ ràng.
+- Bảo mật phải được thực hiện ở nơi thích hợp, gần với đoạn code mà nó giải thích.
+- Bảo mật phải được thực hiện theo chuẩn của dự án và nhóm phát triển. Nếu dự án có quy tắc bảo mật riêng, phải tuân thủ theo quy tắc đó. Nếu không có quy tắc riêng, phải tuân thủ theo chuẩn chung của ngôn ngữ lập trình và cộng đồng phát triển. Tránh thực hiện bảo mật không nhất quán với các phần còn lại của dự án hoặc nhóm phát triển.
+## Bước 17: Tuân thủ quy tắc hiệu suất
+- Hiệu suất phải được thực hiện bằng tiếng Việt, rõ ràng, ngắn gọn và dễ hiểu. Tránh thực hiện hiệu suất quá dài hoặc quá ngắn mà không có ý nghĩa rõ ràng.
+- Hiệu suất phải được thực hiện ở nơi thích hợp, gần với đoạn code mà nó giải thích.
+- Hiệu suất phải được thực hiện theo chuẩn của dự án và nhóm phát triển. Nếu dự án có quy tắc hiệu suất riêng, phải tuân thủ theo quy tắc đó.
+- Nếu không có quy tắc riêng, phải tuân thủ theo chuẩn chung của ngôn ngữ lập trình và cộng đồng phát triển. Tránh thực hiện hiệu suất không nhất quán với các phần còn lại của dự án hoặc nhóm phát triển.
+## Buớc 18: Tuân thủ quy tắc quản lý phiên bản
+- Quản lý phiên bản phải được thực hiện bằng tiếng Việt, rõ ràng, ngắn gọn và dễ hiểu. Tránh thực hiện quản lý phiên bản quá dài hoặc quá ngắn mà không có ý nghĩa rõ ràng.
+- Quản lý phiên bản phải được thực hiện ở nơi thích hợp, gần với đoạn code mà nó giải thích.
+- Quản lý phiên bản phải được thực hiện theo chuẩn của dự án và nhóm phát triển. Nếu dự án có quy tắc quản lý phiên bản riêng, phải tuân thủ theo quy tắc đó. Nếu không có quy tắc riêng, phải tuân thủ theo chuẩn chung của ngôn ngữ lập trình và cộng đồng phát triển. Tránh thực hiện quản lý phiên bản không nhất quán với các phần

@@ -1,11 +1,13 @@
-import { applyCachedCompanyTheme, applyCompanyThemeFromSettings } from "./theme.js";
+import { applyCachedCompanyTheme, applyCompanyLogoDisplays, applyCompanyThemeFromSettings } from "./theme.js";
 import { getLocale, t } from "./i18n.js";
 
 export const state = {
   user: null,
   token: localStorage.getItem("yourdms_access_token"),
   companyId: localStorage.getItem("yourdms_company_id") || "",
+  groupId: localStorage.getItem("yourdms_group_id") || "",
   companies: [],
+  companyGroups: [],
   companySettings: null,
   currencies: [],
   page: "overview",
@@ -46,6 +48,17 @@ export function getValue(object, key) {
   if (key === "employeeName" && object.employee) return object.employee.fullName || object.employee.name || "";
   if (key === "buyerName" && object.buyer) return object.buyer.name || "";
   return "";
+}
+
+export function isGroupContext() {
+  return Boolean(state.groupId);
+}
+
+export function getActiveCompany() {
+  if (isGroupContext()) {
+    return state.companyGroups.find((g) => String(g.id) === String(state.groupId)) || null;
+  }
+  return state.companies.find((c) => String(c.id) === String(state.companyId)) || state.companies[0] || null;
 }
 
 export function getDefaultCurrencyCode() {
@@ -139,7 +152,11 @@ export async function api(path, options = {}) {
   const hadToken = Boolean(state.token);
   const headers = { Accept: "application/json", ...(options.headers || {}) };
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
-  if (state.companyId && !headers["X-Company-Id"]) headers["X-Company-Id"] = state.companyId;
+  if (state.groupId && !headers["X-Company-Id"] && !headers["X-Company-Group-Id"]) {
+    headers["X-Company-Group-Id"] = state.groupId;
+  } else if (state.companyId && !headers["X-Company-Id"] && !headers["X-Company-Group-Id"]) {
+    headers["X-Company-Id"] = state.companyId;
+  }
   if (options.body && !(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
 
   let response;
@@ -247,39 +264,93 @@ export function formatDateDisplay(value) {
 
 export async function loadCompaniesAndSettings() {
   try {
-    const [companies, settings, currencies] = await Promise.all([
+    const [companies, groups, settings, currencies] = await Promise.all([
       api("/api/platform/companies").catch(() => []),
+      api("/api/platform/company-groups").catch(() => []),
       api("/api/dms/company-settings").catch(() => null),
       api("/api/dms/currencies").catch(() => [])
     ]);
     state.companies = normalizeArray(companies);
+    state.companyGroups = normalizeArray(groups);
     state.companySettings = settings;
     state.currencies = normalizeArray(currencies);
-    if (!state.companyId && state.user?.companyId) {
+
+    // Kiểm tra tính hợp lệ của groupId đang lưu (tránh lỗi 403 nếu đổi user)
+    if (state.groupId && !state.companyGroups.some((g) => String(g.id) === String(state.groupId))) {
+      state.groupId = "";
+      localStorage.removeItem("yourdms_group_id");
+    }
+    if (!state.groupId && !state.companyId && state.user?.companyId) {
       state.companyId = state.user.companyId;
       localStorage.setItem("yourdms_company_id", state.companyId);
     }
+
     if (settings) {
       applyCompanyThemeFromSettings(settings, state.companyId);
     } else {
       applyCachedCompanyTheme(state.companyId);
     }
-    const activeCompany = state.companies.find((c) => String(c.id) === String(state.companyId)) || state.companies[0];
+
+    const groupMode = isGroupContext();
+    const activeEntity = getActiveCompany();
     const badge = $("#sidebar-company-badge");
     const badgeName = $("#sidebar-company-name");
-    if (badge && badgeName && activeCompany) {
-      badge.hidden = false;
-      badgeName.textContent = `${activeCompany.name} (${activeCompany.code})`;
-    } else if (badge) {
-      badge.hidden = true;
+    const badgeSub = $("#sidebar-company-sub");
+    const topbarBox = $("#topbar-company-box");
+    const topbarLabel = $("#topbar-company-label");
+    const topbarCode = $("#topbar-company-code");
+    const topbarScopeBadge = $("#topbar-scope-badge");
+
+    if (activeEntity) {
+      applyCompanyLogoDisplays(activeEntity, groupMode);
+      if (badge && badgeName) {
+        badge.hidden = false;
+        badgeName.textContent = activeEntity.name;
+        if (badgeSub) {
+          badgeSub.textContent = groupMode
+            ? `Tập đoàn · ${state.companies.filter((c) => String(c.companyGroupId) === String(activeEntity.id)).length} công ty con`
+            : `${activeEntity.code}${activeEntity.companyGroupId ? " · Công ty thành viên" : " · Độc lập"}`;
+        }
+      }
+      if (topbarBox && topbarLabel) {
+        topbarBox.hidden = false;
+        topbarLabel.textContent = activeEntity.name;
+        if (topbarCode) topbarCode.textContent = activeEntity.code || "";
+        if (topbarScopeBadge) {
+          topbarScopeBadge.textContent = groupMode
+            ? "Tập đoàn"
+            : activeEntity.companyGroupId ? "Thành viên" : "Độc lập";
+          topbarScopeBadge.className = `topbar-scope-badge ${groupMode ? "is-group" : activeEntity.companyGroupId ? "is-member" : "is-solo"}`;
+        }
+      }
+    } else {
+      if (badge) badge.hidden = true;
+      if (topbarBox) topbarBox.hidden = true;
     }
+
+    const notice = $("#app-notice");
+    if (notice) {
+      if (groupMode && activeEntity) {
+        notice.hidden = false;
+        notice.innerHTML = `<strong>Chế độ xem toàn tập đoàn (${escapeHtml(activeEntity.name)}):</strong> Đang tổng hợp dữ liệu của các công ty con trực thuộc. Để tạo hoặc chỉnh sửa dữ liệu, hãy chọn một công ty con ở góc trên.`;
+      } else {
+        notice.hidden = true;
+        notice.textContent = "";
+      }
+    }
+
     const wrap = $("#company-switcher-wrap");
     const select = $("#company-switcher");
-    if (wrap && select && (state.companies.length > 1 || state.user?.isPlatformAdmin)) {
+    const canSeeGroupOption = state.companyGroups.length > 0 && (state.user?.userCompanyGroupId || state.user?.isPlatformAdmin);
+    if (wrap && select && (state.companies.length > 1 || canSeeGroupOption || state.user?.isPlatformAdmin)) {
       wrap.hidden = false;
-      select.innerHTML = state.companies.map((c) =>
-        `<option value="${escapeHtml(c.id)}" ${String(c.id) === String(state.companyId) ? "selected" : ""}>${escapeHtml(c.name)} (${escapeHtml(c.code)})</option>`
+      const groupOptions = canSeeGroupOption
+        ? state.companyGroups.map((g) => `<option value="group:${escapeHtml(g.id)}" ${groupMode && String(g.id) === String(state.groupId) ? "selected" : ""}>🏢 Toàn tập đoàn: ${escapeHtml(g.name)}</option>`).join("")
+        : "";
+      const companyOptions = state.companies.map((c) =>
+        `<option value="${escapeHtml(c.id)}" ${!groupMode && String(c.id) === String(state.companyId) ? "selected" : ""}>${escapeHtml(c.name)} (${escapeHtml(c.code)})</option>`
       ).join("");
+      select.innerHTML = groupOptions + companyOptions;
     } else if (wrap) {
       wrap.hidden = true;
     }

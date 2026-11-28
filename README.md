@@ -22,13 +22,13 @@ $env:PORT = "3000"
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Set `API_BASE_URL` to the backend origin (without an `/api` suffix). The Node.js server serves the frontend and proxies `/api/*` requests to that configured backend, forwarding the browser's `Authorization`, `X-Company-Id`, and `Idempotency-Key` headers. The frontend never hardcodes a deployment URL.
+Open [http://localhost:3000](http://localhost:3000). Set `API_BASE_URL` to the backend origin (without an `/api` suffix). The Node.js server serves the frontend and proxies `/api/*` requests to that configured backend, forwarding the browser's `Authorization`, `X-Company-Id`, `X-Company-Group-Id`, and `Idempotency-Key` headers. The frontend never hardcodes a deployment URL.
 
 If `API_BASE_URL` is unset, the site displays a configuration notice and API requests return a visible setup error. `npm run dev` starts Node's built-in watch mode.
 
 ## Included screens (v2 Multi-Company GT & MT)
 
-- **Đăng nhập & Đa công ty**: `/api/auth/login`, `/api/auth/me`, chuyển đổi công ty qua header `X-Company-Id` (`/api/platform/companies`).
+- **Đăng nhập, Đa công ty & Tập đoàn**: `/api/auth/login`, `/api/auth/me`, chuyển đổi công ty (`X-Company-Id`) hoặc xem hợp nhất toàn tập đoàn (`X-Company-Group-Id`), ô biểu tượng/logo riêng cho từng công ty (`/api/platform/companies`).
 - **Tổng quan**: `/api/dms/reports/overview`, thống kê đơn hàng Sell-in / Sell-out theo ngày, kênh GT/MT, phê duyệt chờ xử lý.
 - **Phân phối & Dữ liệu nền**:
   - Nhà phân phối & Vùng phủ địa bàn GT (`/api/dms/distributors`, `/{id}/coverage`)
@@ -39,10 +39,10 @@ If `API_BASE_URL` is unset, the site displays a configuration notice and API req
   - Đội ngũ thị trường, Phân công NPP/Địa bàn, Công thức KPI động (Formula Builder) & Bảng điểm KPI (`/api/dms/employees`, `/assignments`, `/kpi-configurations`, `/reports/team-kpis`)
   - Chấm công (nội/ngoại tuyến) & Lịch làm việc / Công tác (`/api/dms/attendance`, `/work-plans`, `/{id}/reports`)
 - **Bán hàng GT & Tồn kho**:
-  - Sản phẩm & Bảng giá NPP (`/api/dms/products`, `/prices`)
-  - Đơn Sell-in & Sell-out nhiều dòng hàng, hỗ trợ `Idempotency-Key`, Sửa nháp, Gửi duyệt (giữ tồn), Duyệt/Từ chối, Giao hàng nhiều đợt (FEFO), Hủy, Hoàn tất (`/api/dms/orders`) — tự động khóa tạo đơn đối với kênh MT.
-  - Chương trình Khuyến mãi GT (CTKM), điều kiện tồn quà tặng, đăng ký suất & chatter kiểm toán (`/api/dms/promotions`)
-  - Tồn kho NPP, Phiếu nhập kho (`Manual`/`Api`), Kho & Loại kho, Module tùy chọn **Lot/Date & FEFO** và **Cảnh báo Min/Max Stock** theo cấu hình công ty (`/api/dms/inventory`, `/warehouses`, `/warehouse-types`, `/lots`, `/min-max-rules`, `/alerts`)
+  - Sản phẩm, Thuộc tính đa ngành, Biến thể SKU, Sản phẩm Combo (Phantom BOM) & Bảng giá NPP (`/api/dms/product-attributes`, `/api/dms/products`, `/{id}/combo-items`, `/prices`)
+  - Đơn Sell-in & Sell-out nhiều dòng hàng, hỗ trợ `Idempotency-Key`, xem trước CTKM (`/orders/preview-promotions`), áp dụng CTKM GT, Sửa nháp, Gửi duyệt (giữ tồn + bung Combo), Duyệt/Từ chối, Giao hàng nhiều đợt (FEFO), Hủy, Hoàn tất (`/api/dms/orders`) — tự động khóa tạo đơn đối với kênh MT.
+  - Chương trình Khuyến mãi GT (CTKM), điều kiện Combo nhiều SKU, kiểm tra tồn quà tặng theo NPP, đăng ký suất & chatter kiểm toán (`/api/dms/promotions`)
+  - Tồn kho NPP, Tồn khả dụng Combo (`/api/dms/inventory/combos`), Phiếu nhập kho (`Manual`/`Api`), Kho & Loại kho, Module tùy chọn **Lot/Date & FEFO** và **Cảnh báo Min/Max Stock** theo cấu hình công ty (`/api/dms/inventory`, `/warehouses`, `/warehouse-types`, `/lots`, `/min-max-rules`, `/alerts`)
   - Kế hoạch viếng thăm (MCP), Lịch dự kiến 91 ngày & Lượt viếng thăm Check-in/Check-out GPS (`/api/dms/visit-plans`, `/visits/planned`, `/visits`)
   - Phủ điểm bán / POSM & Bản đồ (`/api/dms/posm`)
   - Báo cáo quản trị & Bản đồ GPS (`/api/dms/reports/sales-out-grid`, `/orders`, `/leads`, `/birthdays`, `/maps/*`)
@@ -53,15 +53,17 @@ If `API_BASE_URL` is unset, the site displays a configuration notice and API req
   - Hóa đơn điện tử (`/api/invoices/electronic` — nút Phát hành giữ trạng thái chưa khả dụng khi backend trả `501`)
   - Tin nhắn (`SMS`, `Zalo`, `Email`, `FirebasePush`) & Nhật ký tích hợp (`/api/communications/messages`, `/logs`)
 - **Quản trị & Cấu hình**:
-  - Cấu hình Hệ thống, Giao diện Theme & Đa tiền tệ theo Công ty (`/api/dms/company-settings`, `/theme`, `/api/dms/currencies` — 8 bảng màu preset, chế độ Sáng/Tối/Hệ thống, màu nhấn tùy chỉnh, và cấu hình danh sách tiền tệ UI Setup chưa quy đổi tỷ giá)
+  - Cấu hình Hệ thống, Logo Công ty, Giao diện Bento Executive, Theme, Thời gian tự hủy đơn Sell-out, Thời hạn chốt kỳ doanh số & Đa tiền tệ theo Công ty / Tập đoàn (`/api/dms/company-settings`, `/theme`, `/api/platform/company-groups/{id}/policies`, `/api/dms/currencies` — Sidebar thu gọn, 8 bảng màu preset, chế độ Sáng/Tối/Hệ thống, màu nhấn tùy chỉnh, ô logo công ty riêng, và cấu hình danh sách tiền tệ UI Setup chưa quy đổi tỷ giá)
   - Vai trò & Phân quyền Động theo Resource + Gán vai trò (`/api/dms/roles`, `/assign`)
   - Tập đoàn & Công ty (`/api/platform/company-groups`, `/companies`, `/user-access`)
   - Tạo tài khoản người dùng (`/api/auth/users`) & Nhật ký kiểm toán (`/api/audit`)
 
-Desktop uses the full sidebar and tables, tablet collapses the navigation, and mobile uses a navigation drawer, stacked forms and card-style table rows. Unsupported provider actions (invoice issue and sending messages) are never presented as successful operations.
+Desktop uses the collapsible sidebar, Bento Executive shell, and standardized paginated data tables (50 / 100 / 200 rows per page; reporting & dashboard retain analytics charts), while tablet collapses the navigation and mobile uses a navigation drawer with stacked forms. Unsupported provider actions (invoice issue and sending messages) are never presented as successful operations.
 
 ## Chạy & kiểm thử local
 - Chạy FE local: `npm start` (port mặc định `3000`, proxy `/api/*` tới `API_BASE_URL`).
 - Chạy unit & integration test FE (`node --test`): `npm test`.
+- Kiểm tra sức khỏe container trên Linux: `GET /healthz`.
+- Triển khai Docker Linux (MVP 1 server hoặc Production tách node Web/BE & Mobile App): xem [Dockerfile](./Dockerfile) và [docker-compose.mvp.yml](file:///E:/github/backend_YourDMS/deploy/docker-compose.mvp.yml).
 
 The UI follows the API capabilities described in [All_api.md](./All_api.md) and the backend contract at [backend_YourDMS/Main/All_api.md](file:///E:/github/backend_YourDMS/Main/All_api.md).

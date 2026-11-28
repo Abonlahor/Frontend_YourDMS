@@ -34,7 +34,7 @@ async function proxyApi(request, response, requestUrl, apiBaseUrl) {
   }
 
   const headers = {};
-  for (const name of ["accept", "authorization", "content-type", "x-company-id", "idempotency-key"]) {
+  for (const name of ["accept", "authorization", "content-type", "x-company-id", "x-company-group-id", "idempotency-key"]) {
     if (request.headers[name]) headers[name] = request.headers[name];
   }
 
@@ -67,6 +67,10 @@ function createAppServer(options = {}) {
 
   return http.createServer(async (request, response) => {
     const requestUrl = new URL(request.url, `http://${request.headers.host || "localhost"}`);
+
+    if (requestUrl.pathname === "/healthz") {
+      return sendJson(response, 200, { status: "ok" });
+    }
 
     if (requestUrl.pathname === "/config") {
       return sendJson(response, 200, { apiConfigured: Boolean(apiBaseUrl) });
@@ -111,6 +115,13 @@ if (require.main === module) {
     console.log(`YourDMS is running at http://localhost:${port}`);
     if (!apiBaseUrl) console.warn("Set API_BASE_URL to connect to the backend API.");
   });
+
+  // Đóng kết nối sạch khi container Linux nhận tín hiệu dừng
+  for (const signal of ["SIGTERM", "SIGINT"]) {
+    process.on(signal, () => {
+      server.close(() => process.exit(0));
+    });
+  }
 }
 
 module.exports = { createAppServer };

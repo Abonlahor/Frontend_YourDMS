@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-layout="bento">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,7 +28,6 @@
       <section class="login-card">
         <div class="eyebrow">Cổng quản trị phân phối doanh nghiệp</div>
         <h1>Chào mừng trở lại</h1>
-        <p>Đăng nhập để quản lý hoạt động kinh doanh, hệ thống phân phối, kho vận &amp; CRM đa công ty.</p>
         <p id="login-config-note" class="form-error" hidden>API chưa được cấu hình. Hãy đặt API_BASE_URL trỏ tới backend rồi khởi động lại ứng dụng.</p>
         <form id="login-form">
           <label>Tên đăng nhập<input name="userName" autocomplete="username" required placeholder="Nhập tên đăng nhập"></label>
@@ -41,7 +40,6 @@
           <div id="login-error" class="form-error" role="alert"></div>
           <button class="button button-primary button-wide" type="submit">Đăng nhập <span aria-hidden="true">→</span></button>
         </form>
-        <div class="login-foot"><span class="status-dot"></span> Hệ thống quản trị phân phối đa công ty</div>
       </section>
       <div class="login-decoration decoration-one"></div>
       <div class="login-decoration decoration-two"></div>
@@ -49,14 +47,22 @@
 
     <div id="app-shell" class="app-shell" hidden>
       <aside id="sidebar" class="sidebar">
-        <a class="brand" href="#" data-page="overview" aria-label="YourDMS trang chủ">
-          <span class="brand-mark">Y</span>
-          <span class="brand-name">Your<span class="brand-light">DMS</span></span>
-        </a>
-        <div class="sidebar-company-pill" id="sidebar-company-badge" hidden>
-          <span class="company-dot"></span>
-          <span class="company-pill-text" id="sidebar-company-name">Công ty mặc định</span>
+        <div class="sidebar-brand-row">
+          <a class="brand" href="#" data-page="overview" aria-label="YourDMS trang chủ">
+            <span class="brand-mark">Y</span>
+            <span class="brand-name">Your<span class="brand-light">DMS</span></span>
+          </a>
+          <button id="sidebar-collapse-btn" class="icon-button sidebar-collapse-btn" type="button" title="Thu gọn thanh bên" aria-label="Thu gọn thanh bên">⇄</button>
         </div>
+
+        <div class="sidebar-company-card" id="sidebar-company-badge" hidden>
+          <div class="company-logo-box company-logo-md" id="sidebar-company-logo" aria-hidden="true">C</div>
+          <div class="sidebar-company-meta">
+            <span class="company-pill-text" id="sidebar-company-name">Công ty mặc định</span>
+            <small class="company-pill-sub" id="sidebar-company-sub">Không gian độc lập</small>
+          </div>
+        </div>
+
         <div class="nav-search-wrap">
           <input id="nav-search" class="nav-search" type="search" placeholder="Tìm nhanh chức năng..." aria-label="Tìm nhanh chức năng">
           <kbd class="nav-search-kbd" aria-hidden="true">Ctrl+K</kbd>
@@ -81,17 +87,33 @@
             <div id="breadcrumbs" class="breadcrumbs">Không gian làm việc <span>/</span> <strong>Tổng quan</strong></div>
           </div>
           <div class="topbar-right">
+            <div class="topbar-cmd-wrap" id="topbar-cmd-wrap">
+              <span class="topbar-cmd-icon" aria-hidden="true">⌕</span>
+              <input id="topbar-cmd-search" type="search" placeholder="Tìm nhanh lệnh..." aria-label="Tìm nhanh lệnh hoặc trang" autocomplete="off">
+              <kbd class="topbar-cmd-kbd" aria-hidden="true">Ctrl+K</kbd>
+              <div id="topbar-cmd-results" class="topbar-cmd-results" hidden></div>
+            </div>
+            <div id="topbar-company-box" class="topbar-company-box" hidden title="Biểu tượng / Logo công ty đang làm việc">
+              <div class="company-logo-box company-logo-sm" id="topbar-company-logo">C</div>
+              <div class="topbar-company-info">
+                <div class="topbar-company-row">
+                  <strong id="topbar-company-label">Công ty</strong>
+                  <span id="topbar-scope-badge" class="topbar-scope-badge">Độc lập</span>
+                </div>
+                <small id="topbar-company-code"></small>
+              </div>
+            </div>
             <div id="company-switcher-wrap" class="company-switcher" hidden>
               <label class="sr-only" for="company-switcher">Công ty làm việc</label>
-              <select id="company-switcher" class="select-control" aria-label="Chọn công ty làm việc"></select>
+              <select id="company-switcher" class="select-control" aria-label="Chọn công ty hoặc tập đoàn"></select>
             </div>
             <select id="lang-switcher" class="lang-select" aria-label="Chọn ngôn ngữ" title="Ngôn ngữ">
               <option value="vi">Tiếng Việt</option>
               <option value="en">English</option>
             </select>
-            <button id="btn-theme-studio" class="theme-trigger" type="button" title="Chọn giao diện &amp; theme cho công ty hiện tại">
+            <button id="btn-theme-studio" class="theme-trigger" type="button" title="Chọn màu thương hiệu, chế độ &amp; logo công ty">
               <span class="theme-trigger-swatch" id="theme-studio-swatch"></span>
-              <span class="theme-trigger-label" id="theme-studio-label">Theme</span>
+              <span class="theme-trigger-label" id="theme-studio-label">Bento</span>
             </button>
             <span class="today-label" id="today-label"></span>
             <span class="topbar-divider"></span>

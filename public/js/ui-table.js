@@ -78,6 +78,8 @@ export function renderDataTable(region, {
   pageNumber = 1,
   pageSize = 50,
   total = null,
+  onPageChange = null,
+  onPageSizeChange = null,
   emptyText = "Chưa có dữ liệu. Bạn có thể tải lại hoặc tạo bản ghi mới.",
   rowActionAttr = "data-row-action",
   disableSearch = false
@@ -139,11 +141,30 @@ export function renderDataTable(region, {
 
   const hasActions = typeof actions === "function" ? true : actions.length > 0;
   const header = `${columns.map(([, label]) => `<th>${escapeHtml(t(label))}</th>`).join("")}${hasActions ? `<th>${escapeHtml(t("Thao tác"))}</th>` : ""}`;
+  const pageSizeSelectHtml = paginated
+    ? `<select data-page-size-select class="filter-control" aria-label="${escapeHtml(t("Số bản ghi mỗi trang"))}">${[50, 100, 200].map((n) => `<option value="${n}" ${Number(pageSize) === n ? "selected" : ""}>${n} / ${escapeHtml(t("trang"))}</option>`).join("")}</select>`
+    : "";
   const pagination = paginated
-    ? `<div class="pagination"><span>${escapeHtml(t(`Tổng ${total ?? rows.length} bản ghi · Trang ${pageNumber}`))}</span><div class="pagination-controls"><button data-page-step="-1" aria-label="${escapeHtml(t("Trang trước"))}" ${pageNumber <= 1 ? "disabled" : ""}>‹</button><button class="active">${pageNumber}</button><button data-page-step="1" aria-label="${escapeHtml(t("Trang sau"))}" ${rows.length < pageSize ? "disabled" : ""}>›</button></div></div>`
+    ? `<div class="pagination"><span>${escapeHtml(t(`Tổng ${total ?? rows.length} bản ghi · Trang ${pageNumber}`))}</span><div class="pagination-controls">${pageSizeSelectHtml}<button data-page-step="-1" aria-label="${escapeHtml(t("Trang trước"))}" ${pageNumber <= 1 ? "disabled" : ""}>‹</button><button class="active">${pageNumber}</button><button data-page-step="1" aria-label="${escapeHtml(t("Trang sau"))}" ${rows.length < pageSize ? "disabled" : ""}>›</button></div></div>`
     : "";
 
   region.innerHTML = `<div class="table-panel">${toolbar}<div class="table-wrap ${window.innerWidth <= 620 ? "mobile-cards" : ""}"><table><thead><tr>${header}</tr></thead><tbody>${tableRows || `<tr><td colspan="${columns.length + Number(hasActions)}"><div class="empty-state"><div class="empty-icon">⌕</div><strong>${escapeHtml(t(q ? "Không tìm thấy kết quả phù hợp." : emptyText))}</strong></div></td></tr>`}</tbody></table></div>${pagination}</div>`;
+
+  const sizeSelect = $("[data-page-size-select]", region);
+  if (sizeSelect && onPageSizeChange) {
+    sizeSelect.addEventListener("change", (event) => {
+      onPageSizeChange(Number(event.target.value));
+    });
+  }
+
+  if (paginated && onPageChange) {
+    region.querySelectorAll("[data-page-step]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextPage = Math.max(1, Number(pageNumber) + Number(btn.dataset.pageStep));
+        onPageChange(nextPage);
+      });
+    });
+  }
 
   const searchInput = $("#table-search", region);
   if (searchInput && onSearch) {
@@ -192,10 +213,20 @@ const FIELD_LABELS = {
   phone: "Điện thoại",
   email: "Email",
   sku: "SKU",
+  barcode: "Mã vạch",
   category: "Ngành hàng",
   unit: "Đơn vị tính",
   listPrice: "Giá niêm yết",
   currency: "Tiền tệ",
+  isVariantTemplate: "Sản phẩm có biến thể",
+  isCombo: "Sản phẩm combo",
+  comboItems: "Định mức thành phần combo",
+  manualDiscount: "Chiết khấu tay",
+  maxDiscountAmount: "Trần giảm tối đa",
+  posmItem: "Vật phẩm POSM",
+  isComboCondition: "Điều kiện combo",
+  multiplyByComboCount: "Nhân bội suất",
+  requireRegistration: "Yêu cầu đăng ký suất",
   title: "Tiêu đề",
   stage: "Giai đoạn"
 };

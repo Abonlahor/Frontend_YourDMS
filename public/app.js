@@ -1,5 +1,5 @@
 import {
-  $, api, closeModal, escapeHtml, isAdminUser, loadCompaniesAndSettings, normalizeArray, state, toast
+  $, api, closeModal, escapeHtml, isAdminUser, isGroupContext, isMtEmployee, loadCompaniesAndSettings, normalizeArray, state, toast
 } from "./js/core.js";
 import { applyDomTranslations, getLang, getLocale, installDomTranslator, setLang, t } from "./js/i18n.js";
 import { applyCachedCompanyTheme, applyCompanyThemeFromSettings, openThemeStudioModal } from "./js/theme.js";
@@ -33,7 +33,7 @@ function renderNavigation() {
 
     if (group.pinned) {
       return `<div class="nav-pinned">${visibleItems.map((item) =>
-        `<button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}" type="button"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span>${escapeHtml(item.label)}</span></button>`
+        `<button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}" type="button" title="${escapeHtml(item.label)}"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span class="nav-item-label">${escapeHtml(item.label)}</span></button>`
       ).join("")}</div>`;
     }
 
@@ -41,7 +41,7 @@ function renderNavigation() {
     const isOpen = Boolean(query) || state.openNavGroup === group.id || (hasActiveChild && state.openNavGroup === "");
 
     return `<div class="nav-group ${isOpen ? "open" : ""}">
-      <button class="nav-group-toggle ${hasActiveChild ? "has-active" : ""}" type="button" data-nav-group="${escapeHtml(group.id)}" aria-expanded="${isOpen}">
+      <button class="nav-group-toggle ${hasActiveChild ? "has-active" : ""}" type="button" data-nav-group="${escapeHtml(group.id)}" aria-expanded="${isOpen}" title="${escapeHtml(group.label)}">
         <span class="nav-icon" aria-hidden="true">${group.icon || ""}</span>
         <span class="nav-group-title">${escapeHtml(group.label)}</span>
         <span class="nav-group-count">${visibleItems.length}</span>
@@ -49,11 +49,54 @@ function renderNavigation() {
       </button>
       <div class="nav-group-items">
         ${visibleItems.map((item) =>
-          `<button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}" type="button"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span>${escapeHtml(item.label)}</span></button>`
+          `<button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}" type="button" title="${escapeHtml(item.label)}"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span class="nav-item-label">${escapeHtml(item.label)}</span></button>`
         ).join("")}
       </div>
     </div>`;
   }).join("") || `<div class="nav-empty">Không có mục phù hợp.</div>`;
+}
+
+function getQuickCommands() {
+  const admin = isAdminUser();
+  const mt = isMtEmployee();
+  const pageCmds = navigationGroups.flatMap((group) =>
+    group.items
+      .filter((item) => (!item.adminOnly || admin) && (!mt || item.mtAllowed))
+      .map((item) => ({
+        kind: "page",
+        id: item.id,
+        icon: item.icon,
+        label: item.label,
+        hint: group.label
+      }))
+  );
+  return [
+    ...pageCmds,
+    { kind: "action", id: "open-theme-studio", icon: "🎨", label: "Đổi màu thương hiệu & Logo công ty", hint: "Thao tác nhanh" },
+    ...(admin ? [{ kind: "page", id: "company-settings", icon: "⏱", label: "Cấu hình hủy đơn Sell-out & chốt kỳ doanh số", hint: "Thiết lập chính sách" }] : [])
+  ];
+}
+
+function renderTopbarCmdResults(query = "") {
+  const box = $("#topbar-cmd-results");
+  if (!box) return;
+  const q = String(query || "").trim().toLowerCase();
+  const list = getQuickCommands()
+    .filter((cmd) => !q || cmd.label.toLowerCase().includes(q) || cmd.hint.toLowerCase().includes(q) || cmd.id.toLowerCase().includes(q))
+    .slice(0, 8);
+  box.hidden = false;
+  box.innerHTML = list.length
+    ? list.map((cmd, idx) => `<button type="button" class="topbar-cmd-item ${idx === 0 ? "is-first" : ""}" data-cmd-kind="${cmd.kind}" data-cmd-id="${escapeHtml(cmd.id)}"><span class="topbar-cmd-item-icon">${cmd.icon}</span><span class="topbar-cmd-item-copy"><strong>${escapeHtml(cmd.label)}</strong><small>${escapeHtml(cmd.hint)}</small></span></button>`).join("")
+    : `<div class="topbar-cmd-empty">Không tìm thấy lệnh phù hợp.</div>`;
+}
+
+function executeQuickCommand(kind, id) {
+  const input = $("#topbar-cmd-search");
+  const box = $("#topbar-cmd-results");
+  if (box) box.hidden = true;
+  if (input) input.value = "";
+  if (kind === "action" && id === "open-theme-studio") return openThemeStudioModal();
+  if (kind === "page" && id) setPage(id);
 }
 
 function closeMobileMenu() {
@@ -72,7 +115,7 @@ function setPage(id) {
   state.search = "";
   state.status = "";
   state.filters = {};
-  state.tab = "";
+  state.tab = id === "prices" ? "prices" : id === "product-attributes" ? "attributes" : "";
   if (id === "territories") state.territoryTab = "Vùng";
   renderNavigation();
   renderPage();
@@ -88,7 +131,7 @@ async function renderPage() {
   if (["distributors", "chains", "territories", "routes", "outlets", "employees", "attendance"].includes(state.page)) {
     return renderDistributionPage(state.page, content);
   }
-  if (["products", "sellin", "sellout", "promotions", "inventory", "visits", "posm"].includes(state.page)) {
+  if (["products", "product-attributes", "prices", "sellin", "sellout", "promotions", "inventory", "visits", "posm"].includes(state.page)) {
     return renderCommercePage(state.page, content);
   }
   if (["contacts", "leads", "approvals", "invoices", "communications", "company-settings", "roles", "companies", "users", "audit"].includes(state.page)) {
@@ -154,6 +197,15 @@ document.addEventListener("click", (event) => {
     setPage(pageButton.dataset.page);
     return;
   }
+  const cmdItem = event.target.closest("[data-cmd-id]");
+  if (cmdItem) {
+    executeQuickCommand(cmdItem.dataset.cmdKind, cmdItem.dataset.cmdId);
+    return;
+  }
+  if (!event.target.closest("#topbar-cmd-wrap")) {
+    const box = $("#topbar-cmd-results");
+    if (box) box.hidden = true;
+  }
   const tab = event.target.closest("[data-tab]");
   if (tab) {
     if (state.page === "territories") state.territoryTab = tab.dataset.tab;
@@ -179,6 +231,11 @@ document.addEventListener("click", (event) => {
     }
     return;
   }
+  if (event.target.closest("#sidebar-collapse-btn")) {
+    const collapsed = document.body.classList.toggle("sidebar-collapsed");
+    localStorage.setItem("yourdms_sidebar_collapsed", collapsed ? "1" : "0");
+    return;
+  }
   if (event.target.closest("#btn-theme-studio")) {
     openThemeStudioModal();
     return;
@@ -189,24 +246,37 @@ document.addEventListener("click", (event) => {
     event.target.setAttribute("aria-expanded", String($("#sidebar").classList.contains("open")));
   }
   if (event.target.id === "sidebar-scrim") closeMobileMenu();
-  if (event.target.id === "logout-button") {
+  if (event.target.closest("#logout-button")) {
     state.token = null;
     state.user = null;
     state.companyId = "";
+    state.groupId = "";
     localStorage.removeItem("yourdms_access_token");
     localStorage.removeItem("yourdms_company_id");
+    localStorage.removeItem("yourdms_group_id");
     showLogin();
   }
 });
 
 $("#company-switcher")?.addEventListener("change", async (event) => {
-  state.companyId = event.target.value;
-  localStorage.setItem("yourdms_company_id", state.companyId);
+  const val = String(event.target.value || "");
+  if (val.startsWith("group:")) {
+    state.groupId = val.slice(6);
+    state.companyId = "";
+    localStorage.setItem("yourdms_group_id", state.groupId);
+    localStorage.removeItem("yourdms_company_id");
+    toast("Đã chuyển sang chế độ xem toàn tập đoàn.", "success");
+  } else {
+    state.groupId = "";
+    state.companyId = val;
+    localStorage.setItem("yourdms_company_id", state.companyId);
+    localStorage.removeItem("yourdms_group_id");
+    toast("Đã chuyển công ty làm việc.", "success");
+  }
   state.selectedDistributorId = "";
   state.selectedWarehouseId = "";
   state.pageNumber = 1;
   await loadCompaniesAndSettings();
-  toast("Đã chuyển công ty làm việc.", "success");
   renderPage();
 });
 
@@ -276,6 +346,32 @@ function syncLanguageControls() {
   if ($("#login-lang-switcher")) $("#login-lang-switcher").value = lang;
 }
 
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === "k") {
+    event.preventDefault();
+    const cmdInput = $("#topbar-cmd-search");
+    if (cmdInput) {
+      cmdInput.focus();
+      renderTopbarCmdResults(cmdInput.value);
+    }
+  } else if (event.key === "Escape") {
+    const box = $("#topbar-cmd-results");
+    if (box) box.hidden = true;
+  }
+});
+
+$("#topbar-cmd-search")?.addEventListener("focus", (event) => renderTopbarCmdResults(event.target.value));
+$("#topbar-cmd-search")?.addEventListener("input", (event) => renderTopbarCmdResults(event.target.value));
+$("#topbar-cmd-search")?.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    const first = $("#topbar-cmd-results .topbar-cmd-item");
+    if (first) {
+      event.preventDefault();
+      executeQuickCommand(first.dataset.cmdKind, first.dataset.cmdId);
+    }
+  }
+});
+
 $("#lang-switcher")?.addEventListener("change", (event) => setLang(event.target.value));
 $("#login-lang-switcher")?.addEventListener("change", (event) => setLang(event.target.value));
 
@@ -293,6 +389,9 @@ document.addEventListener("yourdms:lang-changed", () => {
 });
 
 async function initialize() {
+  if (localStorage.getItem("yourdms_sidebar_collapsed") === "1") {
+    document.body.classList.add("sidebar-collapsed");
+  }
   installDomTranslator();
   syncLanguageControls();
   applyCachedCompanyTheme(state.companyId);
