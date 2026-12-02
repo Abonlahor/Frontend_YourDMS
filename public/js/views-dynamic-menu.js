@@ -74,10 +74,11 @@ export async function renderDynamicMenuPage(content) {
     const currentType = existing?.itemType || "Submenu";
 
     showModal(
-      existing ? `Sửa mục menu: ${escapeHtml(existing.label)}` : "Thêm mục Menu / Submenu / Báo cáo động",
+      existing ? `Sửa mục menu: ${existing.label}` : "Thêm mục Menu / Submenu / Báo cáo động",
+      "Chọn loại mục, mục cha (tối đa 4 cấp) và trang hệ thống hoặc báo cáo động liên kết.",
       `
-        <form id="frm-menu-item" style="display:grid;gap:10px;">
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <form id="frm-menu-item">
+          <div class="form-grid">
             <label class="field">
               <span>Loại mục (ItemType)</span>
               <select id="mi-type" name="itemType" class="select-control">
@@ -94,32 +95,28 @@ export async function renderDynamicMenuPage(content) {
                 ${parentCandidates.map((p) => `<option value="${escapeHtml(p.id)}" ${existing?.parentId === p.id ? "selected" : ""}>[${escapeHtml(p.itemType)}] ${escapeHtml(p.label)}</option>`).join("")}
               </select>
             </label>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <label class="field">
-              <span>Mã định danh (Code)</span>
+              <span>Mã định danh (Code) *</span>
               <input name="code" class="input-control" required value="${escapeHtml(existing?.code || "")}" placeholder="VD: sub_bao_cao_vung">
             </label>
             <label class="field">
-              <span>Tên hiển thị (Label)</span>
+              <span>Tên hiển thị (Label) *</span>
               <input name="label" class="input-control" required value="${escapeHtml(existing?.label || "")}" placeholder="VD: Báo cáo Doanh số Vùng">
             </label>
-          </div>
-          <div id="mi-page-wrap" class="field">
-            <span>Trang hệ thống (PageKey)</span>
-            <select name="pageKey" class="select-control">
-              <option value="">-- Chọn trang --</option>
-              ${KNOWN_SYSTEM_PAGES.map((p) => `<option value="${escapeHtml(p.pageKey)}" ${existing?.pageKey === p.pageKey ? "selected" : ""}>${escapeHtml(p.label)} (${escapeHtml(p.pageKey)})</option>`).join("")}
-            </select>
-          </div>
-          <div id="mi-report-wrap" class="field">
-            <span>Mẫu Báo cáo Động (ReportTemplate)</span>
-            <select name="reportTemplateId" class="select-control">
-              <option value="">-- Chọn báo cáo --</option>
-              ${reports.map((r) => `<option value="${escapeHtml(r.id)}" ${existing?.reportTemplateId === r.id ? "selected" : ""}>${escapeHtml(r.name)} (${escapeHtml(r.code)})</option>`).join("")}
-            </select>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+            <label id="mi-page-wrap" class="field full">
+              <span>Trang hệ thống (PageKey)</span>
+              <select name="pageKey" class="select-control">
+                <option value="">-- Chọn trang --</option>
+                ${KNOWN_SYSTEM_PAGES.map((p) => `<option value="${escapeHtml(p.pageKey)}" ${existing?.pageKey === p.pageKey ? "selected" : ""}>${escapeHtml(p.label)} (${escapeHtml(p.pageKey)})</option>`).join("")}
+              </select>
+            </label>
+            <label id="mi-report-wrap" class="field full">
+              <span>Mẫu Báo cáo Động (ReportTemplate)</span>
+              <select name="reportTemplateId" class="select-control">
+                <option value="">-- Chọn báo cáo --</option>
+                ${reports.map((r) => `<option value="${escapeHtml(r.id)}" ${existing?.reportTemplateId === r.id ? "selected" : ""}>${escapeHtml(r.name)} (${escapeHtml(r.code)})</option>`).join("")}
+              </select>
+            </label>
             <label class="field">
               <span>Module bắt buộc (tùy chọn)</span>
               <input name="requiredModuleKey" class="input-control" value="${escapeHtml(existing?.requiredModuleKey || "")}" placeholder="VD: reporting.custom_builder">
@@ -128,58 +125,67 @@ export async function renderDynamicMenuPage(content) {
               <span>Thứ tự (DisplayOrder)</span>
               <input name="displayOrder" type="number" class="input-control" value="${escapeHtml(String(existing?.displayOrder ?? 10))}">
             </label>
-            <label class="field" style="justify-content:end;">
-              <span>Trạng thái</span>
-              <label style="display:flex;align-items:center;gap:6px;padding:7px 0;">
-                <input name="isVisible" type="checkbox" ${existing ? (existing.isVisible ? "checked" : "") : "checked"}> Hiển thị
+            <div class="field full">
+              <label class="switch-card">
+                <input name="isVisible" type="checkbox" ${existing ? (existing.isVisible ? "checked" : "") : "checked"}>
+                <div><strong>Hiển thị trên thanh điều hướng</strong><small>Tắt để tạm ẩn mục này khỏi menu người dùng</small></div>
               </label>
-            </label>
+            </div>
           </div>
-          <button type="submit" class="button button-primary">💾 Lưu cấu hình Menu</button>
+          <div class="form-error" id="modal-error"></div>
+          <div class="modal-actions">
+            <button type="button" class="button" data-action="close-modal">Hủy</button>
+            <button type="submit" class="button button-primary">💾 Lưu cấu hình Menu</button>
+          </div>
         </form>
       `,
-      (modalEl) => {
-        const typeEl = $("#mi-type", modalEl);
-        const pageWrap = $("#mi-page-wrap", modalEl);
-        const rptWrap = $("#mi-report-wrap", modalEl);
-        const syncType = () => {
-          const val = typeEl.value;
-          pageWrap.hidden = val !== "SystemPage";
-          rptWrap.hidden = val !== "DynamicReport";
-        };
-        typeEl.addEventListener("change", syncType);
-        syncType();
-
-        $("#frm-menu-item", modalEl)?.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          const fd = new FormData(e.currentTarget);
-          const payload = {
-            parentId: fd.get("parentId") || null,
-            itemType: fd.get("itemType"),
-            code: String(fd.get("code") || "").trim(),
-            label: String(fd.get("label") || "").trim(),
-            pageKey: fd.get("itemType") === "SystemPage" ? (fd.get("pageKey") || null) : null,
-            reportTemplateId: fd.get("itemType") === "DynamicReport" ? (fd.get("reportTemplateId") || null) : null,
-            requiredModuleKey: String(fd.get("requiredModuleKey") || "").trim() || null,
-            displayOrder: Number(fd.get("displayOrder") || 0),
-            isVisible: fd.get("isVisible") === "on"
-          };
-          try {
-            if (existing) {
-              await api(`/api/dms/company-menus/items/${existing.id}`, { method: "PUT", body: payload });
-            } else {
-              await api("/api/dms/company-menus/items", { method: "POST", body: payload });
-            }
-            closeModal();
-            toast(t("Đã lưu mục menu."), "success");
-            notifyNavigationChanged();
-            await load();
-          } catch (err) {
-            toast(err.message, "error");
-          }
-        });
-      }
+      true
     );
+
+    const modalEl = $("#modal-root");
+    const typeEl = $("#mi-type", modalEl);
+    const pageWrap = $("#mi-page-wrap", modalEl);
+    const rptWrap = $("#mi-report-wrap", modalEl);
+    const syncType = () => {
+      const val = typeEl?.value;
+      if (pageWrap) pageWrap.hidden = val !== "SystemPage";
+      if (rptWrap) rptWrap.hidden = val !== "DynamicReport";
+    };
+    typeEl?.addEventListener("change", syncType);
+    syncType();
+
+    $("#frm-menu-item", modalEl)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("#modal-error", modalEl);
+      if (errEl) errEl.textContent = "";
+      const fd = new FormData(e.currentTarget);
+      const itemType = String(fd.get("itemType") || "Submenu");
+      const payload = {
+        parentId: fd.get("parentId") || null,
+        itemType,
+        code: String(fd.get("code") || "").trim(),
+        label: String(fd.get("label") || "").trim(),
+        pageKey: itemType === "SystemPage" ? (fd.get("pageKey") || null) : null,
+        reportTemplateId: itemType === "DynamicReport" ? (fd.get("reportTemplateId") || null) : null,
+        requiredModuleKey: String(fd.get("requiredModuleKey") || "").trim() || null,
+        displayOrder: Number(fd.get("displayOrder") || 0),
+        isVisible: fd.get("isVisible") === "on"
+      };
+      try {
+        if (existing) {
+          await api(`/api/dms/company-menus/items/${existing.id}`, { method: "PUT", body: payload });
+        } else {
+          await api("/api/dms/company-menus/items", { method: "POST", body: payload });
+        }
+        closeModal();
+        toast(t("Đã lưu mục menu."), "success");
+        notifyNavigationChanged();
+        await load();
+      } catch (err) {
+        if (errEl) errEl.textContent = err.message;
+        toast(err.message, "error");
+      }
+    });
   }
 
   async function moveItemOrder(itemId, direction) {

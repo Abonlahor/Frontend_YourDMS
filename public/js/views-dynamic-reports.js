@@ -1,5 +1,5 @@
 import {
-  $, $$, api, closeModal, escapeHtml, formatValue, normalizeArray, showModal, state, statusBadge, toast
+  $, $$, api, closeModal, escapeHtml, extractErrorMessage, formatValue, normalizeArray, showModal, state, statusBadge, toast
 } from "./core.js";
 import { t } from "./i18n.js";
 import { loadingPanel, pageHeading, renderTabs, setBreadcrumbs } from "./pages-config.js";
@@ -25,8 +25,8 @@ const REPORT_STATE = {
 function buildAuthHeaders(extra = {}) {
   const headers = { ...extra };
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
-  if (state.companyId) headers["X-Company-Id"] = state.companyId;
-  if (state.isGroupContext) headers["X-Group-Context"] = "true";
+  if (state.groupId) headers["X-Company-Group-Id"] = state.groupId;
+  else if (state.companyId) headers["X-Company-Id"] = state.companyId;
   return headers;
 }
 
@@ -285,16 +285,18 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     if (!tabsHost) return;
     const activeCount = REPORT_STATE.jobs.filter((j) => j.status === "Queued" || j.status === "Processing").length;
     const tabs = [
-      { id: "viewer", label: "Xem báo cáo (Listview)" },
-      { id: "queue", label: `Hàng đợi Xuất Excel${activeCount ? ` (${activeCount} đang chạy)` : ""}` }
+      { value: "viewer", label: "Xem báo cáo (Listview)" },
+      { value: "queue", label: `Hàng đợi Xuất Excel${activeCount ? ` (${activeCount} đang chạy)` : ""}` }
     ];
     if (isAdminRole()) {
-      tabs.splice(1, 0, { id: "templates", label: `Quản lý Template Excel (${REPORT_STATE.templates.length})` });
+      tabs.splice(1, 0, { value: "templates", label: `Quản lý Template Excel (${REPORT_STATE.templates.length})` });
     }
     tabsHost.innerHTML = renderTabs(tabs, REPORT_STATE.tab);
     $$("[data-tab]", tabsHost).forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        REPORT_STATE.tab = btn.dataset.tab;
+      btn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        REPORT_STATE.tab = btn.dataset.tab || "viewer";
+        state.tab = REPORT_STATE.tab;
         renderTabsHeader();
         await drawCurrentTab();
       });
@@ -450,6 +452,9 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
 
     $("#rpt-select-template")?.addEventListener("change", () => syncFiltersAndRun(true));
     $("#rpt-page-size")?.addEventListener("change", () => syncFiltersAndRun(true));
+    $("#rpt-search")?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); syncFiltersAndRun(true); }
+    });
     $("#btn-run-report")?.addEventListener("click", () => syncFiltersAndRun(true));
     $("#rpt-prev-page")?.addEventListener("click", () => {
       if (REPORT_STATE.page > 1) { REPORT_STATE.page -= 1; syncFiltersAndRun(false); }
@@ -635,15 +640,19 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          REPORT_STATE.lastImportError = data;
-          const errBox = $("#tpl-import-error-box");
-          if (errBox) {
-            errBox.innerHTML = renderTemplateCellErrorsHtml(data);
-            $$("[data-download-sample-url]", errBox).forEach((b) => {
-              b.addEventListener("click", () => downloadAuthorizedBinary(b.dataset.downloadSampleUrl, "template-mau.xlsx").catch((e) => toast(e.message, "error")));
-            });
+          if (Array.isArray(data?.errors) && data.errors.length > 0) {
+            REPORT_STATE.lastImportError = data;
+            const errBox = $("#tpl-import-error-box");
+            if (errBox) {
+              errBox.innerHTML = renderTemplateCellErrorsHtml(data);
+              $$("[data-download-sample-url]", errBox).forEach((b) => {
+                b.addEventListener("click", () => downloadAuthorizedBinary(b.dataset.downloadSampleUrl, "template-mau.xlsx").catch((e) => toast(e.message, "error")));
+              });
+            }
+            toast(data?.error || "Import Template thất bại, kiểm tra chi tiết từng ô.", "error");
+          } else {
+            toast(extractErrorMessage(data, res.status), "error");
           }
-          toast(data?.error || "Import Template thất bại, kiểm tra chi tiết từng ô.", "error");
           return;
         }
         toast(t("Đã kiểm lỗi & lưu Template báo cáo cho công ty thành công."), "success");
@@ -691,34 +700,47 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
           return;
         }
         showModal(
-          `Clone Template "${escapeHtml(b.dataset.cloneName || "")}"`,
-          `<form id="frm-clone-tpl" style="display:grid;gap:10px;">
-            <label class="field"><span>Công ty nhận bản sao</span>
-              <select name="targetCompanyId" class="select-control">
-                ${companies.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${escapeHtml(c.code)})</option>`).join("")}
-              </select>
-            </label>
-            <label class="field"><span>Mã báo cáo tại công ty đích (tùy chọn)</span><input name="newCode" class="input-control" placeholder="Để trống nếu giữ nguyên mã"></label>
-            <button type="submit" class="button button-primary">Xác nhận Clone</button>
+          `Clone Template "${b.dataset.cloneName || ""}"`,
+          "Sao chép mẫu báo cáo này sang một công ty khác trong tập đoàn.",
+          `<form id="frm-clone-tpl">
+            <div class="form-grid">
+              <label class="field full"><span>Công ty nhận bản sao *</span>
+                <select name="targetCompanyId" class="select-control" required>
+                  ${companies.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${escapeHtml(c.code)})</option>`).join("")}
+                </select>
+              </label>
+              <label class="field full"><span>Mã báo cáo tại công ty đích (tùy chọn)</span>
+                <input name="newCode" class="input-control" placeholder="Để trống nếu giữ nguyên mã">
+              </label>
+            </div>
+            <div class="form-error" id="modal-error"></div>
+            <div class="modal-actions">
+              <button type="button" class="button" data-action="close-modal">Hủy</button>
+              <button type="submit" class="button button-primary">Xác nhận Clone</button>
+            </div>
           </form>`,
-          (modalEl) => {
-            $("#frm-clone-tpl", modalEl)?.addEventListener("submit", async (e) => {
-              e.preventDefault();
-              const fd = new FormData(e.currentTarget);
-              try {
-                await api(`/api/dms/report-templates/${b.dataset.cloneTpl}/clone-to`, {
-                  method: "POST",
-                  body: {
-                    targetCompanyId: fd.get("targetCompanyId"),
-                    newCode: String(fd.get("newCode") || "").trim() || null
-                  }
-                });
-                closeModal();
-                toast(t("Đã clone Template báo cáo sang công ty đích."), "success");
-              } catch (err) { toast(err.message, "error"); }
-            });
-          }
+          false
         );
+        $("#frm-clone-tpl")?.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const errEl = $("#modal-error");
+          if (errEl) errEl.textContent = "";
+          const fd = new FormData(e.currentTarget);
+          try {
+            await api(`/api/dms/report-templates/${b.dataset.cloneTpl}/clone-to`, {
+              method: "POST",
+              body: {
+                targetCompanyId: fd.get("targetCompanyId"),
+                newCode: String(fd.get("newCode") || "").trim() || null
+              }
+            });
+            closeModal();
+            toast(t("Đã clone Template báo cáo sang công ty đích."), "success");
+          } catch (err) {
+            if (errEl) errEl.textContent = err.message;
+            toast(err.message, "error");
+          }
+        });
       });
     });
   }

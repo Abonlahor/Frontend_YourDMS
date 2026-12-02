@@ -703,7 +703,7 @@ async function renderRoutes(content) {
     if (rowAction === "detail" && row) {
       let detail = row;
       try {
-        const fetched = await apiFetch(`/api/dms/routes/${id}`);
+        const fetched = await api(`/api/dms/routes/${encodeURIComponent(id)}`);
         if (fetched) detail = fetched;
       } catch { /* fallback to row */ }
 
@@ -972,8 +972,6 @@ async function renderOutlets(content) {
   $("#btn-create-outlet").addEventListener("click", () => openOutletForm(false));
   $("#btn-create-draft").addEventListener("click", () => openOutletForm(true));
   region.addEventListener("click", async (ev) => {
-    const step = ev.target.closest("[data-page-step]");
-    if (step) { state.pageNumber = Math.max(1, state.pageNumber + Number(step.dataset.pageStep)); return load(); }
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
     const { rowAction, id } = btn.dataset;

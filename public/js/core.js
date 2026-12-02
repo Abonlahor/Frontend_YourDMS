@@ -131,7 +131,7 @@ export function normalizeArray(data) {
   return [];
 }
 
-export function statusBadge(value) {
+export function statusBadge(value, labelOverride = null) {
   const status = String(value ?? t("Không rõ"));
   const normalized = status.toLowerCase();
   let type = "badge-info";
@@ -139,17 +139,29 @@ export function statusBadge(value) {
   else if (["pending", "pendingreview", "pendingapproval", "pendingconversion", "draft", "queued", "sent", "partial", "inprogress", "planned", "visited", "yellow"].includes(normalized)) type = "badge-warning";
   else if (["rejected", "cancelled", "cancel", "failed", "lost", "inactive", "removed", "red", "false"].includes(normalized)) type = "badge-danger";
   else if (normalized === "black") type = "badge-dark";
-  const label = normalized === "true" ? t("Đang bật") : normalized === "false" ? t("Đã tắt") : status;
+  const label = labelOverride !== null && labelOverride !== undefined
+    ? String(labelOverride)
+    : (normalized === "true" ? t("Đang bật") : normalized === "false" ? t("Đã tắt") : status);
   return `<span class="badge ${type}">${escapeHtml(label)}</span>`;
 }
 
 export function extractErrorMessage(data, statusCode) {
-  if (data?.errors && typeof data.errors === "object") {
+  if (data?.errors && typeof data.errors === "object" && !Array.isArray(data.errors)) {
     const parts = Object.entries(data.errors)
       .flatMap(([field, msgs]) => (Array.isArray(msgs) ? msgs : [msgs]).filter(Boolean).map((m) => `${field}: ${m}`));
     if (parts.length) return parts.join(" · ");
   }
   const rawMsg = data?.error || data?.detail || data?.message || data?.title || "";
+  const looksLikeRawTrace = typeof rawMsg === "string" && (
+    /\bSystem\.[A-Za-z0-9_.]+Exception\b/.test(rawMsg) ||
+    /\bat\s+[A-Za-z0-9_.]+\s*\(/.test(rawMsg) ||
+    /\bHEADERS\b[\s\S]*\bAuthorization\b/i.test(rawMsg) ||
+    /^\s*</.test(rawMsg) ||
+    rawMsg.length > 500
+  );
+  if (statusCode >= 500 && looksLikeRawTrace) {
+    return t(`Lỗi máy chủ (${statusCode}). Vui lòng thử lại hoặc báo quản trị viên.`);
+  }
   if (rawMsg && !/^One or more validation errors occurred\.?$/i.test(rawMsg)) {
     return rawMsg;
   }
@@ -413,20 +425,10 @@ export async function ensureUserDirectory() {
   if (userDirPromise) return userDirPromise;
   userDirPromise = (async () => {
     try {
-      const [empsRes, usersRes] = await Promise.all([
-        api("/api/dms/employees").catch(() => []),
-        api("/api/platform/users").catch(() => [])
-      ]);
+      const empsRes = await api("/api/dms/employees").catch(() => []);
       const map = { ...(state.userDirectory || {}) };
       normalizeArray(empsRes).forEach((e) => {
         if (e?.id && e?.fullName) map[String(e.id).toLowerCase()] = e.fullName;
-      });
-      normalizeArray(usersRes).forEach((u) => {
-        const display = u?.fullName || u?.userName;
-        if (u?.id && display) map[String(u.id).toLowerCase()] = display;
-        if (u?.employeeId && display && !map[String(u.employeeId).toLowerCase()]) {
-          map[String(u.employeeId).toLowerCase()] = display;
-        }
       });
       if (state.user?.id && (state.user?.fullName || state.user?.userName)) {
         map[String(state.user.id).toLowerCase()] = state.user.fullName || state.user.userName;

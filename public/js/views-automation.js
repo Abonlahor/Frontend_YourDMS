@@ -2,7 +2,7 @@ import {
   $, api, closeModal, escapeHtml, formatDateInput, formatValue, normalizeArray, showModal, state, statusBadge, toast
 } from "./core.js";
 import { t } from "./i18n.js";
-import { pageHeading, renderTabs, loadingPanel } from "./pages-config.js";
+import { loadingPanel, pageHeading, renderTabs, setBreadcrumbs } from "./pages-config.js";
 import { renderDataTable, showRecordDetailsModal } from "./ui-table.js";
 
 function buildPagedQuery() {
@@ -63,6 +63,7 @@ function computeNextFlowCode(rows) {
 }
 
 export async function renderAutomationPage(content) {
+  setBreadcrumbs("Luồng tự động hóa");
   if (!["automated", "cron", "logs"].includes(state.tab)) state.tab = "automated";
   const tabs = [
     { label: "Tự động hóa (Automated Actions)", value: "automated" },

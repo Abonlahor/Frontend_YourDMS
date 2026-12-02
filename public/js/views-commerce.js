@@ -4,7 +4,7 @@ import {
 } from "./core.js";
 import { t } from "./i18n.js";
 import { POSM_MATERIAL_OPTIONS, PRODUCT_CATEGORY_OPTIONS, PRODUCT_INDUSTRY_OPTIONS, PRODUCT_UNIT_OPTIONS, VISIT_PURPOSE_OPTIONS, pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
-import { bindLogoPicker, renderCompanyLogoBox, renderLogoPickerHtml } from "./theme.js";
+import { bindLogoPicker, isSafeLogoUrl, renderCompanyLogoBox, renderLogoPickerHtml } from "./theme.js";
 import { currencyOptionsHtml, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml } from "./ui-table.js";
 
 export async function renderCommercePage(pageId, content) {
@@ -13,8 +13,7 @@ export async function renderCommercePage(pageId, content) {
   if (pageId === "promotions") return renderPromotions(content);
   if (pageId === "inventory") return renderInventoryWorkspace(content);
   if (pageId === "visits" || pageId === "visit-plans") {
-    if (pageId === "visit-plans") state.tab = "plans";
-    return renderVisitsWorkspace(content);
+    return renderVisitsWorkspace(content, pageId);
   }
   if (pageId === "posm") return renderPosmPage(content);
 }
@@ -266,7 +265,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
             onSortChange: () => { state.pageNumber = 1; load(); },
             toolbarHtml: kindFilterHtml,
             columns: [
-              ["imageUrl", "Ảnh", (r) => r.imageUrl && /^https?:\/\//.test(r.imageUrl) ? `<img src="${escapeHtml(r.imageUrl)}" alt="${escapeHtml(r.name)}" class="company-logo-sm" style="border-radius:4px;object-fit:cover">` : `<span class="company-logo-sm company-logo-initials">${escapeHtml((r.name || r.sku || "?").slice(0, 2).toUpperCase())}</span>`],
+              ["imageUrl", "Ảnh", (r) => isSafeLogoUrl(r.imageUrl) ? `<img src="${escapeHtml(r.imageUrl)}" alt="${escapeHtml(r.name)}" class="company-logo-sm" style="border-radius:4px;object-fit:cover">` : `<span class="company-logo-sm company-logo-initials">${escapeHtml((r.name || r.sku || "?").slice(0, 2).toUpperCase())}</span>`],
               ["sku", "SKU"], ["name", "Tên sản phẩm"],
               ["variantAttributesJson", "Phân loại / biến thể", (r) => formatVariantSummary(r)],
               ["category", "Ngành hàng"], ["unit", "ĐVT"], ["barcode", "Mã vạch"],
@@ -1301,7 +1300,7 @@ async function renderInventoryWorkspace(content) {
       api(`/api/dms/inventory?distributorId=${encodeURIComponent(state.selectedDistributorId)}`),
       api(`/api/dms/inventory/combos?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => [])
     ]);
-    state.pageData = normalizeArray(rows);
+    state.pageData = normalizeArray(rows).map((r) => ({ ...r, id: r.id || `${r.warehouseId}::${r.productId}` }));
     region.innerHTML = `<div id="inv-stock-table"></div><div id="inv-combo-section" style="margin-top:18px"></div>`;
     const drawStock = () => {
       renderDataTable($("#inv-stock-table"), {
@@ -1401,8 +1400,7 @@ async function renderInventoryWorkspace(content) {
     region.addEventListener("click", (ev) => {
       const btn = ev.target.closest("[data-row-action='adjust']");
       if (!btn) return;
-      const tr = btn.closest("tr");
-      const row = state.pageData[[...tr.parentElement.children].indexOf(tr)];
+      const row = state.pageData.find((x) => String(x.id) === String(btn.dataset.id));
       if (!row) return;
       showModal(`Điều chỉnh tồn: ${row.name}`, `Kho: ${row.warehouseName} · Đang giữ: ${row.reservedQuantity}`, `<form id="adj-form"><div class="form-grid">
         <label class="field full">Số lượng thực tế mới (>= ${row.reservedQuantity}) *<input name="onHandQuantity" type="number" step="any" min="${row.reservedQuantity}" value="${row.onHandQuantity}" required></label>
@@ -1596,9 +1594,11 @@ async function renderInventoryWorkspace(content) {
 }
 
 // 5. VISITS & MCP
-async function renderVisitsWorkspace(content) {
+async function renderVisitsWorkspace(content, pageId = "visits") {
   setBreadcrumbs("Viếng thăm & MCP");
-  if (!["plans", "planned", "actual"].includes(state.tab)) state.tab = "plans";
+  if (!["plans", "planned", "actual"].includes(state.tab)) {
+    state.tab = pageId === "visit-plans" ? "plans" : "actual";
+  }
   const tabs = [
     { label: "Kế hoạch MCP", value: "plans" },
     { label: "Lịch dự kiến (91 ngày)", value: "planned" },

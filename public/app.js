@@ -11,7 +11,7 @@ import { renderCrmOrAdminPage } from "./js/views-crm-admin.js";
 import { renderAutomationPage } from "./js/views-automation.js";
 import { renderDynamicReportsPage } from "./js/views-dynamic-reports.js";
 import { renderDynamicMenuPage } from "./js/views-dynamic-menu.js";
-import { renderDynamicNavHtml } from "./js/nav-tree.js";
+import { collectDynamicReportCommands, findDynamicOwnerGroupId, renderDynamicNavHtml, shouldUseCustomDynamicNav, treeContainsPage } from "./js/nav-tree.js";
 
 initFieldTooltipObserver();
 
@@ -29,7 +29,7 @@ function findGroupIdByPage(pageId) {
 function renderNavigation() {
   const admin = isAdminUser();
   const query = String(state.navSearch || "").trim().toLocaleLowerCase("vi");
-  if (state.navigationTree && Array.isArray(state.navigationTree.items) && state.navigationTree.items.length > 0) {
+  if (shouldUseCustomDynamicNav(state.navigationTree)) {
     $("#navigation").innerHTML = renderDynamicNavHtml(state.navigationTree.items, {
       activePage: state.page,
       activeReportId: state.activeNavContext?.reportTemplateId || "",
@@ -89,8 +89,12 @@ function getQuickCommands() {
         hint: group.label
       }))
   );
+  const dynReportCmds = state.navigationTree?.items
+    ? collectDynamicReportCommands(state.navigationTree.items)
+    : [];
   return [
     ...pageCmds,
+    ...dynReportCmds,
     { kind: "action", id: "open-theme-studio", icon: "🎨", label: "Đổi màu thương hiệu & Logo công ty", hint: "Thao tác nhanh" },
     ...(admin ? [{ kind: "page", id: "company-settings", icon: "⏱", label: "Cấu hình hủy đơn Sell-out & chốt kỳ doanh số", hint: "Thiết lập chính sách" }] : [])
   ];
@@ -105,17 +109,24 @@ function renderTopbarCmdResults(query = "") {
     .slice(0, 8);
   box.hidden = false;
   box.innerHTML = list.length
-    ? list.map((cmd, idx) => `<button type="button" class="topbar-cmd-item ${idx === 0 ? "is-first" : ""}" data-cmd-kind="${cmd.kind}" data-cmd-id="${escapeHtml(cmd.id)}"><span class="topbar-cmd-item-icon">${cmd.icon}</span><span class="topbar-cmd-item-copy"><strong>${escapeHtml(cmd.label)}</strong><small>${escapeHtml(cmd.hint)}</small></span></button>`).join("")
+    ? list.map((cmd, idx) => `<button type="button" class="topbar-cmd-item ${idx === 0 ? "is-first" : ""}" data-cmd-kind="${cmd.kind}" data-cmd-id="${escapeHtml(cmd.id)}" ${cmd.reportId ? `data-cmd-report-id="${escapeHtml(cmd.reportId)}" data-cmd-report-label="${escapeHtml(cmd.label)}"` : ""}><span class="topbar-cmd-item-icon">${cmd.icon}</span><span class="topbar-cmd-item-copy"><strong>${escapeHtml(cmd.label)}</strong><small>${escapeHtml(cmd.hint)}</small></span></button>`).join("")
     : `<div class="topbar-cmd-empty">Không tìm thấy lệnh phù hợp.</div>`;
 }
 
-function executeQuickCommand(kind, id) {
+function executeQuickCommand(kind, id, reportId = "", reportLabel = "") {
   const input = $("#topbar-cmd-search");
   const box = $("#topbar-cmd-results");
   if (box) box.hidden = true;
   if (input) input.value = "";
   if (kind === "action" && id === "open-theme-studio") return openThemeStudioModal();
-  if (kind === "page" && id) setPage(id);
+  if (kind === "dynamic-report" && reportId) {
+    state.activeNavContext = { reportTemplateId: reportId, label: reportLabel || "" };
+    return setPage("dynamic-report");
+  }
+  if (kind === "page" && id) {
+    state.activeNavContext = null;
+    setPage(id);
+  }
 }
 
 function closeMobileMenu() {
@@ -124,24 +135,38 @@ function closeMobileMenu() {
 }
 
 function setPage(id) {
-  if (["users", "audit", "company-settings", "roles", "companies"].includes(id) && !isAdminUser()) {
+  if (["users", "audit", "company-settings", "roles", "companies", "dynamic-menu", "automation"].includes(id) && !isAdminUser()) {
     return toast("Chỉ admin mới có quyền truy cập mục này.", "error");
   }
+  const hasDynTree = shouldUseCustomDynamicNav(state.navigationTree);
+  const inDynTree = hasDynTree && treeContainsPage(state.navigationTree.items, id);
   const targetNav = navigationGroups.flatMap((g) => g.items).find((i) => i.id === id);
-  if (targetNav && !isNavItemVisible(targetNav, state.enabledModules)) {
+  if (id !== "overview" && !inDynTree && targetNav && !isNavItemVisible(targetNav, state.enabledModules)) {
     toast("Công ty hiện tại chưa kích hoạt phân hệ này. Vui lòng bật trong Cấu hình công ty -> Phân hệ Module.", "error");
-    if (id !== "overview") id = "overview";
+    id = "overview";
+  }
+  if (id !== "dynamic-report") {
+    state.activeNavContext = null;
   }
   state.page = id;
-  const ownerGroup = findGroupIdByPage(id);
-  state.openNavGroup = ownerGroup && ownerGroup !== "pinned" ? ownerGroup : "";
+  if (hasDynTree) {
+    // Giữ nguyên nhóm và submenu đang chứa trang được chọn trên cây menu động
+    state.openNavGroup = findDynamicOwnerGroupId(
+      state.navigationTree.items,
+      id,
+      state.activeNavContext?.reportTemplateId || ""
+    );
+  } else {
+    const ownerGroup = findGroupIdByPage(id);
+    state.openNavGroup = ownerGroup && ownerGroup !== "pinned" ? ownerGroup : "";
+  }
   state.pageNumber = 1;
   state.search = "";
   state.sortBy = "";
   state.sortDir = "asc";
   state.status = "";
   state.filters = {};
-  state.tab = id === "prices" ? "prices" : id === "product-attributes" ? "attributes" : "";
+  state.tab = id === "prices" ? "prices" : id === "product-attributes" ? "attributes" : id === "visit-plans" ? "plans" : "";
   if (id === "territories") state.territoryTab = "Vùng";
   renderNavigation();
   renderPage();
@@ -203,10 +228,8 @@ async function showApp(user) {
   const name = state.user.userName || state.user.name || t("Người dùng");
   const role = state.user.isPlatformAdmin ? "Platform admin" : (state.user.role || "Nhân viên");
   $("#user-name").textContent = name;
-  $("#top-user-name").textContent = name;
   $("#user-role").textContent = t(role);
   $("#user-avatar").textContent = name.charAt(0).toUpperCase();
-  $("#top-avatar").textContent = name.charAt(0).toUpperCase();
   renderTodayLabel();
 
   await Promise.all([loadCompaniesAndSettings(), enrichEmployeeChannel()]);
@@ -223,7 +246,8 @@ document.addEventListener("click", (event) => {
   const groupToggle = event.target.closest("[data-nav-group]");
   if (groupToggle) {
     const groupId = groupToggle.dataset.navGroup;
-    state.openNavGroup = state.openNavGroup === groupId ? "__closed__" : groupId;
+    const isCurrentlyOpen = groupToggle.closest(".nav-group")?.classList.contains("open");
+    state.openNavGroup = isCurrentlyOpen ? "__closed__" : groupId;
     renderNavigation();
     return;
   }
@@ -247,7 +271,12 @@ document.addEventListener("click", (event) => {
   }
   const cmdItem = event.target.closest("[data-cmd-id]");
   if (cmdItem) {
-    executeQuickCommand(cmdItem.dataset.cmdKind, cmdItem.dataset.cmdId);
+    executeQuickCommand(
+      cmdItem.dataset.cmdKind,
+      cmdItem.dataset.cmdId,
+      cmdItem.dataset.cmdReportId || "",
+      cmdItem.dataset.cmdReportLabel || ""
+    );
     return;
   }
   if (!event.target.closest("#topbar-cmd-wrap")) {
@@ -329,6 +358,8 @@ $("#company-switcher")?.addEventListener("change", async (event) => {
   }
   state.selectedDistributorId = "";
   state.selectedWarehouseId = "";
+  state.openNavGroup = "";
+  state.openSubmenus = new Set();
   state.pageNumber = 1;
   await loadCompaniesAndSettings();
   renderNavigation();
@@ -339,21 +370,19 @@ document.addEventListener("yourdms:modules-changed", () => {
   renderNavigation();
 });
 
-$("#nav-search")?.addEventListener("input", (event) => {
-  state.navSearch = event.target.value;
-  renderNavigation();
-});
-
 document.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
-    const search = $("#nav-search");
-    if (search && !$("#app-shell").hidden) {
+  if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === "k") {
+    const cmdInput = $("#topbar-cmd-search");
+    if (cmdInput && !$("#app-shell")?.hidden) {
       event.preventDefault();
-      search.focus();
-      search.select();
+      cmdInput.focus();
+      cmdInput.select?.();
+      renderTopbarCmdResults(cmdInput.value);
     }
   }
   if (event.key === "Escape") {
+    const box = $("#topbar-cmd-results");
+    if (box) box.hidden = true;
     closeModal();
     closeMobileMenu();
     $("#menu-toggle")?.setAttribute("aria-expanded", "false");
@@ -405,20 +434,6 @@ function syncLanguageControls() {
   if ($("#login-lang-switcher")) $("#login-lang-switcher").value = lang;
 }
 
-document.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === "k") {
-    event.preventDefault();
-    const cmdInput = $("#topbar-cmd-search");
-    if (cmdInput) {
-      cmdInput.focus();
-      renderTopbarCmdResults(cmdInput.value);
-    }
-  } else if (event.key === "Escape") {
-    const box = $("#topbar-cmd-results");
-    if (box) box.hidden = true;
-  }
-});
-
 $("#topbar-cmd-search")?.addEventListener("focus", (event) => renderTopbarCmdResults(event.target.value));
 $("#topbar-cmd-search")?.addEventListener("input", (event) => renderTopbarCmdResults(event.target.value));
 $("#topbar-cmd-search")?.addEventListener("keydown", (event) => {
@@ -426,7 +441,12 @@ $("#topbar-cmd-search")?.addEventListener("keydown", (event) => {
     const first = $("#topbar-cmd-results .topbar-cmd-item");
     if (first) {
       event.preventDefault();
-      executeQuickCommand(first.dataset.cmdKind, first.dataset.cmdId);
+      executeQuickCommand(
+        first.dataset.cmdKind,
+        first.dataset.cmdId,
+        first.dataset.cmdReportId || "",
+        first.dataset.cmdReportLabel || ""
+      );
     }
   }
 });

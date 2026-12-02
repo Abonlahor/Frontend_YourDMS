@@ -411,7 +411,7 @@ export async function renderAttendanceOverviewDashboard(content) {
           ["offlineCount", "Ngoại tuyến"],
           ["firstCheckInAt", "Giờ vào đầu", (r) => escapeHtml(r.firstCheckInAt ? formatValue(r.firstCheckInAt, "createdAt") : "—")],
           ["lastCheckOutAt", "Giờ ra cuối", (r) => escapeHtml(r.lastCheckOutAt ? formatValue(r.lastCheckOutAt, "createdAt") : "—")],
-          ["attendanceStatus", "Trạng thái đi làm", (r) => statusBadge(r.attendanceStatus === "Đủ công" ? "Active" : r.attendanceStatus === "Ngoại tuyến" ? "PendingApproval" : "Inactive", r.attendanceStatus)]
+          ["attendanceStatus", "Trạng thái đi làm", (r) => statusBadge(r.attendanceStatus === "Đủ công" ? "Active" : r.attendanceStatus === "Ngoại tuyến" ? "PendingApproval" : "Inactive", r.attendanceStatus || "—")]
         ]
       });
     } catch (e) {

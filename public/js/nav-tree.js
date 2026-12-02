@@ -24,6 +24,52 @@ export function nodeContainsActive(node, activePage, activeReportId = "") {
   return Array.isArray(node.children) && node.children.some((c) => nodeContainsActive(c, activePage, activeReportId));
 }
 
+/** Tìm ID nhóm cấp 1 chứa trang hoặc báo cáo đang chọn trong cây menu động. */
+export function findDynamicOwnerGroupId(treeItems, activePage, activeReportId = "") {
+  if (!Array.isArray(treeItems)) return "";
+  for (const node of treeItems) {
+    if (node?.itemType !== "Group") continue;
+    if (!nodeContainsActive(node, activePage, activeReportId)) continue;
+    const hasSubmenu = (node.children || []).some((c) => c.itemType === "Submenu");
+    if (node.code === "grp_core" && !hasSubmenu) return "";
+    return node.id || "";
+  }
+  return "";
+}
+
+/** Kiểm tra cây menu động hiện tại có chứa pageKey hay không. */
+export function treeContainsPage(treeItems, pageKey) {
+  if (!Array.isArray(treeItems) || !pageKey) return false;
+  return treeItems.some((node) => {
+    if (!node) return false;
+    if (node.itemType === "SystemPage") return node.pageKey === pageKey;
+    if (node.itemType === "DynamicReport") return pageKey === "dynamic-report";
+    return treeContainsPage(node.children, pageKey);
+  });
+}
+
+/** Thu thập danh sách lệnh nhanh cho báo cáo động từ cây menu công ty. */
+export function collectDynamicReportCommands(treeItems, hintPrefix = "") {
+  const results = [];
+  for (const node of Array.isArray(treeItems) ? treeItems : []) {
+    if (!node) continue;
+    if (node.itemType === "DynamicReport" && node.reportTemplateId) {
+      results.push({
+        kind: "dynamic-report",
+        id: "dynamic-report",
+        reportId: node.reportTemplateId,
+        icon: "📊",
+        label: t(node.label || "Báo cáo động"),
+        hint: hintPrefix || t("Báo cáo tùy chỉnh")
+      });
+    } else if (Array.isArray(node.children) && node.children.length) {
+      const nextHint = node.label ? t(node.label) : hintPrefix;
+      results.push(...collectDynamicReportCommands(node.children, nextHint));
+    }
+  }
+  return results;
+}
+
 export function countLeafNodes(node) {
   if (!node) return 0;
   if (node.itemType !== "Group" && node.itemType !== "Submenu") return 1;
@@ -136,4 +182,27 @@ export function renderDynamicNavHtml(treeItems, {
       </div>
     `;
   }).join("");
+}
+
+const BE_SEEDED_GROUP_CODES = new Set([
+  "grp_core",
+  "grp_reports",
+  "grp_sales",
+  "grp_field_ops",
+  "grp_admin"
+]);
+
+/**
+ * Xác định có sử dụng cây menu động từ BE hay không.
+ * Chỉ bật khi công ty có cây menu tùy biến thực sự (khác bộ khung mặc định
+ * grp_core / grp_reports / grp_sales / grp_field_ops / grp_admin do BE seed sẵn),
+ * tránh BE ghi đè bố cục menu chuẩn đã thống nhất trên FE.
+ */
+export function shouldUseCustomDynamicNav(navigationTree) {
+  if (navigationTree?.isCustomized !== true || !Array.isArray(navigationTree.items) || navigationTree.items.length === 0) {
+    return false;
+  }
+  const groupNodes = navigationTree.items.filter((n) => n?.itemType === "Group");
+  const isBeSeededSkeleton = groupNodes.length > 0 && groupNodes.every((n) => BE_SEEDED_GROUP_CODES.has(n.code));
+  return !isBeSeededSkeleton;
 }
