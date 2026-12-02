@@ -20,14 +20,15 @@
 - **Phân tách kênh `GT` và `MT`**:
   - Kênh **GT**: Dùng `DistributorId` (`1 Địa bàn = 1 NPP`), không có `ChainId`, hỗ trợ đầy đủ **Sell-in**, **Sell-out**, **CTKM GT**, giữ tồn & giao hàng nhiều đợt.
   - Kênh **MT**: Bắt buộc gắn **Hệ thống Chuỗi (`ChainId`)** (`/api/dms/chains`), không yêu cầu NPP và **chặn hoàn toàn tạo đơn Sell-in / Sell-out** (backend trả `409 Conflict`, FE ẩn/khóa luồng tạo đơn với nhân sự MT và chặn liên kết đơn khi check-out MT).
-- **Module tùy chọn theo `CompanySettings`**:
-  - `enableLotDateFefo`: Bật/tắt quản lý Lot/Date, xuất FEFO và cảnh báo hạn sử dụng (`Green >=75%`, `Yellow 50-74%`, `Red 10-49%`, `Black <10%`).
-  - `enableMinMaxStockAlert`: Bật/tắt ngưỡng tồn kho Min/Max và cảnh báo tồn kho.
-  - `allowOfflineCheckIn`: Cho phép chấm công `OfflineCheckIn` / `OfflineCheckOut`.
-  - Khi module tùy chọn tắt, API trả `409 Conflict`; FE hiển thị trạng thái tắt kèm hướng dẫn bật trong **Cấu hình Công ty**.
+- **Module tách rời & Bật/Tắt theo Công ty (`CompanyModules`)**:
+  - `GET /api/platform/modules/catalog`, `GET/PUT /api/platform/companies/{id}/modules`, `GET/PUT /api/dms/company-modules` (26 khóa module + 5 gói mẫu `standard`, `full`, `gt-core`, `gt-enterprise`, `mt-field`).
+  - Frontend lọc động menu Sidebar (`navigationGroups`), bảng tìm nhanh lệnh `Ctrl+K` và ma trận `PERMISSION_RESOURCES` theo `enabledModules` của công ty hiện tại.
+  - Khi module tắt, API trả `409 Conflict` (`moduleKey`); bật lại `inventory.lot_fefo` tự động đồng bộ bù lô.
+- **Import CSV kiểm lỗi chi tiết từng dòng**:
+  - `POST /api/dms/data-transfer/{entity}/import` trả `422 UnprocessableEntity` khi có bất kỳ dòng nào sai định dạng, hiển thị bảng lỗi chi tiết `{ row, column, value, message, suggestion }` kèm link tải Template mẫu và chặn ghi dữ liệu lỗi.
 - **Hành động chưa có Provider ngoài**:
   - `POST /api/invoices/electronic/{id}/issue` trả `501 Not Implemented` — FE hiển thị nút bị khóa ("Phát hành · Chưa khả dụng").
-  - `POST /api/communications/messages` chỉ xếp hàng (`Queued`) vào hệ thống, không mô phỏng đã gửi qua nhà cung cấp.
+  - `POST /api/communications/messages` xếp hàng (`Queued`) qua `IntegrationOutboxDispatcher`, nhận callback trạng thái qua `POST /api/integrations/webhooks/delivery`.
 
 ## 2. Danh mục API & Màn hình FE tương ứng
 
@@ -45,9 +46,12 @@
    - `GET/POST/PUT/DELETE /api/dms/chains` (alias `/api/dms/brands`)
    - `GET/POST/PUT/DELETE /api/dms/distributors` (địa chỉ hành chính 2 cấp `provinceCode`, `wardCode` cha–con), `GET/PUT /api/dms/distributors/{id}/coverage`
    - `GET/POST/PUT/DELETE /api/dms/territories` (`GT`: `Vùng → Miền → Địa bàn`, mỗi Phường/Xã tối đa 1 địa bàn GT cùng thời điểm; `MT`: `Chuỗi → Vùng → Miền → Địa bàn`, khác chuỗi được trùng Tỉnh.Phường, cùng chuỗi không trùng; hỗ trợ chọn nhiều `wardCodes`)
-   - `GET/POST/PUT/DELETE /api/dms/routes` (mã tuyến tự tăng `Tuyen-01`, `Tuyen-02`... theo công ty khi tạo mới), `GET/PUT /api/dms/routes/{id}/outlets`, `POST /api/dms/routes/transfer-requests`
+   - `GET/POST/PUT/DELETE /api/dms/routes` (mã tuyến tự tăng `Route-01`, `Route-02`... theo công ty khi tạo mới; `StartLocation`/`EndLocation` mặc định load theo NPP của nhân viên phụ trách; `AllowedGpsRadiusMeters` kế thừa theo kênh GT/MT hoặc ghi đè riêng), `GET /api/dms/routes/{id}`, `GET/PUT /api/dms/routes/{id}/outlets`, `POST /api/dms/routes/transfer-requests`
    - `GET/POST/PUT/DELETE /api/dms/outlets`, `GET /api/dms/outlets/{id}`, `GET/POST /api/dms/outlets/drafts`, `POST /api/dms/outlets/{id}/submit`
    - `GET/POST/PUT/DELETE /api/dms/employees`, `GET/PUT /api/dms/employees/{id}/assignments`
+   - `GET/POST/PUT/DELETE /api/dms/uoms`, `GET/POST/DELETE /api/dms/product-unit-conversions`, `POST /api/dms/warehouse/export-convert`
+   - `GET /api/dms/reports/attendance-overview`, `GET /api/dms/data-transfer/{entity}/template`, `GET /api/dms/data-transfer/{entity}/export`, `POST /api/dms/data-transfer/{entity}/import`
+   - `GET/POST/PUT/DELETE /api/dms/automation/flows`, `POST /api/dms/automation/flows/auto-apply-defaults`, `POST /api/dms/automation/flows/{id}/run`, `POST /api/dms/automation/flows/{id}/toggle`, `GET /api/dms/automation/logs` (chuẩn Odoo `base.automation` + `ir.cron`)
 4. **Sản phẩm, Biến thể, Combo, Giá, Kho & Module tùy chọn**:
    - `GET/POST/PUT/DELETE /api/dms/product-attributes` (khai báo thuộc tính sản phẩm đa ngành nghề & giá trị)
    - `GET/POST/PUT/DELETE /api/dms/products`, `GET/PUT /api/dms/products/{id}/combo-items` (định mức Phantom BOM cho sản phẩm Combo), `GET/POST /api/dms/products/{id}/variants`, `POST /api/dms/products/{id}/variants/generate`, `GET/PUT /api/dms/prices`
@@ -57,6 +61,7 @@
 5. **Đơn hàng GT & CTKM GT**:
    - `GET/POST /api/dms/orders`, `POST /api/dms/orders/preview-promotions` (xem trước chiết khấu CTKM & quà tặng), `GET/PUT /api/dms/orders/{id}`, `POST /api/dms/orders/{id}/submit`, `POST /api/dms/orders/{id}/review`, `POST /api/dms/orders/{id}/deliveries`, `POST /api/dms/orders/{id}/cancel`, `POST /api/dms/orders/{id}/complete`
    - `GET/POST/PUT/DELETE /api/dms/promotions` (hỗ trợ `RuleItems` Combo nhiều SKU, `RewardItems`, `IsBackgroundDefault`, `IsComboCondition`, `MultiplyByComboCount`, `RequireRegistration`, `PosmGift`/`FreeShipping`/`LoyaltyPoints`), `GET /api/dms/promotions/eligible?distributorId=&outletId=`, `POST /api/dms/promotions/{id}/register`, `GET /api/dms/promotions/{id}/audit`
+   - Mỗi `RuleItems` gồm `productId`, `minQuantity` (số lượng mua tối thiểu) và `minAmount` (tổng giá trị các dòng hàng của SKU tối thiểu). Các ngưỡng lớn hơn `0` phải đồng thời đạt; nhập `0` để bỏ qua ngưỡng tương ứng, nhưng mỗi SKU phải có ít nhất một ngưỡng lớn hơn `0`. Khi `IsComboCondition` tắt, chỉ cần đạt một SKU; khi bật, phải đạt tất cả SKU. Mỗi `RewardItems` gồm `productId` và `quantity` (số lượng quà tặng).
 6. **Thị trường, Chấm công, Lịch công tác & POSM**:
    - `GET/POST /api/dms/attendance`
    - `GET/POST /api/dms/work-plans`, `POST /api/dms/work-plans/{id}/reports`
@@ -73,3 +78,8 @@
    - `GET/POST /api/invoices/electronic`, `POST /{id}/issue` (`501`)
    - `GET/POST /api/communications/messages`, `GET /api/communications/logs`
    - `GET /api/audit` (`entityType`, `entityId`, `actor`, `from`, `to`; theo dõi `oldValue` / `newValue`)
+9. **Báo cáo Động (.xlsx), Hàng đợi Xuất & Menu Động Đa Cấp**:
+   - `GET /api/dms/report-templates/datasets`, `/sample-xlsx`, `GET/DELETE /api/dms/report-templates`, `/{id}`
+   - `POST /api/dms/report-templates/import` (`422` chi tiết từng ô công thức), `POST /{id}/clone-to`, `POST /{id}/execute` (Listview `50/100/200`)
+   - `POST /api/dms/report-templates/{id}/export-jobs`, `GET /export-jobs`, `/{jobId}`, `POST /{jobId}/retry`, `GET /{jobId}/download` (Excel 3 sheet: `DATA`, `DIEN_GIAI_CONG_THUC`, `BAO_CAO_TONG_HOP`)
+   - `GET /api/dms/navigation`, `GET/POST/PUT/DELETE /api/dms/company-menus/`, `/init-from-default`, `/items`, `/items/{id}`, `/reorder`

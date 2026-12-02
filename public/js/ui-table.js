@@ -1,4 +1,4 @@
-import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, showModal } from "./core.js";
+import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state } from "./core.js";
 import { t } from "./i18n.js";
 
 export function bindChannelTargets(channelEl, {
@@ -67,31 +67,126 @@ export function selectOptionsHtml(items, selected = "", placeholder = "Chọn...
   return `${placeholder !== null ? `<option value="">${escapeHtml(t(placeholder))}</option>` : ""}${opts}`;
 }
 
-export function renderDataTable(region, {
-  rows = [],
-  columns = [],
-  actions = [],
-  search = "",
-  onSearch = null,
-  toolbarHtml = "",
-  paginated = false,
-  pageNumber = 1,
-  pageSize = 50,
-  total = null,
-  onPageChange = null,
-  onPageSizeChange = null,
-  emptyText = "Chưa có dữ liệu. Bạn có thể tải lại hoặc tạo bản ghi mới.",
-  rowActionAttr = "data-row-action",
-  disableSearch = false
-}) {
-  const q = String(search || "").trim().toLocaleLowerCase("vi");
-  const filtered = q ? rows.filter((row) => JSON.stringify(row).toLocaleLowerCase("vi").includes(q)) : rows;
-  const searchHtml = disableSearch ? "" : `<input id="table-search" class="search-control" placeholder="${escapeHtml(t("Tìm trong dữ liệu đã tải..."))}" value="${escapeHtml(search)}" aria-label="${escapeHtml(t("Tìm trong dữ liệu đã tải"))}">`;
-  const toolbar = `<div class="table-toolbar"><div class="toolbar-left">${searchHtml}${toolbarHtml}</div><div class="toolbar-right"><span class="cell-secondary">${escapeHtml(t(`${filtered.length} bản ghi`))}</span></div></div>`;
+export function getTableColumnStorageKey(columns = [], explicitKey = "") {
+  const userKey = state.user?.id || state.user?.userName || "anon";
+  const scopeKey = state.groupId ? `g_${state.groupId}` : (state.companyId || "default");
+  const viewKey = explicitKey || `${state.page || "view"}:${state.tab || "main"}:${(columns || []).map((c) => c[0]).join(",")}`;
+  return `yourdms_cols::${userKey}::${scopeKey}::${viewKey}`;
+}
+
+export function loadHiddenColumns(storageKey) {
+  try {
+    const raw = globalThis.localStorage?.getItem(storageKey);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveHiddenColumns(storageKey, hiddenSet) {
+  try {
+    if (!hiddenSet || hiddenSet.size === 0) {
+      globalThis.localStorage?.removeItem(storageKey);
+    } else {
+      globalThis.localStorage?.setItem(storageKey, JSON.stringify([...hiddenSet]));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function normalizeSearchText(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
+
+const DEFAULT_AUDIT_COLUMNS = [
+  ["createdAt", "Thời gian tạo"],
+  ["createdBy", "Người tạo"],
+  ["updatedAt", "Thời gian cập nhật"],
+  ["updatedBy", "Người cập nhật"]
+];
+
+export function renderDataTable(region, opts = {}) {
+  const {
+    rows = [],
+    columns = [],
+    actions = [],
+    search = "",
+    onSearch = null,
+    onServerSearch = null,
+    sortBy = state.sortBy || "",
+    sortDir = state.sortDir || "asc",
+    onSortChange = null,
+    toolbarHtml = "",
+    paginated = false,
+    pageNumber = 1,
+    pageSize = 50,
+    total = null,
+    onPageChange = null,
+    onPageSizeChange = null,
+    tableKey = "",
+    includeAuditColumns = true,
+    emptyText = "Chưa có dữ liệu. Bạn có thể tải lại hoặc tạo bản ghi mới.",
+    rowActionAttr = "data-row-action",
+    disableSearch = false,
+    _keepColMenuOpen = false
+  } = opts;
+
+  const existingKeys = new Set(columns.map(([k]) => String(k).toLowerCase()));
+  const allColumns = includeAuditColumns
+    ? [...columns, ...DEFAULT_AUDIT_COLUMNS.filter(([k]) => !existingKeys.has(k.toLowerCase()))]
+    : [...columns];
+
+  const storageKey = getTableColumnStorageKey(allColumns, tableKey);
+  const hiddenSet = loadHiddenColumns(storageKey);
+  const visibleColumns = allColumns.filter(([key]) => !hiddenSet.has(String(key)));
+  const activeColumns = visibleColumns.length ? visibleColumns : allColumns.slice(0, 1);
+
+  const q = normalizeSearchText(search);
+  let filtered = q ? rows.filter((row) => normalizeSearchText(JSON.stringify(row)).includes(q)) : [...rows];
+  if (!onSortChange && sortBy) {
+    const dir = String(sortDir).toLowerCase() === "desc" ? -1 : 1;
+    filtered.sort((a, b) => {
+      const va = getValue(a, sortBy);
+      const vb = getValue(b, sortBy);
+      if (typeof va === "number" && typeof vb === "number") return (va - vb) * dir;
+      return normalizeSearchText(va).localeCompare(normalizeSearchText(vb)) * dir;
+    });
+  }
+  const searchHtml = disableSearch ? "" : `<input id="table-search" class="search-control" placeholder="${escapeHtml(t("Tìm kiếm..."))}" value="${escapeHtml(search)}" aria-label="${escapeHtml(t("Tìm kiếm"))}">`;
+
+  const colPickerHtml = allColumns.length > 1
+    ? `<div class="col-picker-wrap">
+        <button type="button" class="button button-small ${hiddenSet.size ? "button-primary" : ""}" id="btn-col-picker" title="${escapeHtml(t("Tùy chọn bật/ẩn cột hiển thị"))}">⚙ ${escapeHtml(t("Cột"))} (${activeColumns.length}/${allColumns.length})</button>
+        <div id="col-picker-menu" class="col-picker-menu" ${_keepColMenuOpen ? "" : "hidden"}>
+          <div class="col-picker-head">
+            <strong>${escapeHtml(t("Cột hiển thị"))}</strong>
+            <button type="button" class="text-button" id="btn-col-reset">${escapeHtml(t("Mặc định"))}</button>
+          </div>
+          <div class="col-picker-list">
+            ${allColumns.map(([key, label]) => {
+              const checked = !hiddenSet.has(String(key)) || activeColumns.length === 1 && String(activeColumns[0][0]) === String(key);
+              const disabled = checked && activeColumns.length <= 1;
+              return `<label class="col-picker-item"><input type="checkbox" data-col-toggle="${escapeHtml(key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}><span>${escapeHtml(t(label))}</span></label>`;
+            }).join("")}
+          </div>
+        </div>
+      </div>`
+    : "";
+
+  const toolbar = `<div class="table-toolbar"><div class="toolbar-left">${searchHtml}${toolbarHtml}</div><div class="toolbar-right"><span class="cell-secondary">${escapeHtml(t(`${filtered.length} bản ghi`))}</span>${colPickerHtml}</div></div>`;
 
   const tableRows = filtered.map((row) => {
     const id = getValue(row, "id") || getValue(row, "Id") || getValue(row, "visitId");
-    const cells = columns.map((col, index) => {
+    const cells = activeColumns.map((col, index) => {
       const [key, label, customRenderer] = col;
       let display;
       if (typeof customRenderer === "function") {
@@ -113,6 +208,13 @@ export function renderDataTable(region, {
         }
         if (/^(status|orderStatus|reviewStatus|deliveryStatus|approvalStatus|isActive|alertColor|stage)$/i.test(key)) {
           display = statusBadge(value);
+        } else if (key === "createdBy" || key === "updatedBy") {
+          const empKey = key === "createdBy" ? "createdByEmployeeId" : "updatedByEmployeeId";
+          const rawActor = value || getValue(row, empKey) || "";
+          const resolved = resolveActorDisplayName(value, row, key === "createdBy" ? "created" : "updated");
+          display = resolved
+            ? `<span data-actor-id="${escapeHtml(String(rawActor))}">${escapeHtml(resolved)}</span>`
+            : "—";
         } else if (key === "colorHex" && value) {
           display = `<span class="color-swatch" style="background:${escapeHtml(value)}"></span>${escapeHtml(value)}`;
         } else {
@@ -140,7 +242,11 @@ export function renderDataTable(region, {
   }).join("");
 
   const hasActions = typeof actions === "function" ? true : actions.length > 0;
-  const header = `${columns.map(([, label]) => `<th>${escapeHtml(t(label))}</th>`).join("")}${hasActions ? `<th>${escapeHtml(t("Thao tác"))}</th>` : ""}`;
+  const header = `${activeColumns.map(([key, label]) => {
+    const isActive = String(sortBy || "").toLowerCase() === String(key).toLowerCase();
+    const arrow = isActive ? (String(sortDir).toLowerCase() === "desc" ? "↓" : "↑") : "⇅";
+    return `<th class="sortable-th ${isActive ? "is-sorted" : ""}" data-sort-key="${escapeHtml(key)}" title="${escapeHtml(t("Nhấn để sắp xếp tăng/giảm dần"))}">${escapeHtml(t(label))} <span class="sort-indicator">${arrow}</span></th>`;
+  }).join("")}${hasActions ? `<th>${escapeHtml(t("Thao tác"))}</th>` : ""}`;
   const pageSizeSelectHtml = paginated
     ? `<select data-page-size-select class="filter-control" aria-label="${escapeHtml(t("Số bản ghi mỗi trang"))}">${[50, 100, 200].map((n) => `<option value="${n}" ${Number(pageSize) === n ? "selected" : ""}>${n} / ${escapeHtml(t("trang"))}</option>`).join("")}</select>`
     : "";
@@ -148,7 +254,50 @@ export function renderDataTable(region, {
     ? `<div class="pagination"><span>${escapeHtml(t(`Tổng ${total ?? rows.length} bản ghi · Trang ${pageNumber}`))}</span><div class="pagination-controls">${pageSizeSelectHtml}<button data-page-step="-1" aria-label="${escapeHtml(t("Trang trước"))}" ${pageNumber <= 1 ? "disabled" : ""}>‹</button><button class="active">${pageNumber}</button><button data-page-step="1" aria-label="${escapeHtml(t("Trang sau"))}" ${rows.length < pageSize ? "disabled" : ""}>›</button></div></div>`
     : "";
 
-  region.innerHTML = `<div class="table-panel">${toolbar}<div class="table-wrap ${window.innerWidth <= 620 ? "mobile-cards" : ""}"><table><thead><tr>${header}</tr></thead><tbody>${tableRows || `<tr><td colspan="${columns.length + Number(hasActions)}"><div class="empty-state"><div class="empty-icon">⌕</div><strong>${escapeHtml(t(q ? "Không tìm thấy kết quả phù hợp." : emptyText))}</strong></div></td></tr>`}</tbody></table></div>${pagination}</div>`;
+  const wasSearchFocused = Boolean(
+    region && typeof region.contains === "function" && globalThis.document?.activeElement?.id === "table-search" &&
+    region.contains(globalThis.document.activeElement)
+  );
+  region.innerHTML = `<div class="table-panel">${toolbar}<div class="table-wrap ${window.innerWidth <= 620 ? "mobile-cards" : ""}"><table><thead><tr>${header}</tr></thead><tbody>${tableRows || `<tr><td colspan="${activeColumns.length + Number(hasActions)}"><div class="empty-state"><div class="empty-icon">⌕</div><strong>${escapeHtml(t(q ? "Không tìm thấy kết quả phù hợp." : emptyText))}</strong></div></td></tr>`}</tbody></table></div>${pagination}</div>`;
+
+  const colPickerBtn = $("#btn-col-picker", region);
+  const colPickerMenu = $("#col-picker-menu", region);
+  colPickerBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (colPickerMenu) colPickerMenu.hidden = !colPickerMenu.hidden;
+  });
+  $("#btn-col-reset", region)?.addEventListener("click", () => {
+    saveHiddenColumns(storageKey, new Set());
+    renderDataTable(region, { ...opts, _keepColMenuOpen: false });
+  });
+  (region.querySelectorAll?.("[data-col-toggle]") || []).forEach((chk) => {
+    chk.addEventListener("change", (event) => {
+      const colKey = String(event.target.dataset.colToggle);
+      const nextHidden = loadHiddenColumns(storageKey);
+      if (event.target.checked) nextHidden.delete(colKey);
+      else nextHidden.add(colKey);
+      // Không cho ẩn toàn bộ cột
+      if (nextHidden.size < allColumns.length) {
+        saveHiddenColumns(storageKey, nextHidden);
+        renderDataTable(region, { ...opts, _keepColMenuOpen: true });
+      }
+    });
+  });
+
+  (region.querySelectorAll?.("[data-sort-key]") || []).forEach((th) => {
+    th.addEventListener("click", () => {
+      const colKey = th.dataset.sortKey;
+      const isSame = String(sortBy || "").toLowerCase() === String(colKey).toLowerCase();
+      const nextDir = isSame && String(sortDir).toLowerCase() === "asc" ? "desc" : "asc";
+      state.sortBy = colKey;
+      state.sortDir = nextDir;
+      if (onSortChange) {
+        onSortChange(colKey, nextDir);
+      } else {
+        renderDataTable(region, { ...opts, sortBy: colKey, sortDir: nextDir });
+      }
+    });
+  });
 
   const sizeSelect = $("[data-page-size-select]", region);
   if (sizeSelect && onPageSizeChange) {
@@ -167,7 +316,26 @@ export function renderDataTable(region, {
   }
 
   const searchInput = $("#table-search", region);
-  if (searchInput && onSearch) {
+  if (wasSearchFocused && searchInput) {
+    searchInput.focus();
+    const len = searchInput.value.length;
+    searchInput.setSelectionRange?.(len, len);
+  }
+  if (searchInput && onServerSearch) {
+    let timer = null;
+    searchInput.addEventListener("input", (event) => {
+      const val = event.target.value;
+      clearTimeout(timer);
+      timer = setTimeout(() => onServerSearch(val), 350);
+    });
+    searchInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        clearTimeout(timer);
+        onServerSearch(searchInput.value);
+      }
+    });
+  } else if (searchInput && onSearch) {
     searchInput.addEventListener("input", (event) => {
       const val = event.target.value;
       const cursor = event.target.selectionStart;
@@ -180,7 +348,7 @@ export function renderDataTable(region, {
   }
 }
 
-const AUDIT_IGNORED_FIELDS = new Set(["id", "companyId", "createdAt", "updatedAt", "deletedAt", "deletedBy"]);
+const AUDIT_IGNORED_FIELDS = new Set(["id", "companyId", "isDeleted", "createdAt", "updatedAt", "deletedAt", "deletedBy"]);
 
 const FIELD_LABELS = {
   code: "Mã",
@@ -228,8 +396,68 @@ const FIELD_LABELS = {
   multiplyByComboCount: "Nhân bội suất",
   requireRegistration: "Yêu cầu đăng ký suất",
   title: "Tiêu đề",
-  stage: "Giai đoạn"
+  stage: "Giai đoạn",
+  orderNumber: "Mã đơn hàng",
+  orderType: "Loại đơn",
+  orderStatus: "Trạng thái đơn",
+  reviewStatus: "Trạng thái duyệt",
+  deliveryStatus: "Trạng thái giao",
+  salesPeriod: "Kỳ doanh số",
+  subtotal: "Tạm tính",
+  discountAmount: "Giảm giá",
+  taxAmount: "Thuế",
+  total: "Tổng tiền",
+  outletType: "Loại điểm bán",
+  approvalStatus: "Trạng thái duyệt",
+  latitude: "Vĩ độ",
+  longitude: "Kinh độ",
+  sellOutAutoCancelHours: "Tự hủy Sell-out (giờ)",
+  salesPeriodCutoffDay: "Ngày chốt kỳ doanh số",
+  salesPeriodCutoffHour: "Giờ chốt kỳ doanh số",
+  defaultCurrencyCode: "Tiền tệ mặc định",
+  timeZoneId: "Múi giờ",
+  minTimeVisitMinutes: "Thời gian viếng thăm tối thiểu (phút)",
+  gpsRadiusMeters: "Bán kính GPS (mét)",
+  maxBusinessDaysPerMonth: "Số ngày công tác tối đa/tháng",
+  isDefault: "Mặc định",
+  allocationPriority: "Ưu tiên xuất kho",
+  note: "Ghi chú",
+  description: "Mô tả",
+  reason: "Lý do",
+  startDate: "Từ ngày",
+  endDate: "Đến ngày",
+  occurredAt: "Thời gian",
+  actor: "Người thực hiện",
+  action: "Thao tác",
+  isAvailableForSellIn: "Bán Sell-in",
+  isAvailableForSellOut: "Bán Sell-out",
+  trackLotAndExpiry: "Theo dõi Lô/HSD",
+  startLocation: "Điểm bắt đầu",
+  endLocation: "Điểm kết thúc",
+  allowedGpsRadiusMeters: "Sai số GPS riêng (m)",
+  effectiveGpsRadiusMeters: "Sai số GPS áp dụng (m)",
+  inheritedGpsRadiusMeters: "Sai số GPS mặc định kênh (m)",
+  gtGpsRadiusMeters: "Sai số GPS kênh GT (m)",
+  mtGpsRadiusMeters: "Sai số GPS kênh MT (m)",
+  cycleType: "Chu kỳ tuyến"
 };
+
+export function formatAuditAction(action) {
+  const map = {
+    Added: "Tạo mới",
+    Created: "Tạo mới",
+    Modified: "Cập nhật",
+    Updated: "Cập nhật",
+    SoftDeleted: "Xóa",
+    Deleted: "Xóa",
+    Approved: "Phê duyệt",
+    Rejected: "Từ chối",
+    Submitted: "Gửi duyệt",
+    Cancelled: "Hủy",
+    Completed: "Hoàn tất"
+  };
+  return t(map[String(action || "").trim()] || String(action || "Cập nhật"));
+}
 
 export function formatFieldLabel(key) {
   const raw = String(key || "").trim();
@@ -298,15 +526,17 @@ export function renderAuditHistoryTable(items) {
   for (const item of items || []) {
     const time = formatValue(getValue(item, "occurredAt"), "occurredAt");
     const actor = getValue(item, "actor") || "system";
+    const actionLabel = formatAuditAction(getValue(item, "action") || "Updated");
     const diffs = parseAuditChanges(getValue(item, "changesJson"));
     if (!diffs.length) {
-      flatRows.push({ time, actor, field: "—", oldValue: "—", newValue: "—" });
+      flatRows.push({ time, actor, actionLabel, field: "—", oldValue: "—", newValue: "—" });
       continue;
     }
     for (const d of diffs) {
       flatRows.push({
         time,
         actor,
+        actionLabel,
         field: formatFieldLabel(d.field),
         oldValue: formatAuditCell(d.oldValue, d.field),
         newValue: formatAuditCell(d.newValue, d.field)
@@ -314,13 +544,54 @@ export function renderAuditHistoryTable(items) {
     }
   }
   if (!flatRows.length) return "";
-  return `<div class="panel-header" style="margin:18px 0 10px"><h2>${escapeHtml(t("Lịch sử thay đổi"))}</h2></div><div class="table-wrap"><table><thead><tr><th>${escapeHtml(t("Thời gian"))}</th><th>${escapeHtml(t("Người dùng"))}</th><th>${escapeHtml(t("Trường"))}</th><th>${escapeHtml(t("Giá trị cũ"))}</th><th>${escapeHtml(t("Giá trị mới"))}</th></tr></thead><tbody>${flatRows.map((r) => `<tr><td>${escapeHtml(r.time)}</td><td>${escapeHtml(r.actor)}</td><td>${escapeHtml(r.field)}</td><td>${escapeHtml(r.oldValue)}</td><td>${escapeHtml(r.newValue)}</td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="panel-header" style="margin:18px 0 10px"><h2>${escapeHtml(t("Lịch sử thay đổi"))}</h2></div><div class="table-wrap"><table><thead><tr><th>${escapeHtml(t("Thời gian"))}</th><th>${escapeHtml(t("Người dùng"))}</th><th>${escapeHtml(t("Thao tác"))}</th><th>${escapeHtml(t("Trường"))}</th><th>${escapeHtml(t("Giá trị cũ"))}</th><th>${escapeHtml(t("Giá trị mới"))}</th></tr></thead><tbody>${flatRows.map((r) => `<tr><td>${escapeHtml(r.time)}</td><td>${escapeHtml(r.actor)}</td><td><span class="badge badge-info">${escapeHtml(r.actionLabel)}</span></td><td>${escapeHtml(r.field)}</td><td>${escapeHtml(r.oldValue)}</td><td>${escapeHtml(r.newValue)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+// Các trường kỹ thuật nội bộ và trường đã đưa lên hero/metadata không hiển thị lặp trong grid Chi tiết
+const DETAIL_HIDDEN_KEYS = /^(id|companyId|companyGroupId|parentId|parentProductId|distributorId|chainId|territoryId|routeId|salesRepresentativeId|employeeId|outletId|warehouseId|managerId|roleId|provinceCode|wardCode|createdBy|updatedBy|createdByEmployeeId|updatedByEmployeeId|createdByName|updatedByName|createdAt|updatedAt|colorHex|idempotencyKey|passwordHash|isDeleted|deletedAt|deletedBy|wardCodes|variantAttributesJson|logoUrl|imageUrl|rowVersion)$/i;
+
+function buildDetailHeroHtml(row, fallbackTitle) {
+  const primaryName = getValue(row, "name") || getValue(row, "fullName") || getValue(row, "title") || getValue(row, "documentNumber") || getValue(row, "orderNumber") || getValue(row, "code") || fallbackTitle;
+  const code = getValue(row, "code");
+  const channel = getValue(row, "channel") || getValue(row, "businessChannel");
+  const status = getValue(row, "status");
+  const isActive = getValue(row, "isActive");
+  const createdAt = getValue(row, "createdAt");
+  const updatedAt = getValue(row, "updatedAt");
+  const rawCreatedActor = getValue(row, "createdBy") || getValue(row, "createdByEmployeeId") || "";
+  const rawUpdatedActor = getValue(row, "updatedBy") || getValue(row, "updatedByEmployeeId") || "";
+  const createdBy = resolveActorDisplayName(getValue(row, "createdBy"), row, "created");
+  const updatedBy = resolveActorDisplayName(getValue(row, "updatedBy"), row, "updated");
+
+  const badges = [];
+  if (code && String(code) !== String(primaryName)) badges.push(`<span class="detail-badge detail-badge-code">${escapeHtml(String(code))}</span>`);
+  if (channel) badges.push(`<span class="detail-badge detail-badge-channel">${escapeHtml(String(channel))}</span>`);
+  if (status) {
+    badges.push(`<span class="detail-badge detail-badge-status">${escapeHtml(formatValue(status, "status"))}</span>`);
+  } else if (typeof isActive === "boolean") {
+    badges.push(`<span class="detail-badge ${isActive ? "detail-badge-active" : "detail-badge-inactive"}">${escapeHtml(t(isActive ? "Đang bật" : "Đã tắt"))}</span>`);
+  }
+
+  const metaParts = [];
+  if (createdAt) metaParts.push(`<span>Tạo: <strong>${escapeHtml(formatValue(createdAt, "createdAt"))}</strong>${createdBy ? ` · <span data-actor-id="${escapeHtml(String(rawCreatedActor))}">${escapeHtml(String(createdBy))}</span>` : ""}</span>`);
+  if (updatedAt) metaParts.push(`<span>Cập nhật: <strong>${escapeHtml(formatValue(updatedAt, "updatedAt"))}</strong>${updatedBy ? ` · <span data-actor-id="${escapeHtml(String(rawUpdatedActor))}">${escapeHtml(String(updatedBy))}</span>` : ""}</span>`);
+
+  return `
+    <div class="detail-hero">
+      <div class="detail-hero-top">
+        <div class="detail-hero-title">${escapeHtml(String(primaryName || fallbackTitle))}</div>
+        ${badges.length ? `<div class="detail-hero-badges">${badges.join("")}</div>` : ""}
+      </div>
+      ${metaParts.length ? `<div class="detail-hero-meta">${metaParts.join('<span class="detail-meta-sep">•</span>')}</div>` : ""}
+    </div>
+  `;
 }
 
 export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi", auditEntityType = "", extraHtml = "", options = null) {
   const entries = Object.entries(row || {}).filter(([key, value]) => {
     if (value === null || value === undefined || value === "") return false;
-    return !/^(id|companyId|idempotencyKey|passwordHash|isDeleted|deletedAt|deletedBy|wardCodes)$/i.test(key);
+    if (Array.isArray(value) && value.length === 0) return false;
+    return !DETAIL_HIDDEN_KEYS.test(key);
   });
   const rowCurrency = getValue(row, "currency") || null;
   const content = entries.map(([key, value]) => {
@@ -332,23 +603,44 @@ export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi"
     return `<div class="detail-item"><small>${escapeHtml(formatFieldLabel(key))}</small><strong>${display}</strong></div>`;
   }).join("");
 
-  let history = "";
   const recordId = getValue(row, "id");
-  if (recordId && auditEntityType) {
-    try {
-      const auditData = await api(`/api/audit?entityType=${encodeURIComponent(auditEntityType)}&entityId=${encodeURIComponent(recordId)}&page=1&pageSize=50`);
-      const items = normalizeArray(auditData).filter((x) => String(getValue(x, "entityId")) === String(recordId));
-      history = renderAuditHistoryTable(items);
-    } catch {
-      // non-admin users may not have audit view access
-    }
-  }
+  const hasAudit = Boolean(recordId && auditEntityType);
   const canEdit = typeof options?.onEdit === "function";
+  const logBtn = hasAudit
+    ? `<button class="button" type="button" id="btn-load-audit-log">${escapeHtml(t("Xem lịch sử thay đổi (Log)"))}</button>`
+    : "";
   const editBtn = canEdit
     ? `<button class="button button-primary" type="button" id="btn-detail-edit">${escapeHtml(t("Chỉnh sửa"))}</button>`
     : "";
-  showModal(title, "", `<div class="detail-grid">${content || "Không có thông tin."}</div>${extraHtml}${history}<div class="modal-actions"><button class="button" type="button" data-action="close-modal">Đóng</button>${editBtn}</div>`, Boolean(extraHtml || history));
+  const logContainer = hasAudit ? `<div id="detail-audit-log"></div>` : "";
+  const heroHtml = buildDetailHeroHtml(row, title);
+  const gridHtml = content ? `<div class="detail-grid">${content}</div>` : "";
+
+  showModal(
+    title,
+    "",
+    `${heroHtml}${extraHtml}${gridHtml}${logContainer}<div class="modal-actions">${logBtn}<button class="button" type="button" data-action="close-modal">${escapeHtml(t("Đóng"))}</button>${editBtn}</div>`,
+    Boolean(extraHtml || hasAudit || entries.length > 4)
+  );
+
   if (canEdit) {
     $("#btn-detail-edit")?.addEventListener("click", () => options.onEdit(row));
+  }
+  if (hasAudit) {
+    $("#btn-load-audit-log")?.addEventListener("click", async () => {
+      const btn = $("#btn-load-audit-log");
+      const box = $("#detail-audit-log");
+      if (!box) return;
+      if (btn) { btn.disabled = true; btn.textContent = t("Đang tải log..."); }
+      try {
+        const auditData = await api(`/api/audit?entityType=${encodeURIComponent(auditEntityType)}&entityId=${encodeURIComponent(recordId)}&page=1&pageSize=50`);
+        const items = normalizeArray(auditData).filter((x) => String(getValue(x, "entityId")) === String(recordId));
+        box.innerHTML = renderAuditHistoryTable(items) || `<div class="empty-state" style="margin-top:12px">${escapeHtml(t("Chưa có lịch sử thay đổi nào cho bản ghi này."))}</div>`;
+        if (btn) btn.style.display = "none";
+      } catch (e) {
+        box.innerHTML = `<div class="error-state" style="margin-top:12px">${escapeHtml(e.message || t("Không thể tải lịch sử thay đổi."))}</div>`;
+        if (btn) { btn.disabled = false; btn.textContent = t("Thử lại xem log"); }
+      }
+    });
   }
 }

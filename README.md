@@ -53,6 +53,10 @@ If `API_BASE_URL` is unset, the site displays a configuration notice and API req
   - Hóa đơn điện tử (`/api/invoices/electronic` — nút Phát hành giữ trạng thái chưa khả dụng khi backend trả `501`)
   - Tin nhắn (`SMS`, `Zalo`, `Email`, `FirebasePush`) & Nhật ký tích hợp (`/api/communications/messages`, `/logs`)
 - **Quản trị & Cấu hình**:
+  - Quản lý gói/module bật tắt theo từng công ty (`/api/dms/company-modules`, `/api/platform/companies/{id}/modules`), tự động ẩn/hiện menu Sidebar & bảng quyền RBAC theo phân hệ công ty đang sử dụng.
+  - **Báo cáo Động theo Template Excel (`.xlsx`)** (`/api/dms/report-templates/*`, module `reporting.custom_builder`): tải template mẫu theo Dataset, chỉnh sửa công thức & nhập ngược lên hệ thống (báo lỗi chi tiết từng ô `422`), mặc định xem Listview phân trang `50/100/200` với toàn bộ cột công thức tính sẵn, và xuất Excel **3 sheet** (`DATA`, `DIEN_GIAI_CONG_THUC`, `BAO_CAO_TONG_HOP`) qua hàng đợi bất đồng bộ hiển thị tiến độ `%` + thông báo trạng thái rõ ràng.
+  - **Menu Động Đa Cấp theo Công ty** (`/api/dms/navigation`, `/api/dms/company-menus/*`): Admin từng công ty tùy chỉnh `Group → Submenu đa cấp → Trang hệ thống / Báo cáo động` và thứ tự riêng, tự động ẩn nhánh rỗng theo Module & RBAC.
+  - Import dữ liệu CSV kiểm tra hợp lệ toàn bộ trước khi lưu, báo lỗi chi tiết từng dòng (`Dòng file`, `Cột`, `Giá trị lỗi`, `Hướng dẫn sửa`) yêu cầu sửa đúng Template mẫu.
   - Cấu hình Hệ thống, Logo Công ty, Giao diện Bento Executive, Theme, Thời gian tự hủy đơn Sell-out, Thời hạn chốt kỳ doanh số & Đa tiền tệ theo Công ty / Tập đoàn (`/api/dms/company-settings`, `/theme`, `/api/platform/company-groups/{id}/policies`, `/api/dms/currencies` — Sidebar thu gọn, 8 bảng màu preset, chế độ Sáng/Tối/Hệ thống, màu nhấn tùy chỉnh, ô logo công ty riêng, và cấu hình danh sách tiền tệ UI Setup chưa quy đổi tỷ giá)
   - Vai trò & Phân quyền Động theo Resource + Gán vai trò (`/api/dms/roles`, `/assign`)
   - Tập đoàn & Công ty (`/api/platform/company-groups`, `/companies`, `/user-access`)

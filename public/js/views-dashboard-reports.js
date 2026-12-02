@@ -1,11 +1,12 @@
 import {
   $, api, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, getValue, isGroupContext, normalizeArray,
-  state, getCurrentWeekRange, isValidDateRange, diffDays, formatDateDisplay, formatDateInput, isMtEmployee
+  state, getCurrentWeekRange, isValidDateRange, diffDays, formatDateDisplay, formatDateInput, isMtEmployee, statusBadge
 } from "./core.js";
 import { t } from "./i18n.js";
-import { pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
+import { DMS_ROLE_OPTIONS, pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
 import { openThemeStudioModal, renderCompanyLogoBox } from "./theme.js";
-import { renderDataTable, selectOptionsHtml } from "./ui-table.js";
+import { renderDataTable, selectOptionsHtml, staticOptionsHtml } from "./ui-table.js";
+import { bindDataTransferToolbar, dataTransferButtonsHtml } from "./data-transfer.js";
 
 export async function renderDashboard(content) {
   setBreadcrumbs("Tổng quan");
@@ -13,38 +14,13 @@ export async function renderDashboard(content) {
   state.dashboardFrom = state.dashboardFrom || week.from;
   state.dashboardTo = state.dashboardTo || week.to;
 
-  const groupMode = isGroupContext();
-  const activeEntity = getActiveCompany();
-  const childCount = groupMode
-    ? state.companies.filter((c) => String(c.companyGroupId) === String(state.groupId)).length
-    : 0;
-  const scopeLabel = groupMode
-    ? `Hợp nhất toàn tập đoàn · ${childCount} công ty con`
-    : activeEntity?.companyGroupId
-      ? `Công ty thành viên (${activeEntity?.code || ""}) · Dữ liệu cách ly`
-      : `Công ty độc lập (${activeEntity?.code || "DEFAULT"})`;
-
   content.innerHTML = `
-    <section class="hero-identity-card">
-      <div class="hero-identity-left">
-        ${renderCompanyLogoBox(activeEntity, "xl", "hero-logo-shadow", groupMode)}
-        <div class="hero-identity-copy">
-          <div class="hero-badges">
-            <span class="hero-scope-pill ${groupMode ? "is-group" : ""}">${escapeHtml(scopeLabel)}</span>
-            <span class="hero-channel-pill" id="dash-period-pill">Kỳ doanh số: Đang tải...</span>
-            <span class="hero-channel-pill">Bento Executive · GT &amp; MT</span>
-          </div>
-          <h1>${escapeHtml(activeEntity?.name || t("Không gian quản trị phân phối"))}</h1>
-          <p>${escapeHtml(groupMode
-            ? "Đang tổng hợp số liệu từ các công ty con trực thuộc tập đoàn."
-            : "Theo dõi vận hành Sell-in, Sell-out, mạng lưới phân phối và độ phủ thị trường theo thời gian thực.")}</p>
-        </div>
-      </div>
-      <div class="hero-identity-actions">
-        <button class="button" id="btn-hero-studio" type="button">🎨 Giao diện &amp; logo</button>
-        <button class="button button-primary" data-page="sales-report" type="button">▤ Báo cáo chi tiết</button>
-      </div>
-    </section>
+    ${pageHeading(
+      "Tổng quan điều hành",
+      "Theo dõi vận hành Sell-in, Sell-out, mạng lưới phân phối và độ phủ thị trường theo thời gian thực.",
+      `<span class="hero-channel-pill" id="dash-period-pill">Kỳ doanh số: Đang tải...</span>
+       <button class="button" id="btn-hero-studio" type="button">🎨 Giao diện &amp; logo</button>`
+    )}
 
     <div class="panel dashboard-filter-panel">
       <div class="toolbar-left">
@@ -53,14 +29,6 @@ export async function renderDashboard(content) {
             `<button type="button" class="range-chip ${state.dashboardRange === val ? "active" : ""}" data-range-chip="${val}">${escapeHtml(t(lbl))}</button>`
           ).join("")}
         </div>
-        <select id="dashboard-range" class="filter-control" aria-label="Khoảng thời gian">
-          <option value="week" ${state.dashboardRange === "week" ? "selected" : ""}>Tuần hiện tại (thứ 2 - chủ nhật)</option>
-          <option value="today" ${state.dashboardRange === "today" ? "selected" : ""}>Hôm nay</option>
-          <option value="7" ${state.dashboardRange === "7" ? "selected" : ""}>7 ngày gần nhất</option>
-          <option value="30" ${state.dashboardRange === "30" ? "selected" : ""}>30 ngày gần nhất</option>
-          <option value="month" ${state.dashboardRange === "month" ? "selected" : ""}>Tháng hiện tại</option>
-          <option value="custom" ${state.dashboardRange === "custom" ? "selected" : ""}>Tùy chọn</option>
-        </select>
         <label class="field">Từ ngày<input id="dashboard-from" class="filter-control" type="date" value="${escapeHtml(state.dashboardFrom)}"></label>
         <label class="field">Đến ngày<input id="dashboard-to" class="filter-control" type="date" value="${escapeHtml(state.dashboardTo)}"></label>
         <button class="button button-primary" id="btn-apply-dashboard" type="button">Áp dụng</button>
@@ -118,13 +86,9 @@ export async function renderDashboard(content) {
       loadDashboardData();
     });
   });
-  $("#dashboard-range").addEventListener("change", (event) => {
-    applyDashboardPreset(event.target.value);
-    content.querySelectorAll("[data-range-chip]").forEach((c) => c.classList.toggle("active", c.dataset.rangeChip === event.target.value));
-    if (event.target.value !== "custom") loadDashboardData();
-  });
-  $("#dashboard-from").addEventListener("change", () => { state.dashboardRange = "custom"; $("#dashboard-range").value = "custom"; });
-  $("#dashboard-to").addEventListener("change", () => { state.dashboardRange = "custom"; $("#dashboard-range").value = "custom"; });
+  const clearActiveChip = () => content.querySelectorAll("[data-range-chip]").forEach((c) => c.classList.remove("active"));
+  $("#dashboard-from").addEventListener("change", () => { state.dashboardRange = "custom"; clearActiveChip(); });
+  $("#dashboard-to").addEventListener("change", () => { state.dashboardRange = "custom"; clearActiveChip(); });
   $("#btn-apply-dashboard").addEventListener("click", () => {
     const from = $("#dashboard-from").value;
     const to = $("#dashboard-to").value;
@@ -173,40 +137,39 @@ async function loadDashboardData() {
     const cards = [
       {
         featured: true,
-        label: "Doanh số sell-out (kỳ lọc)",
+        label: "Doanh số sell-out",
         val: formatValue(sellOutValue, "total", getDefaultCurrencyCode()),
         icon: "▤",
         color: "orange",
-        note: t(`${sellOut.length} đơn GT trong kỳ · Chiếm ${ratio}% mức 30 ngày`),
-        progress: ratio
+        note: ""
       },
       {
-        label: "Giá trị sell-in (kỳ lọc)",
+        label: "Giá trị sell-in",
         val: formatValue(sellInValue, "total", getDefaultCurrencyCode()),
         icon: "▧",
         color: "green",
-        note: t(`${sellIn.length} đơn nhập NPP`)
+        note: ""
       },
       {
         label: "Mạng lưới NPP & Chuỗi",
         val: `${overview.distributors ?? 0} / ${overview.chains ?? 0}`,
         icon: "◎",
         color: "",
-        note: "NPP GT / Chuỗi bán lẻ MT"
+        note: ""
       },
       {
         label: "Đội ngũ thị trường",
         val: String(overview.activeFieldSales ?? 0),
         icon: "♙",
         color: "",
-        note: t(`${overview.pendingDmsReview ?? 0} đơn chờ NPP duyệt`)
+        note: ""
       },
       {
         label: `Doanh số kỳ ${overview.currentSalesPeriod || "hiện tại"}`,
         val: formatValue(Number(overview.currentPeriodSellOutValue ?? sellOut30d), "total", getDefaultCurrencyCode()),
         icon: "▥",
         color: "pink",
-        note: t(`${overview.openSellOutOrders ?? 0} đơn mở · Chốt ngày ${overview.salesPeriodCutoffDay > 0 ? overview.salesPeriodCutoffDay : "cuối tháng"} (${overview.salesPeriodCutoffHour ?? 24}h)`)
+        note: ""
       }
     ];
 
@@ -230,8 +193,7 @@ async function loadDashboardData() {
       <article class="stat-card ${c.featured ? "bento-featured" : ""}">
         <div class="stat-top"><span>${escapeHtml(t(c.label))}</span><span class="stat-icon ${c.color}">${c.icon}</span></div>
         <div class="stat-number">${escapeHtml(c.val)}</div>
-        ${c.featured ? `<div class="stat-progress-track"><div class="stat-progress-fill" style="width:${c.progress}%"></div></div>` : ""}
-        <div class="stat-note">${escapeHtml(c.note)}</div>
+        ${c.note ? `<div class="stat-note">${escapeHtml(c.note)}</div>` : ""}
       </article>
     `).join("");
 
@@ -347,17 +309,131 @@ function renderSalesChart(container, { from, to, sellIn, sellOut }) {
   container.innerHTML = `<div class="chart-y-labels"><span>${escapeHtml(formatValue(max, "total", getDefaultCurrencyCode()))}</span><span>${escapeHtml(formatValue(max * 0.5, "total", getDefaultCurrencyCode()))}</span><span>0</span></div><div class="chart-grid"><span></span><span></span><span></span></div><svg class="chart-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="grad-sellout" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.24"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0.01"/></linearGradient><linearGradient id="grad-sellin" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--chart-alt)" stop-opacity="0.18"/><stop offset="100%" stop-color="var(--chart-alt)" stop-opacity="0.01"/></linearGradient></defs><polygon points="${toAreaStr(sellOutPts)}" fill="url(#grad-sellout)"/><polygon points="${toAreaStr(sellInPts)}" fill="url(#grad-sellin)"/><polyline points="${toPointsStr(sellOutPts)}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><polyline points="${toPointsStr(sellInPts)}" fill="none" stroke="var(--chart-alt)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><div class="chart-x-labels">${labelIndexes.map((idx) => `<span>${escapeHtml(formatDateDisplay(buckets[idx].key))}</span>`).join("")}</div>`;
 }
 
+export async function renderAttendanceOverviewDashboard(content) {
+  setBreadcrumbs("Tổng quan nhân viên");
+  const today = formatDateInput(new Date());
+  state.attFrom = state.attFrom || today;
+  state.attTo = state.attTo || today;
+  state.attRole = state.attRole || "";
+
+  content.innerHTML = `
+    ${pageHeading(
+      "Dashboard tổng quan nhân viên đi làm",
+      "Theo dõi chuyên cần, chấm công nội tuyến/ngoại tuyến theo vai trò & cấp bậc; dữ liệu tự động tải lại mỗi lần vào màn hình.",
+      dataTransferButtonsHtml("attendance-overview", { allowImport: false })
+    )}
+    <div class="dashboard-filter-bar bento-filter-card" style="margin-bottom:14px">
+      <div class="dashboard-filter-dates">
+        <label class="date-field"><span>Từ ngày</span><input id="att-from" type="date" value="${escapeHtml(state.attFrom)}"></label>
+        <label class="date-field"><span>Đến ngày</span><input id="att-to" type="date" value="${escapeHtml(state.attTo)}"></label>
+        <label class="date-field"><span>Vai trò</span><select id="att-role-filter" class="filter-control">${staticOptionsHtml(DMS_ROLE_OPTIONS, state.attRole, "Tất cả vai trò")}</select></label>
+        <button class="button button-primary" id="btn-att-reload" type="button">Tải lại dữ liệu</button>
+      </div>
+    </div>
+    <div class="stat-grid bento-kpi-grid" id="att-dash-stats"></div>
+    <section class="panel" style="margin-top:14px">
+      <div class="panel-header">
+        <div>
+          <h2>${escapeHtml(t("Phân bổ đi làm theo vai trò & cấp bậc"))}</h2>
+          <div class="panel-subtitle" id="att-dash-scope-note">${escapeHtml(t("Đang tải..."))}</div>
+        </div>
+      </div>
+      <div id="att-role-breakdown" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px"></div>
+    </section>
+    <section class="panel" style="margin-top:14px">
+      <div class="panel-header">
+        <div><h2>${escapeHtml(t("Chi tiết chấm công nhân viên"))}</h2></div>
+      </div>
+      <div id="att-dash-table">${loadingPanel()}</div>
+    </section>
+  `;
+
+  const loadAttendanceDashboard = async () => {
+    const from = $("#att-from")?.value || today;
+    const to = $("#att-to")?.value || from;
+    const role = $("#att-role-filter")?.value || "";
+    state.attFrom = from;
+    state.attTo = to;
+    state.attRole = role;
+
+    bindDataTransferToolbar(content, "attendance-overview", {
+      exportQuery: new URLSearchParams({ from, to }).toString()
+    });
+
+    const params = new URLSearchParams({ from, to });
+    if (role) params.set("dmsRole", role);
+
+    try {
+      const data = await api(`/api/dms/reports/attendance-overview?${params.toString()}`);
+      const s = data.summary || {};
+      const cards = [
+        { featured: true, label: "Tổng nhân sự trong phạm vi", val: String(s.totalEmployees ?? 0), icon: "♙", color: "orange" },
+        { label: "Đã đi làm", val: `${s.checkedInEmployees ?? 0} (${s.workingRatePercent ?? 0}%)`, icon: "✓", color: "green" },
+        { label: "Chấm công đúng quy định", val: String(s.onTimeCount ?? 0), icon: "◎", color: "" },
+        { label: "Chấm công ngoại tuyến", val: String(s.offlineCheckInCount ?? 0), icon: "⚑", color: "" },
+        { label: "Chưa chấm công", val: String(s.absentCount ?? 0), icon: "⏱", color: "pink" }
+      ];
+      $("#att-dash-stats").innerHTML = cards.map((c) => `
+        <article class="stat-card ${c.featured ? "bento-featured" : ""}">
+          <div class="stat-top"><span>${escapeHtml(t(c.label))}</span><span class="stat-icon ${c.color}">${c.icon}</span></div>
+          <div class="stat-number">${escapeHtml(c.val)}</div>
+        </article>
+      `).join("");
+
+      if ($("#att-dash-scope-note")) {
+        $("#att-dash-scope-note").textContent = `Phạm vi xem: ${data.roleScope || "Admin"} · Cập nhật lúc ${formatValue(data.loadedAtUtc, "createdAt")}`;
+      }
+
+      const byRole = normalizeArray(data.byRole);
+      $("#att-role-breakdown").innerHTML = byRole.length
+        ? byRole.map((r) => {
+            const pct = r.total > 0 ? Math.round((r.checkedIn * 100) / r.total) : 0;
+            return `
+              <div class="detail-route-stat">
+                <small>${escapeHtml(r.dmsRole || "NV")}</small>
+                <strong>${r.checkedIn} / ${r.total} đi làm (${pct}%)</strong>
+                <div class="channel-progress-track" style="margin-top:6px"><div class="channel-progress-gt" style="width:${pct}%"></div></div>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty-state">Chưa có dữ liệu theo vai trò.</div>`;
+
+      renderDataTable($("#att-dash-table"), {
+        tableKey: "attendance-overview-dashboard",
+        rows: normalizeArray(data.items),
+        columns: [
+          ["employeeNumber", "Mã NV"],
+          ["fullName", "Họ tên"],
+          ["dmsRole", "Vai trò"],
+          ["businessChannel", "Kênh"],
+          ["checkInCount", "Lượt Check-in"],
+          ["checkOutCount", "Lượt Check-out"],
+          ["offlineCount", "Ngoại tuyến"],
+          ["firstCheckInAt", "Giờ vào đầu", (r) => escapeHtml(r.firstCheckInAt ? formatValue(r.firstCheckInAt, "createdAt") : "—")],
+          ["lastCheckOutAt", "Giờ ra cuối", (r) => escapeHtml(r.lastCheckOutAt ? formatValue(r.lastCheckOutAt, "createdAt") : "—")],
+          ["attendanceStatus", "Trạng thái đi làm", (r) => statusBadge(r.attendanceStatus === "Đủ công" ? "Active" : r.attendanceStatus === "Ngoại tuyến" ? "PendingApproval" : "Inactive", r.attendanceStatus)]
+        ]
+      });
+    } catch (e) {
+      $("#att-dash-table").innerHTML = `<div class="error-state">${escapeHtml(e.message)}</div>`;
+    }
+  };
+
+  $("#btn-att-reload")?.addEventListener("click", loadAttendanceDashboard);
+  $("#att-role-filter")?.addEventListener("change", loadAttendanceDashboard);
+  await loadAttendanceDashboard();
+}
+
 export async function renderSalesReport(content) {
-  setBreadcrumbs("Báo cáo & bản đồ");
-  if (!["grid", "orders", "leads", "birthdays", "maps"].includes(state.tab)) state.tab = "grid";
+  setBreadcrumbs("Báo cáo quản trị");
+  if (!["grid", "orders", "leads", "birthdays"].includes(state.tab)) state.tab = "grid";
   const tabs = [
     { label: "Lưới sell-out (GT)", value: "grid" },
     { label: "Tổng hợp đơn hàng", value: "orders" },
     { label: "Phễu CRM lead", value: "leads" },
-    { label: "Sinh nhật outlet", value: "birthdays" },
-    { label: "Bản đồ GPS", value: "maps" }
+    { label: "Sinh nhật outlet", value: "birthdays" }
   ];
-  content.innerHTML = `${pageHeading("Báo cáo quản trị & bản đồ GPS", "Phân tích doanh số GT, tỷ lệ chuyển đổi lead, sinh nhật điểm bán và tọa độ GPS.")}${renderTabs(tabs, state.tab)}<div id="report-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Báo cáo quản trị", "Phân tích doanh số GT, tổng hợp đơn hàng, tỷ lệ chuyển đổi lead và sinh nhật điểm bán.")}${renderTabs(tabs, state.tab)}<div id="report-region">${loadingPanel()}</div>`;
   const region = $("#report-region");
   const today = new Date();
   const prior = new Date(Date.now() - 29 * 86400000);
@@ -436,32 +512,6 @@ export async function renderSalesReport(content) {
           ["phone", "Số điện thoại"], ["representativeBirthDate", "Ngày sinh đại diện"]
         ],
         emptyText: "Không có sinh nhật người đại diện outlet trong 7 ngày tới."
-      });
-    } else if (state.tab === "maps") {
-      const mapType = state.filters?.mapType || "visits";
-      const endpoint = mapType === "attendance" ? "/api/dms/reports/maps/attendance" : mapType === "sales" ? "/api/dms/reports/maps/sales" : "/api/dms/reports/maps/visits";
-      const res = await api(endpoint);
-      const points = mapType === "sales" ? normalizeArray(res.points || []) : normalizeArray(res);
-      region.innerHTML = `<div class="table-panel"><div class="table-toolbar"><div class="toolbar-left">
-        <select id="map-type" class="filter-control">
-          <option value="visits" ${mapType === "visits" ? "selected" : ""}>Bản đồ viếng thăm (GT &amp; MT)</option>
-          <option value="sales" ${mapType === "sales" ? "selected" : ""}>Bản đồ doanh số điểm bán (GT)</option>
-          <option value="attendance" ${mapType === "attendance" ? "selected" : ""}>Bản đồ chấm công GPS</option>
-        </select></div><span class="cell-secondary">${points.length} tọa độ GPS từ API</span></div>
-        <div class="map-layout"><div class="map-placeholder"><div class="map-message">Hiển thị tọa độ GPS trả về trực tiếp từ API (${escapeHtml(mapType)}).</div>${points.slice(0, 24).map((p, idx) => {
-          const lat = Number(p.latitude ?? p.checkInLatitude ?? 0);
-          const lng = Number(p.longitude ?? p.checkInLongitude ?? 0);
-          if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return "";
-          const left = 8 + ((Math.abs(lng) * 13 + idx * 17) % 82);
-          const top = 8 + ((Math.abs(lat) * 17 + idx * 19) % 78);
-          return `<span class="map-marker" style="left:${left}%;top:${top}%" title="${escapeHtml(p.outletName || p.name || p.eventType || "")}"><span>•</span></span>`;
-        }).join("")}</div>
-        <aside class="map-side"><h3>Điểm dữ liệu (${points.length})</h3>${points.slice(0, 10).map((p) =>
-          `<div class="map-list-item"><strong>${escapeHtml(p.outletName || p.name || p.eventType || "Tọa độ")}</strong><small>${escapeHtml(String(p.latitude ?? p.checkInLatitude ?? "—"))}, ${escapeHtml(String(p.longitude ?? p.checkInLongitude ?? "—"))} ${p.sales ? `· ${escapeHtml(formatValue(p.sales, "sales"))}` : ""}</small></div>`
-        ).join("") || `<div class="empty-state">Chưa có dữ liệu GPS.</div>`}</aside></div></div>`;
-      $("#map-type").addEventListener("change", (e) => {
-        state.filters = { ...state.filters, mapType: e.target.value };
-        renderSalesReport(content);
       });
     }
   } catch (error) {

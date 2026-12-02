@@ -43,7 +43,7 @@ test("Bento Executive shell, table-only lists with 50/100/200 pagination, and Se
 
   const distSrc = fs.readFileSync(path.resolve("public/js/views-distribution.js"), "utf8");
   assert.doesNotMatch(distSrc, /data-dist-view=/);
-  assert.match(distSrc, /renderLogoPickerHtml/);
+  assert.doesNotMatch(distSrc, /renderLogoPickerHtml/);
 
   const commSrc = fs.readFileSync(path.resolve("public/js/views-commerce.js"), "utf8");
   assert.doesNotMatch(commSrc, /data-prod-view=/);

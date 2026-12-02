@@ -1,5 +1,7 @@
 import { applyCachedCompanyTheme, applyCompanyLogoDisplays, applyCompanyThemeFromSettings } from "./theme.js";
 import { getLocale, t } from "./i18n.js";
+import { enhanceFieldTooltips, initFieldTooltipObserver } from "./field-tooltips.js";
+export { enhanceFieldTooltips, initFieldTooltipObserver };
 
 export const state = {
   user: null,
@@ -9,7 +11,15 @@ export const state = {
   companies: [],
   companyGroups: [],
   companySettings: null,
+  enabledModules: null,
+  moduleCatalog: [],
+  modulePresets: [],
+  navigationTree: null,
+  activeNavContext: null,
+  openSubmenus: new Set(),
   currencies: [],
+  userDirectory: {},
+  userDirectoryLoadedFor: "",
   page: "overview",
   openNavGroup: "",
   navSearch: "",
@@ -17,6 +27,8 @@ export const state = {
   pageNumber: 1,
   pageSize: 50,
   search: "",
+  sortBy: "",
+  sortDir: "asc",
   status: "",
   tab: "",
   territoryTab: "Vùng",
@@ -133,19 +145,22 @@ export function statusBadge(value) {
 
 export function extractErrorMessage(data, statusCode) {
   if (data?.errors && typeof data.errors === "object") {
-    const parts = Object.values(data.errors).flat().filter(Boolean);
-    if (parts.length) return parts.join(" ");
+    const parts = Object.entries(data.errors)
+      .flatMap(([field, msgs]) => (Array.isArray(msgs) ? msgs : [msgs]).filter(Boolean).map((m) => `${field}: ${m}`));
+    if (parts.length) return parts.join(" · ");
   }
-  if (data?.error) return data.error;
-  if (data?.detail) return data.detail;
-  if (data?.message) return data.message;
-  if (data?.title) return data.title;
+  const rawMsg = data?.error || data?.detail || data?.message || data?.title || "";
+  if (rawMsg && !/^One or more validation errors occurred\.?$/i.test(rawMsg)) {
+    return rawMsg;
+  }
+  if (statusCode === 401) return t("Phiên đăng nhập đã hết hạn hoặc chưa đăng nhập.");
   if (statusCode === 403) return t("Bạn không có quyền thực hiện thao tác này hoặc vượt phạm vi công ty/kênh/địa bàn.");
-  if (statusCode === 404) return t("Không tìm thấy dữ liệu yêu cầu.");
-  if (statusCode === 409) return t("Xung đột trạng thái nghiệp vụ hoặc dữ liệu trùng lặp.");
-  if (statusCode === 400) return t("Dữ liệu chưa hợp lệ. Vui lòng kiểm tra lại.");
-  if (statusCode === 501) return t("Tính năng cần provider adapter ngoài chưa được cấu hình.");
-  return t(`API trả về lỗi ${statusCode}.`);
+  if (statusCode === 404) return t("Không tìm thấy dữ liệu yêu cầu hoặc bản ghi đã bị xóa.");
+  if (statusCode === 409) return t("Dữ liệu bị trùng lặp hoặc xung đột trạng thái nghiệp vụ.");
+  if (statusCode === 400) return t("Dữ liệu nhập chưa hợp lệ. Vui lòng kiểm tra lại các trường bắt buộc.");
+  if (statusCode === 501) return t("Tính năng cần nhà cung cấp tích hợp ngoài chưa được cấu hình.");
+  if (statusCode >= 500) return t(`Lỗi máy chủ (${statusCode}). Vui lòng thử lại hoặc báo quản trị viên.`);
+  return t(`Yêu cầu không thành công (mã ${statusCode}).`);
 }
 
 export async function api(path, options = {}) {
@@ -200,13 +215,32 @@ export async function api(path, options = {}) {
 export function toast(message, type = "") {
   const item = document.createElement("div");
   item.className = `toast ${type}`;
-  item.textContent = t(message);
-  $("#toast-region").append(item);
-  window.setTimeout(() => item.remove(), 4500);
+  const text = t(message);
+  const prefix = type === "success" ? "✓ " : type === "error" ? "✕ Lỗi: " : "";
+  item.textContent = prefix && !text.startsWith(prefix.trim()) ? `${prefix}${text}` : text;
+  $("#toast-region")?.append(item);
+  window.setTimeout(() => item.remove(), type === "error" ? 6000 : 4500);
 }
 
 export function showModal(title, note, body, wide = false) {
-  $("#modal-root").innerHTML = `<div class="modal-backdrop" data-action="backdrop"><section class="modal ${wide ? "modal-wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header class="modal-header"><div><h2 id="modal-title">${escapeHtml(t(title))}</h2>${note ? `<p>${escapeHtml(t(note))}</p>` : ""}</div><button class="icon-button" data-action="close-modal" aria-label="${escapeHtml(t("Đóng"))}">×</button></header><div class="modal-body">${body}</div></section></div>`;
+  const modalRoot = $("#modal-root");
+  modalRoot.innerHTML = `<div class="modal-backdrop" data-action="backdrop"><section class="modal ${wide ? "modal-wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header class="modal-header"><div class="modal-header-title"><h2 id="modal-title">${escapeHtml(t(title))}</h2>${note ? `<p>${escapeHtml(t(note))}</p>` : ""}</div><div class="modal-header-right"><div class="modal-header-actions"></div><button class="icon-button" data-action="close-modal" aria-label="${escapeHtml(t("Đóng"))}">×</button></div></header><div class="modal-body">${body}</div></section></div>`;
+  if (typeof modalRoot.querySelector === "function") {
+    const actions = modalRoot.querySelector(".modal-body .modal-actions");
+    const headerSlot = modalRoot.querySelector(".modal-header-actions");
+    if (actions && headerSlot) {
+      const ownerForm = actions.closest("form");
+      if (ownerForm) {
+        if (!ownerForm.id) ownerForm.id = "modal-active-form";
+        actions.querySelectorAll('button[type="submit"], button:not([type])').forEach((btn) => {
+          btn.setAttribute("form", ownerForm.id);
+        });
+      }
+      headerSlot.appendChild(actions);
+    }
+  }
+  enhanceFieldTooltips(modalRoot);
+  initFieldTooltipObserver();
 }
 
 export function closeModal() {
@@ -264,16 +298,24 @@ export function formatDateDisplay(value) {
 
 export async function loadCompaniesAndSettings() {
   try {
-    const [companies, groups, settings, currencies] = await Promise.all([
+    const [companies, groups, settings, currencies, companyModules, navigationTree] = await Promise.all([
       api("/api/platform/companies").catch(() => []),
       api("/api/platform/company-groups").catch(() => []),
       api("/api/dms/company-settings").catch(() => null),
-      api("/api/dms/currencies").catch(() => [])
+      api("/api/dms/currencies").catch(() => []),
+      api("/api/dms/company-modules").catch(() => null),
+      api("/api/dms/navigation").catch(() => null)
     ]);
     state.companies = normalizeArray(companies);
     state.companyGroups = normalizeArray(groups);
     state.companySettings = settings;
     state.currencies = normalizeArray(currencies);
+    state.navigationTree = navigationTree;
+    if (companyModules && Array.isArray(companyModules.enabledModules)) {
+      state.enabledModules = companyModules.enabledModules;
+      if (Array.isArray(companyModules.modules)) state.moduleCatalog = companyModules.modules;
+      if (Array.isArray(companyModules.presets)) state.modulePresets = companyModules.presets;
+    }
 
     // Kiểm tra tính hợp lệ của groupId đang lưu (tránh lỗi 403 nếu đổi user)
     if (state.groupId && !state.companyGroups.some((g) => String(g.id) === String(state.groupId))) {
@@ -357,4 +399,75 @@ export async function loadCompaniesAndSettings() {
   } catch {
     applyCachedCompanyTheme(state.companyId);
   }
+}
+
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let userDirPromise = null;
+
+export async function ensureUserDirectory() {
+  if (!state.token) return state.userDirectory;
+  const scopeKey = state.groupId || state.companyId || "default";
+  if (state.userDirectoryLoadedFor === scopeKey && Object.keys(state.userDirectory).length > 0) {
+    return state.userDirectory;
+  }
+  if (userDirPromise) return userDirPromise;
+  userDirPromise = (async () => {
+    try {
+      const [empsRes, usersRes] = await Promise.all([
+        api("/api/dms/employees").catch(() => []),
+        api("/api/platform/users").catch(() => [])
+      ]);
+      const map = { ...(state.userDirectory || {}) };
+      normalizeArray(empsRes).forEach((e) => {
+        if (e?.id && e?.fullName) map[String(e.id).toLowerCase()] = e.fullName;
+      });
+      normalizeArray(usersRes).forEach((u) => {
+        const display = u?.fullName || u?.userName;
+        if (u?.id && display) map[String(u.id).toLowerCase()] = display;
+        if (u?.employeeId && display && !map[String(u.employeeId).toLowerCase()]) {
+          map[String(u.employeeId).toLowerCase()] = display;
+        }
+      });
+      if (state.user?.id && (state.user?.fullName || state.user?.userName)) {
+        map[String(state.user.id).toLowerCase()] = state.user.fullName || state.user.userName;
+      }
+      if (state.user?.employeeId && (state.user?.fullName || state.user?.userName)) {
+        map[String(state.user.employeeId).toLowerCase()] = state.user.fullName || state.user.userName;
+      }
+      state.userDirectory = map;
+      state.userDirectoryLoadedFor = scopeKey;
+
+      if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+        document.querySelectorAll("[data-actor-id]").forEach((el) => {
+          const id = String(el.dataset.actorId || "").toLowerCase();
+          if (id && map[id]) el.textContent = map[id];
+        });
+      }
+    } finally {
+      userDirPromise = null;
+    }
+    return state.userDirectory;
+  })();
+  return userDirPromise;
+}
+
+export function resolveActorDisplayName(rawValue, row = null, kind = "created") {
+  const nameField = kind === "updated" ? "updatedByName" : "createdByName";
+  const empIdField = kind === "updated" ? "updatedByEmployeeId" : "createdByEmployeeId";
+  const directName = row ? getValue(row, nameField) : null;
+  if (directName) return String(directName);
+
+  const empId = row ? getValue(row, empIdField) : null;
+  const candidate = rawValue || empId;
+  if (!candidate) return "";
+
+  const str = String(candidate).trim();
+  if (!str) return "";
+  if (!GUID_RE.test(str)) return str;
+
+  const mapped = state.userDirectory?.[str.toLowerCase()];
+  if (mapped) return mapped;
+
+  ensureUserDirectory();
+  return mapped || str;
 }

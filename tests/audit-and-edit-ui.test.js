@@ -6,8 +6,9 @@ import { installBrowserShim } from "./helpers/dom-shim.js";
 
 installBrowserShim();
 
-const { formatAuditSideSummary, parseAuditChanges, renderAuditHistoryTable, showRecordDetailsModal } =
+const { formatAuditSideSummary, parseAuditChanges, renderAuditHistoryTable, renderDataTable, showRecordDetailsModal, getTableColumnStorageKey, saveHiddenColumns } =
   await import("../public/js/ui-table.js");
+const { extractErrorMessage, toast, state } = await import("../public/js/core.js");
 
 test("no UI view files expose 'Xóa mềm' action labels anymore", () => {
   const viewFiles = ["views-distribution.js", "views-commerce.js", "views-crm-admin.js"];
@@ -41,10 +42,12 @@ test("parseAuditChanges and renderAuditHistoryTable support both camelCase and P
   assert.equal(formatAuditSideSummary(pascalFormatJson, "newValue"), "Trạng thái: Đã tắt");
 
   const html = renderAuditHistoryTable([
-    { occurredAt: "2026-11-27T15:00:00Z", actor: "admin", changesJson: newFormatJson }
+    { occurredAt: "2026-11-27T15:00:00Z", actor: "admin", action: "Updated", changesJson: newFormatJson }
   ]);
   assert.match(html, /Thời gian/);
   assert.match(html, /Người dùng/);
+  assert.match(html, /Thao tác/);
+  assert.match(html, /Cập nhật/);
   assert.match(html, /Giá trị cũ/);
   assert.match(html, /Giá trị mới/);
   assert.match(html, /admin/);
@@ -58,51 +61,156 @@ test("parseAuditChanges remains backward compatible with legacy flat JSON logs",
   assert.deepEqual(parsed, [{ field: "Name", oldValue: null, newValue: "NPP Legacy" }]);
 });
 
-test("showRecordDetailsModal renders Edit button when onEdit is supplied and triggers callback", async () => {
+test("showRecordDetailsModal hides internal fields, lazy-loads audit log only on button click, and triggers Edit callback", async () => {
   const modalRoot = { innerHTML: "" };
+  const logBox = { innerHTML: "" };
   let editBtnHandler = null;
+  let logBtnHandler = null;
   const editBtn = {
     addEventListener(type, fn) {
       if (type === "click") editBtnHandler = fn;
     }
   };
+  const logBtn = {
+    disabled: false,
+    textContent: "",
+    style: {},
+    addEventListener(type, fn) {
+      if (type === "click") logBtnHandler = fn;
+    }
+  };
   globalThis.document.querySelector = (sel) => {
     if (sel === "#modal-root") return modalRoot;
     if (sel === "#btn-detail-edit") return editBtn;
+    if (sel === "#btn-load-audit-log") return logBtn;
+    if (sel === "#detail-audit-log") return logBox;
     return null;
   };
-  globalThis.fetch = async () => ({
-    ok: true,
-    status: 200,
-    text: async () => JSON.stringify({
-      items: [
-        {
-          entityId: "dist-99",
-          occurredAt: "2026-11-27T15:00:00Z",
-          actor: "admin",
-          changesJson: JSON.stringify([{ field: "Name", oldValue: "Cũ", newValue: "Mới" }])
-        }
-      ]
-    })
-  });
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        items: [
+          {
+            entityId: "dist-99",
+            occurredAt: "2026-11-27T15:00:00Z",
+            actor: "admin",
+            action: "Updated",
+            changesJson: JSON.stringify([{ field: "Name", oldValue: "Cũ", newValue: "Mới" }])
+          }
+        ]
+      })
+    };
+  };
 
   let editedRow = null;
   await showRecordDetailsModal(
-    { id: "dist-99", code: "NPP-99", name: "Mới" },
+    { id: "dist-99", companyId: "c1", distributorId: "d1", variantAttributesJson: "{}", code: "NPP-99", name: "Mới" },
     "Chi tiết nhà phân phối",
     "Distributor",
     "",
     { onEdit: (r) => { editedRow = r; } }
   );
 
+  assert.equal(fetchCalls, 0, "Audit log must NOT be fetched automatically when opening details");
+  assert.doesNotMatch(modalRoot.innerHTML, /companyId|distributorId|variantAttributesJson/);
   assert.match(modalRoot.innerHTML, /btn-detail-edit/);
-  assert.match(modalRoot.innerHTML, /Chỉnh sửa/);
-  assert.match(modalRoot.innerHTML, /Lịch sử thay đổi/);
-  assert.match(modalRoot.innerHTML, /Giá trị cũ/);
-  assert.match(modalRoot.innerHTML, /Giá trị mới/);
+  assert.match(modalRoot.innerHTML, /btn-load-audit-log/);
+  assert.match(modalRoot.innerHTML, /Xem lịch sử thay đổi/);
+  assert.ok(logBtnHandler);
+
+  await logBtnHandler();
+  assert.equal(fetchCalls, 1, "Audit log should load after clicking Xem lịch sử thay đổi");
+  assert.match(logBox.innerHTML, /Lịch sử thay đổi/);
+  assert.match(logBox.innerHTML, /Cập nhật/);
+  assert.match(logBox.innerHTML, /Giá trị cũ/);
+  assert.match(logBox.innerHTML, /Giá trị mới/);
+
   assert.ok(editBtnHandler);
   editBtnHandler();
   assert.equal(editedRow?.id, "dist-99");
+});
+
+test("extractErrorMessage and toast format clear Vietnamese success and error feedback", () => {
+  const generic400 = extractErrorMessage({ title: "One or more validation errors occurred." }, 400);
+  assert.match(generic400, /Dữ liệu nhập chưa hợp lệ/);
+
+  const fieldErrors = extractErrorMessage({ errors: { Name: ["Tên là bắt buộc."] } }, 400);
+  assert.equal(fieldErrors, "Name: Tên là bắt buộc.");
+
+  const appended = [];
+  const origQs = globalThis.document.querySelector;
+  const origCreateEl = globalThis.document.createElement;
+  globalThis.document.createElement = (tag) => ({ tagName: tag.toUpperCase(), className: "", textContent: "", remove() {} });
+  globalThis.document.querySelector = (sel) => sel === "#toast-region" ? { append: (el) => appended.push(el) } : origQs(sel);
+  try {
+    toast("Đã lưu nhà phân phối.", "success");
+    toast("Không thể kết nối máy chủ.", "error");
+    assert.match(appended[0].textContent, /^✓ Đã lưu nhà phân phối\./);
+    assert.match(appended[1].textContent, /^✕ Lỗi: Không thể kết nối máy chủ\./);
+  } finally {
+    globalThis.document.querySelector = origQs;
+    globalThis.document.createElement = origCreateEl;
+  }
+});
+
+test("renderDataTable persists hidden columns per user and reloads them on next visit", () => {
+  const store = new Map();
+  const origStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k)
+  };
+  const cols = [["code", "Mã NPP"], ["name", "Tên NPP"], ["address", "Địa chỉ"]];
+  const rows = [{ id: "1", code: "NPP-01", name: "Minh Phát", address: "120 Điện Biên Phủ" }];
+  const region = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+
+  try {
+    state.user = { id: "user-a", userName: "nv_a" };
+    state.page = "distributors";
+    state.tab = "";
+    const keyA = getTableColumnStorageKey(cols);
+    saveHiddenColumns(keyA, new Set(["address"]));
+
+    // User A vào lại -> chỉ thấy Mã NPP và Tên NPP, ẩn Địa chỉ (kiểm tra với includeAuditColumns: false)
+    renderDataTable(region, { rows, columns: cols, includeAuditColumns: false });
+    assert.match(region.innerHTML, /Mã NPP/);
+    assert.match(region.innerHTML, /Tên NPP/);
+    assert.doesNotMatch(region.innerHTML, /<th>Địa chỉ<\/th>/);
+    assert.doesNotMatch(region.innerHTML, /120 Điện Biên Phủ/);
+    assert.match(region.innerHTML, /Cột \(2\/3\)/);
+
+    // User B vào -> thấy đầy đủ 3 cột + 4 cột audit mặc định (7 cột)
+    state.user = { id: "user-b", userName: "nv_b" };
+    renderDataTable(region, { rows, columns: cols });
+    assert.match(region.innerHTML, /data-sort-key="address"[^>]*>Địa chỉ/);
+    assert.match(region.innerHTML, /Thời gian tạo/);
+    assert.match(region.innerHTML, /Người tạo/);
+    assert.match(region.innerHTML, /Thời gian cập nhật/);
+    assert.match(region.innerHTML, /Người cập nhật/);
+    assert.match(region.innerHTML, /120 Điện Biên Phủ/);
+    assert.match(region.innerHTML, /Cột \(7\/7\)/);
+
+    // Kiểm tra tìm kiếm không dấu & sắp xếp giảm dần theo cột
+    renderDataTable(region, {
+      rows: [
+        { id: "1", code: "A", name: "Hà Nội" },
+        { id: "2", code: "B", name: "Minh Phát" }
+      ],
+      columns: [["code", "Mã"], ["name", "Tên"]],
+      search: "minh phat",
+      sortBy: "code",
+      sortDir: "desc"
+    });
+    assert.match(region.innerHTML, /Minh Phát/);
+    assert.doesNotMatch(region.innerHTML, /Hà Nội/);
+  } finally {
+    globalThis.localStorage = origStorage;
+  }
 });
 
 test("territory modal hides distributor selector on Vùng and Miền tabs, showing it only on Địa bàn", async () => {
@@ -250,14 +358,14 @@ test("bindProvinceWardMultiSelect disables GT-conflicted wards while allowing ot
   assert.doesNotMatch(boxEl.innerHTML, /checked/);
 });
 
-test("computeNextRouteCode formats Tuyen-XX sequentially and openRouteForm renders readonly auto code", async () => {
+test("computeNextRouteCode formats Route-XX sequentially and openRouteForm renders readonly auto code", async () => {
   const { computeNextRouteCode, renderDistributionPage } = await import("../public/js/views-distribution.js");
   const { state } = await import("../public/js/core.js");
   state.token = "test-token";
 
-  assert.equal(computeNextRouteCode([]), "Tuyen-01");
-  assert.equal(computeNextRouteCode([{ code: "R-GT-BT01" }]), "Tuyen-01");
-  assert.equal(computeNextRouteCode([{ code: "Tuyen-01" }, { code: "tuyen-09" }]), "Tuyen-10");
+  assert.equal(computeNextRouteCode([]), "Route-01");
+  assert.equal(computeNextRouteCode([{ code: "R-GT-BT01" }]), "Route-01");
+  assert.equal(computeNextRouteCode([{ code: "Route-01" }, { code: "route-09" }]), "Route-10");
 
   const origQs = globalThis.document.querySelector;
   const origQsa = globalThis.document.querySelectorAll;
@@ -311,9 +419,9 @@ test("computeNextRouteCode formats Tuyen-XX sequentially and openRouteForm rende
       let data = [];
       if (url.includes("/api/dms/routes") && opts.method === "POST") {
         postedBody = JSON.parse(opts.body);
-        data = { id: "r-new", code: "Tuyen-02", name: postedBody.name };
+        data = { id: "r-new", code: "Route-02", name: postedBody.name };
       } else if (url.includes("/api/dms/routes")) {
-        data = [{ id: "r1", code: "Tuyen-01", name: "Tuyến 1", channel: "GT" }];
+        data = [{ id: "r1", code: "Route-01", name: "Tuyến 1", channel: "GT" }];
       } else if (url.includes("/api/dms/territories")) {
         data = [{ id: "t1", level: "Địa bàn", name: "ĐB Bình Thạnh", channel: "GT" }];
       }
@@ -324,11 +432,11 @@ test("computeNextRouteCode formats Tuyen-XX sequentially and openRouteForm rende
     await byId.get("#btn-create-route").trigger("click");
 
     assert.match(modalRoot.innerHTML, /Mã tuyến \(tự tăng\)/);
-    assert.match(modalRoot.innerHTML, /name="code" value="Tuyen-02"[^>]*readonly/);
+    assert.match(modalRoot.innerHTML, /name="code" value="Route-02"[^>]*readonly/);
 
     globalThis.FormData = class {
       constructor() {
-        this._map = new Map([["code", "Tuyen-02"], ["name", "Tuyến mới"], ["channel", "GT"], ["territoryId", "t1"]]);
+        this._map = new Map([["code", "Route-02"], ["name", "Tuyến mới"], ["channel", "GT"], ["territoryId", "t1"]]);
       }
       get(k) { return this._map.get(k) ?? ""; }
     };

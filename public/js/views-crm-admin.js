@@ -11,7 +11,7 @@ import {
   AUDIT_ENTITY_TYPES, COMM_PROVIDER_OPTIONS, CONTACT_TYPE_OPTIONS, CURRENCY_PRESETS,
   DOA_DOCUMENT_TYPES, INVOICE_PROVIDER_OPTIONS, PERMISSION_RESOURCES, RFM_SEGMENT_OPTIONS,
   SOURCE_DEPARTMENT_OPTIONS, TIMEZONE_OPTIONS,
-  pageHeading, setBreadcrumbs, renderTabs, loadingPanel
+  getVisiblePermissionResources, pageHeading, setBreadcrumbs, renderTabs, loadingPanel
 } from "./pages-config.js";
 import { bindChannelTargets, currencyOptionsHtml, formatAuditSideSummary, renderAuditHistoryTable, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml } from "./ui-table.js";
 
@@ -36,13 +36,17 @@ async function renderContacts(content) {
 
   async function load() {
     try {
-      const res = await api(`/api/crm/contacts?page=${state.pageNumber}&pageSize=${state.pageSize}`);
+      const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
+      if (state.search) params.set("search", state.search);
+      if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
+      const res = await api(`/api/crm/contacts?${params}`);
       const rows = normalizeArray(res);
       state.pageData = rows;
       const draw = () => renderDataTable(region, {
         rows: state.pageData, search: state.search, paginated: true, pageNumber: state.pageNumber, pageSize: state.pageSize, total: Number(res?.total ?? rows.length),
         onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; load(); },
-        onSearch: (v, cb) => { state.search = v; draw(); cb(); },
+        onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
+        onSortChange: () => { state.pageNumber = 1; load(); },
         columns: [["name", "Tên liên hệ"], ["contactType", "Loại"], ["phone", "Điện thoại"], ["email", "Email"], ["taxNumber", "Mã số thuế"], ["channel", "Kênh"], ["birthDate", "Ngày sinh"]],
         actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
       });
@@ -535,7 +539,9 @@ async function renderCompanySettings(content) {
       </div>
       <label class="field">Múi giờ hiển thị<select name="timeZoneId" required>${staticOptionsHtml(TIMEZONE_OPTIONS, s.timeZoneId || "Asia/Ho_Chi_Minh")}</select></label>
       <label class="field">Tiền tệ mặc định<select name="defaultCurrencyCode" required>${currencyOptionsHtml(s.defaultCurrencyCode || getDefaultCurrencyCode())}</select></label>
-      <label class="field">Bán kính GPS hợp lệ (m)<input name="gpsRadiusMeters" type="number" min="0" value="${s.gpsRadiusMeters ?? 200}" required></label>
+      <label class="field">Bán kính GPS hợp lệ mặc định (m)<input name="gpsRadiusMeters" type="number" min="0" value="${s.gpsRadiusMeters ?? 200}" required></label>
+      <label class="field">Sai số GPS kênh GT (m)<input name="gtGpsRadiusMeters" type="number" min="0" value="${s.gtGpsRadiusMeters ?? ""}" placeholder="Mặc định theo cấu hình chung"></label>
+      <label class="field">Sai số GPS kênh MT (m)<input name="mtGpsRadiusMeters" type="number" min="0" value="${s.mtGpsRadiusMeters ?? ""}" placeholder="Mặc định theo cấu hình chung"></label>
       <label class="field">Thời gian viếng thăm tối thiểu (phút)<input name="minTimeVisitMinutes" type="number" min="0" value="${s.minTimeVisitMinutes ?? 0}" required></label>
       <label class="field">Số ngày công tác tối đa / tháng<input name="maxBusinessTripDaysPerMonth" type="number" min="0" max="31" value="${s.maxBusinessTripDaysPerMonth ?? 10}" required></label>
       <label class="field">Ngày khóa lịch công tác hàng tháng (1-28)<input name="workPlanLockDayOfMonth" type="number" min="1" max="28" value="${s.workPlanLockDayOfMonth ?? 8}" required></label>
@@ -573,6 +579,16 @@ async function renderCompanySettings(content) {
         ${renderThemeControlsHtml(s)}
       </div>
     </div><div class="form-error" id="settings-error" style="margin-top:12px"></div><div class="modal-actions"><button class="button button-primary" type="submit">Lưu cấu hình công ty</button></div></form>
+    <div class="panel" style="margin-top:18px" id="company-modules-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Phân hệ &amp; Gói Module đang bật cho công ty</h2>
+          <div class="panel-subtitle">Tùy biến các module nghiệp vụ riêng cho công ty này (tự động đồng bộ Lot/FEFO, Min/Max và menu giao diện).</div>
+        </div>
+        <button class="button button-primary button-small" id="btn-manage-own-modules" type="button">⚙ Cấu hình gói &amp; module</button>
+      </div>
+      <div id="company-modules-summary" style="font-size:13px;color:var(--muted)"></div>
+    </div>
     <div class="panel" style="margin-top:18px" id="currencies-panel">
       <div class="panel-header">
         <div>
@@ -686,6 +702,8 @@ async function renderCompanySettings(content) {
       const body = {
         timeZoneId: f.timeZoneId.value,
         gpsRadiusMeters: Number(f.gpsRadiusMeters.value),
+        gtGpsRadiusMeters: f.gtGpsRadiusMeters?.value !== "" ? Number(f.gtGpsRadiusMeters.value) : null,
+        mtGpsRadiusMeters: f.mtGpsRadiusMeters?.value !== "" ? Number(f.mtGpsRadiusMeters.value) : null,
         minTimeVisitMinutes: Number(f.minTimeVisitMinutes.value),
         allowOfflineCheckIn: f.allowOfflineCheckIn.checked,
         maxBusinessTripDaysPerMonth: Number(f.maxBusinessTripDaysPerMonth.value),
@@ -712,10 +730,25 @@ async function renderCompanySettings(content) {
       try {
         state.companySettings = await api("/api/dms/company-settings", { method: "PUT", body });
         await loadCompaniesAndSettings();
+        document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
         applyCompanyThemeFromSettings(state.companySettings, state.companyId);
         toast("Đã lưu cấu hình & theme công ty.", "success");
         renderCompanySettings(content);
       } catch (e) { $("#settings-error").textContent = e.message; }
+    });
+
+    const modSummary = $("#company-modules-summary");
+    if (modSummary) {
+      const enabledCount = Array.isArray(state.enabledModules) ? state.enabledModules.length : 0;
+      const enabledTags = (state.enabledModules || []).map((k) => `<span class="badge">${escapeHtml(k)}</span>`).join(" ");
+      modSummary.innerHTML = `<div style="margin-bottom:8px">Đang kích hoạt <strong>${enabledCount}</strong> phân hệ:</div><div style="display:flex;flex-wrap:wrap;gap:6px">${enabledTags || "<em>Mặc định hệ thống</em>"}</div>`;
+    }
+    $("#btn-manage-own-modules")?.addEventListener("click", () => {
+      openCompanyModulesModal(state.companyId, activeCompany?.name || "Công ty hiện tại", async () => {
+        await loadCompaniesAndSettings();
+        document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
+        renderCompanySettings(content);
+      }, true);
     });
   } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
 }
@@ -749,7 +782,7 @@ async function renderDynamicRoles(content) {
       <label class="field">Vai trò cấp cha<select name="parentRoleId">${selectOptionsHtml(state.pageData.filter((r) => r.id !== row?.id), row?.parentRoleId, "Không có (cấp cao nhất)")}</select></label>
     </div>
     <div class="table-wrap" style="margin-top:14px;max-height:320px;overflow:auto"><table class="perm-table"><thead><tr><th>Resource</th><th>Xem</th><th>Tạo</th><th>Sửa</th><th>Xóa</th><th>Duyệt</th><th>Xuất</th></tr></thead><tbody>
-      ${PERMISSION_RESOURCES.map((res) => {
+      ${getVisiblePermissionResources(state.enabledModules).map((res) => {
         const p = permMap.get(res.key) || {};
         return `<tr data-res="${res.key}"><td><strong>${escapeHtml(res.label)}</strong><div class="cell-secondary">${res.key}</div></td>
           <td><input type="checkbox" data-act="canView" ${p.canView ? "checked" : ""}></td>
@@ -844,6 +877,7 @@ async function renderCompaniesAndGroups(content) {
         ],
         actions: (r) => [
           { id: "switch", label: !isGroupContext() && String(r.id) === String(state.companyId) ? "Đang chọn" : "Chuyển sang" },
+          { id: "modules-company", label: "Phân hệ module" },
           { id: "edit-company", label: "Sửa & logo" },
           ...(isPlat ? [{ id: "delete", label: "Xóa", danger: true }] : [])
         ]
@@ -858,6 +892,13 @@ async function renderCompaniesAndGroups(content) {
         <label class="field">Tên công ty *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
         ${isPlat ? `<label class="field">Tập đoàn<select name="companyGroupId">${selectOptionsHtml(groups, row?.companyGroupId || "", "Độc lập (SaaS)")}</select></label>` : ""}
         ${!isEdit ? `<label class="field">Tiền tệ mặc định *<select name="defaultCurrencyCode" required>${CURRENCY_PRESETS.map((p) => `<option value="${p.code}">${p.code} — ${escapeHtml(p.name)} (${p.symbol})</option>`).join("")}</select></label>` : ""}
+        ${!isEdit ? `<label class="field">Gói module nghiệp vụ<select name="modulePreset">
+          <option value="standard">Standard (Tiêu chuẩn GT + MT)</option>
+          <option value="gt-core">GT Core (Kênh GT Tinh gọn)</option>
+          <option value="gt-enterprise">GT Enterprise (GT Chuyên sâu + FEFO + CRM + DOA + KPI)</option>
+          <option value="mt-field">MT Field (Kênh MT &amp; Chuỗi)</option>
+          <option value="full">Full (Đầy đủ toàn bộ phân hệ)</option>
+        </select></label>` : ""}
         <label class="field">Mã số thuế<input name="taxNumber" value="${escapeHtml(row?.taxNumber || "")}"></label>
         <label class="field">Địa chỉ<input name="address" value="${escapeHtml(row?.address || "")}"></label>
         <div class="field full" id="comp-logo-picker">
@@ -890,6 +931,7 @@ async function renderCompaniesAndGroups(content) {
                 name: fd.get("name"),
                 companyGroupId: isPlat ? (fd.get("companyGroupId") || null) : (state.user?.userCompanyGroupId || null),
                 defaultCurrencyCode: fd.get("defaultCurrencyCode") || "VND",
+                modulePreset: fd.get("modulePreset") || "standard",
                 taxNumber: fd.get("taxNumber") || null,
                 address: fd.get("address") || null,
                 logoUrl: fd.get("logoUrl") || null
@@ -926,8 +968,16 @@ async function renderCompaniesAndGroups(content) {
         localStorage.removeItem("yourdms_group_id");
         localStorage.setItem("yourdms_company_id", state.companyId);
         await loadCompaniesAndSettings();
+        document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
         toast("Đã chuyển công ty làm việc.", "success");
         renderCompaniesAndGroups(content);
+      }
+      if (btnEl.dataset.rowAction === "modules-company" && row) {
+        openCompanyModulesModal(row.id, row.name, async () => {
+          await loadCompaniesAndSettings();
+          document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
+          renderCompaniesAndGroups(content);
+        }, false);
       }
       if (btnEl.dataset.rowAction === "edit-company" && row) {
         openCompanyModal(row);
@@ -1119,4 +1169,89 @@ async function renderAuditPage(content) {
     </div>${tableHtml}<div class="modal-actions"><button class="button" type="button" data-action="close-modal">Đóng</button></div>`, true);
   });
   await load();
+}
+
+async function openCompanyModulesModal(companyId, companyName, onSaved, isCurrentOwn = false) {
+  showModal(`Phân hệ Module: ${companyName}`, "Chọn gói mẫu hoặc bật/tắt từng phân hệ độc lập cho công ty này.", loadingPanel(), true);
+  try {
+    const endpoint = isCurrentOwn
+      ? "/api/dms/company-modules"
+      : `/api/platform/companies/${encodeURIComponent(companyId)}/modules`;
+    const [modRes, catalogRes] = await Promise.all([
+      api(endpoint),
+      api("/api/platform/modules/catalog").catch(() => null)
+    ]);
+    const modules = modRes.modules || catalogRes?.modules || [];
+    const presets = modRes.presets || catalogRes?.presets || state.modulePresets || [];
+    const enabledSet = new Set((modRes.enabledModules || []).map((k) => String(k).toLowerCase()));
+
+    const presetOptions = presets.map((p) =>
+      `<option value="${escapeHtml(p.key)}">${escapeHtml(p.name)} — ${escapeHtml(p.description || "")}</option>`
+    ).join("");
+
+    const rowsHtml = modules.map((m) => {
+      const checked = m.isCore || enabledSet.has(String(m.key).toLowerCase());
+      const disabled = m.isCore || m.isLoadedInHost === false;
+      const deps = (m.dependsOn || []).length ? `<div class="cell-secondary">Phụ thuộc: ${escapeHtml((m.dependsOn || []).join(", "))}</div>` : "";
+      return `<tr>
+        <td><input type="checkbox" name="modKey" value="${escapeHtml(m.key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}></td>
+        <td><strong>${escapeHtml(m.name)}</strong><div class="cell-secondary"><code>${escapeHtml(m.key)}</code> · ${escapeHtml(m.category || "")}</div>${deps}</td>
+        <td>${m.isCore ? '<span class="badge">Lõi bắt buộc</span>' : (m.isLoadedInHost === false ? '<span class="badge">Host chưa nạp</span>' : "Tùy chọn")}</td>
+      </tr>`;
+    }).join("");
+
+    showModal(
+      `Phân hệ Module: ${companyName}`,
+      "Hệ thống sẽ tự động bật kèm các module phụ thuộc và đồng bộ menu giao diện.",
+      `<form id="company-modules-form">
+        <div class="form-grid">
+          <label class="field full">Áp dụng nhanh gói mẫu (Preset)
+            <div style="display:flex;gap:8px;align-items:center">
+              <select id="mod-preset-select" style="flex:1"><option value="">-- Giữ tùy chỉnh bên dưới --</option>${presetOptions}</select>
+              <button class="button button-small" id="btn-apply-preset" type="button">Chọn trên bảng</button>
+            </div>
+          </label>
+        </div>
+        <div class="table-wrap" style="margin-top:12px;max-height:340px;overflow:auto">
+          <table class="perm-table"><thead><tr><th>Bật</th><th>Phân hệ</th><th>Loại</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+        </div>
+        <div class="form-error" id="modal-error"></div>
+        <div class="modal-actions">
+          <button class="button" type="button" data-action="close-modal">Hủy</button>
+          <button class="button button-primary" type="submit">Lưu cấu hình module</button>
+        </div>
+      </form>`,
+      true
+    );
+
+    $("#btn-apply-preset")?.addEventListener("click", () => {
+      const presetKey = $("#mod-preset-select")?.value;
+      const found = presets.find((p) => p.key === presetKey);
+      if (!found) return;
+      const presetSet = new Set((found.modules || []).map((k) => String(k).toLowerCase()));
+      $$("#company-modules-form input[name='modKey']").forEach((cb) => {
+        if (!cb.disabled) cb.checked = presetSet.has(String(cb.value).toLowerCase());
+      });
+    });
+
+    $("#company-modules-form")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const selected = $$("#company-modules-form input[name='modKey']")
+        .filter((cb) => cb.checked)
+        .map((cb) => cb.value);
+      try {
+        await api(endpoint, {
+          method: "PUT",
+          body: { enabledModules: selected, autoResolveDependencies: true }
+        });
+        closeModal();
+        toast("Đã lưu cấu hình module cho công ty.", "success");
+        if (typeof onSaved === "function") await onSaved();
+      } catch (e) {
+        $("#modal-error").textContent = e.message;
+      }
+    });
+  } catch (e) {
+    $("#modal-root .modal-body").innerHTML = `<div class="error-state">${escapeHtml(e.message)}</div>`;
+  }
 }

@@ -175,7 +175,7 @@ export function renderLogoPickerHtml(currentLogoUrl = "", inputName = "logoUrl")
           ${renderCompanyLogoBox({ ...(activeComp || {}), logoUrl: safeVal }, "lg")}
         </div>
         <div class="logo-picker-inputs">
-          <input type="text" class="filter-control" name="${escapeHtml(inputName)}" id="logo-url-input" value="${escapeHtml(safeVal)}" placeholder="Dán URL logo hoặc chọn biểu tượng / tải ảnh bên dưới...">
+          <input type="text" class="filter-control" name="${escapeHtml(inputName)}" id="logo-url-input" value="${escapeHtml(safeVal)}" placeholder="Dán URL logo hoặc tải ảnh lên...">
           <div class="logo-picker-actions">
             <label class="button button-small logo-upload-btn">
               ↑ Tải ảnh lên
@@ -184,14 +184,6 @@ export function renderLogoPickerHtml(currentLogoUrl = "", inputName = "logoUrl")
             <button type="button" class="button button-small" id="btn-logo-clear">Xóa logo</button>
           </div>
         </div>
-      </div>
-      <div class="logo-preset-strip">
-        ${COMPANY_LOGO_PRESETS.map((p) => `
-          <button type="button" class="logo-preset-btn ${safeVal === p.url ? "active" : ""}" data-logo-preset="${escapeHtml(p.url)}" title="${escapeHtml(p.name)}">
-            <img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.name)}">
-            <span>${escapeHtml(p.name)}</span>
-          </button>
-        `).join("")}
       </div>
     </div>
   `;

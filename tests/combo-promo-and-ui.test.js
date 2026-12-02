@@ -161,23 +161,41 @@ test("QA fixes: responsive CSS rules, synchronous search callbacks, and BE const
   const crmAdminSrc = fs.readFileSync(path.join(PUBLIC_DIR, "js", "views-crm-admin.js"), "utf8");
   const distSrc = fs.readFileSync(path.join(PUBLIC_DIR, "js", "views-distribution.js"), "utf8");
 
-  // Synchronous onSearch callbacks (do not call load()/render*() inside onSearch)
+  // All search callbacks either redraw synchronously with cb() or trigger server-side search via onServerSearch
   for (const src of [commerceSrc, crmAdminSrc, distSrc]) {
-    const matches = [...src.matchAll(/onSearch:\s*\([^)]*\)\s*=>\s*\{([^}]*)\}/g)];
-    assert.ok(matches.length > 0);
-    for (const m of matches) {
-      assert.doesNotMatch(m[1], /\bload\(|render[A-Z]\w*\(/, `onSearch must redraw locally instead of async re-fetch: ${m[0]}`);
+    const localMatches = [...src.matchAll(/onSearch:\s*\([^)]*\)\s*=>\s*\{([^}]*)\}/g)];
+    const serverMatches = [...src.matchAll(/onServerSearch:\s*\([^)]*\)\s*=>\s*\{([^}]*)\}/g)];
+    assert.ok(localMatches.length + serverMatches.length > 0);
+    for (const m of localMatches) {
+      assert.doesNotMatch(m[1], /\bload\(|render[A-Z]\w*\(/, `onSearch must redraw locally: ${m[0]}`);
       assert.match(m[1], /\bcb\(\)/, `onSearch must call cb() to preserve focus: ${m[0]}`);
+    }
+    for (const m of serverMatches) {
+      assert.match(m[1], /state\.pageNumber\s*=\s*1/, `onServerSearch must reset pageNumber to 1: ${m[0]}`);
     }
   }
 
-  // Visit plan MCP uses checkboxes synced with visitsPerPeriod and checkout filters orders by outletId
+  // Visit plan MCP uses checkboxes synced with visitsPerPeriod and omits routeId/mcp-vpp inputs
   assert.doesNotMatch(commerceSrc, /id="mcp-days"\s+multiple/);
-  assert.match(commerceSrc, /id="mcp-vpp"[^>]*readonly/);
+  assert.doesNotMatch(commerceSrc, /id="mcp-vpp"/);
+  assert.doesNotMatch(commerceSrc, /name="routeId"/);
+  assert.match(commerceSrc, /visitsPerPeriod:\s*preferredDays\.length/);
   assert.match(commerceSrc, /\/api\/dms\/orders\?orderType=SellOut&outletId=/);
 
   // CRM Leads avoid native prompt() and lock default currency unset
   assert.doesNotMatch(crmAdminSrc, /\bprompt\(/);
   assert.match(crmAdminSrc, /isLockedDefault/);
   assert.match(crmAdminSrc, /id="settings-error"/);
+});
+
+test("biểu mẫu CTKM ghi rõ ý nghĩa các ngưỡng SKU và số lượng quà tặng", () => {
+  const commerceSrc = fs.readFileSync(path.join(PUBLIC_DIR, "js", "views-commerce.js"), "utf8");
+  const css = fs.readFileSync(path.join(PUBLIC_DIR, "styles.css"), "utf8");
+
+  assert.match(commerceSrc, /t\("Số lượng mua tối thiểu"\)/);
+  assert.match(commerceSrc, /t\("Giá trị mua tối thiểu"\)/);
+  assert.match(commerceSrc, /t\("Số lượng quà tặng"\)/);
+  assert.match(commerceSrc, /Tắt chế độ mua kèm combo:[\s\S]*Mỗi SKU cần có ít nhất một ngưỡng lớn hơn 0\./);
+  assert.match(css, /\.line-item-row\.promo-rule-row[\s\S]*grid-template-columns/);
+  assert.match(css, /\.line-item-row\.promo-rule-row,\s*\.line-item-row\.promo-reward-row\s*\{\s*grid-template-columns:\s*1fr;/);
 });

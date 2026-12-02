@@ -12,7 +12,7 @@ const { renderCommercePage } = await import("../public/js/views-commerce.js");
 test("navigationGroups separates catalog (products, attributes, pricing) from sales & inventory", () => {
   const pinned = navigationGroups.find((g) => g.id === "pinned");
   assert.ok(pinned.items.some((i) => i.id === "overview"));
-  assert.ok(pinned.items.some((i) => i.id === "sales-report"));
+  assert.ok(!pinned.items.some((i) => i.id === "sales-report"));
 
   const catalog = navigationGroups.find((g) => g.id === "catalog");
   assert.equal(catalog.label, "Sản phẩm & bảng giá");

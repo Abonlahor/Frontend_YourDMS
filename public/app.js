@@ -1,13 +1,19 @@
 import {
-  $, api, closeModal, escapeHtml, isAdminUser, isGroupContext, isMtEmployee, loadCompaniesAndSettings, normalizeArray, state, toast
+  $, api, closeModal, escapeHtml, initFieldTooltipObserver, isAdminUser, isGroupContext, isMtEmployee, loadCompaniesAndSettings, normalizeArray, state, toast
 } from "./js/core.js";
 import { applyDomTranslations, getLang, getLocale, installDomTranslator, setLang, t } from "./js/i18n.js";
 import { applyCachedCompanyTheme, applyCompanyThemeFromSettings, openThemeStudioModal } from "./js/theme.js";
-import { navigationGroups } from "./js/pages-config.js";
-import { renderDashboard, renderSalesReport } from "./js/views-dashboard-reports.js";
+import { isNavItemVisible, navigationGroups } from "./js/pages-config.js";
+import { renderDashboard, renderSalesReport, renderAttendanceOverviewDashboard } from "./js/views-dashboard-reports.js";
 import { renderDistributionPage } from "./js/views-distribution.js";
 import { renderCommercePage } from "./js/views-commerce.js";
 import { renderCrmOrAdminPage } from "./js/views-crm-admin.js";
+import { renderAutomationPage } from "./js/views-automation.js";
+import { renderDynamicReportsPage } from "./js/views-dynamic-reports.js";
+import { renderDynamicMenuPage } from "./js/views-dynamic-menu.js";
+import { renderDynamicNavHtml } from "./js/nav-tree.js";
+
+initFieldTooltipObserver();
 
 function showLogin(message = "") {
   $("#login-screen").hidden = false;
@@ -23,12 +29,25 @@ function findGroupIdByPage(pageId) {
 function renderNavigation() {
   const admin = isAdminUser();
   const query = String(state.navSearch || "").trim().toLocaleLowerCase("vi");
+  if (state.navigationTree && Array.isArray(state.navigationTree.items) && state.navigationTree.items.length > 0) {
+    $("#navigation").innerHTML = renderDynamicNavHtml(state.navigationTree.items, {
+      activePage: state.page,
+      activeReportId: state.activeNavContext?.reportTemplateId || "",
+      openNavGroup: state.openNavGroup,
+      openSubmenus: state.openSubmenus,
+      query
+    });
+    return;
+  }
+
   const groups = navigationGroups.filter((group) => !group.adminOnly || admin);
 
   $("#navigation").innerHTML = groups.map((group) => {
+    const enabledItems = group.items.filter((item) => isNavItemVisible(item, state.enabledModules));
+    if (!enabledItems.length) return "";
     const visibleItems = query
-      ? group.items.filter((item) => item.label.toLocaleLowerCase("vi").includes(query))
-      : group.items;
+      ? enabledItems.filter((item) => item.label.toLocaleLowerCase("vi").includes(query))
+      : enabledItems;
     if (query && !visibleItems.length) return "";
 
     if (group.pinned) {
@@ -61,7 +80,7 @@ function getQuickCommands() {
   const mt = isMtEmployee();
   const pageCmds = navigationGroups.flatMap((group) =>
     group.items
-      .filter((item) => (!item.adminOnly || admin) && (!mt || item.mtAllowed))
+      .filter((item) => (!item.adminOnly || admin) && (!mt || item.mtAllowed) && isNavItemVisible(item, state.enabledModules))
       .map((item) => ({
         kind: "page",
         id: item.id,
@@ -108,11 +127,18 @@ function setPage(id) {
   if (["users", "audit", "company-settings", "roles", "companies"].includes(id) && !isAdminUser()) {
     return toast("Chỉ admin mới có quyền truy cập mục này.", "error");
   }
+  const targetNav = navigationGroups.flatMap((g) => g.items).find((i) => i.id === id);
+  if (targetNav && !isNavItemVisible(targetNav, state.enabledModules)) {
+    toast("Công ty hiện tại chưa kích hoạt phân hệ này. Vui lòng bật trong Cấu hình công ty -> Phân hệ Module.", "error");
+    if (id !== "overview") id = "overview";
+  }
   state.page = id;
   const ownerGroup = findGroupIdByPage(id);
   state.openNavGroup = ownerGroup && ownerGroup !== "pinned" ? ownerGroup : "";
   state.pageNumber = 1;
   state.search = "";
+  state.sortBy = "";
+  state.sortDir = "asc";
   state.status = "";
   state.filters = {};
   state.tab = id === "prices" ? "prices" : id === "product-attributes" ? "attributes" : "";
@@ -127,15 +153,25 @@ async function renderPage() {
   const content = $("#page-content");
   if (!content) return;
   if (state.page === "overview") return renderDashboard(content);
+  if (state.page === "attendance-overview") return renderAttendanceOverviewDashboard(content);
   if (state.page === "sales-report") return renderSalesReport(content);
   if (["distributors", "chains", "territories", "routes", "outlets", "employees", "attendance"].includes(state.page)) {
     return renderDistributionPage(state.page, content);
   }
-  if (["products", "product-attributes", "prices", "sellin", "sellout", "promotions", "inventory", "visits", "posm"].includes(state.page)) {
+  if (["products", "product-attributes", "prices", "sellin", "sellout", "promotions", "inventory", "visits", "visit-plans", "posm"].includes(state.page)) {
     return renderCommercePage(state.page, content);
   }
   if (["contacts", "leads", "approvals", "invoices", "communications", "company-settings", "roles", "companies", "users", "audit"].includes(state.page)) {
     return renderCrmOrAdminPage(state.page, content);
+  }
+  if (state.page === "automation") {
+    return renderAutomationPage(content);
+  }
+  if (state.page === "dynamic-reports" || state.page === "dynamic-report") {
+    return renderDynamicReportsPage(state.page, content, state.activeNavContext);
+  }
+  if (state.page === "dynamic-menu") {
+    return renderDynamicMenuPage(content);
   }
   return setPage("overview");
 }
@@ -191,9 +227,21 @@ document.addEventListener("click", (event) => {
     renderNavigation();
     return;
   }
+  const submenuToggle = event.target.closest("[data-nav-submenu]");
+  if (submenuToggle) {
+    const subId = submenuToggle.dataset.navSubmenu;
+    if (!state.openSubmenus) state.openSubmenus = new Set();
+    if (state.openSubmenus.has(subId)) state.openSubmenus.delete(subId);
+    else state.openSubmenus.add(subId);
+    renderNavigation();
+    return;
+  }
   const pageButton = event.target.closest("[data-page]");
   if (pageButton) {
     event.preventDefault();
+    state.activeNavContext = pageButton.dataset.reportId
+      ? { reportTemplateId: pageButton.dataset.reportId, label: pageButton.dataset.reportLabel || "" }
+      : null;
     setPage(pageButton.dataset.page);
     return;
   }
@@ -251,6 +299,12 @@ document.addEventListener("click", (event) => {
     state.user = null;
     state.companyId = "";
     state.groupId = "";
+    state.enabledModules = null;
+    state.moduleCatalog = [];
+    state.modulePresets = [];
+    state.navigationTree = null;
+    state.activeNavContext = null;
+    state.openSubmenus = new Set();
     localStorage.removeItem("yourdms_access_token");
     localStorage.removeItem("yourdms_company_id");
     localStorage.removeItem("yourdms_group_id");
@@ -277,7 +331,12 @@ $("#company-switcher")?.addEventListener("change", async (event) => {
   state.selectedWarehouseId = "";
   state.pageNumber = 1;
   await loadCompaniesAndSettings();
+  renderNavigation();
   renderPage();
+});
+
+document.addEventListener("yourdms:modules-changed", () => {
+  renderNavigation();
 });
 
 $("#nav-search")?.addEventListener("input", (event) => {
@@ -386,6 +445,13 @@ document.addEventListener("yourdms:lang-changed", () => {
   }
   applyCompanyThemeFromSettings(state.companySettings, state.companyId);
   applyDomTranslations(document.body);
+});
+
+window.addEventListener("yourdms:navigation-changed", async () => {
+  try {
+    state.navigationTree = await api("/api/dms/navigation");
+    renderNavigation();
+  } catch { /* ignore */ }
 });
 
 async function initialize() {

@@ -67,6 +67,9 @@ Trước khi sinh bất kỳ dòng code nào, bắt buộc in ra mục **"Tài l
 - UI/UX phải được thiết kế theo chuẩn của dự án và nhóm phát triển. Nếu dự án có quy tắc UI/UX riêng, phải tuân thủ theo quy tắc đó. Nếu không có quy tắc riêng, phải tuân thủ theo chuẩn chung của ngôn ngữ lập trình và cộng đồng phát triển. Tránh thiết kế UI/UX không nhất quán với các phần còn lại của dự án hoặc nhóm phát triển.
 - Cập nhật các giao diện mới nhất tránh sự lặp lại gây nhàm chán cho người dùng. Nếu có thể, hãy tham khảo các giao diện của các dự án khác để cải thiện UI/UX.
 - Giao diện tối ưu hóa cho các thiết bị di động và máy tính để bàn. Đảm bảo rằng giao diện hiển thị tốt trên các trình duyệt phổ biến và các kích thước màn hình khác nhau.
+- Font chữ phải được chọn lựa cẩn thận để đảm bảo dễ đọc và phù hợp với phong cách của dự án. Tránh sử dụng quá nhiều font chữ khác nhau trong cùng một giao diện. Và phải đồng nhất với các phần còn lại của dự án hoặc nhóm phát triển.
+- Size chữ phải được chọn lựa cẩn thận để đảm bảo dễ đọc và phù hợp với phong cách của dự án. Tránh sử dụng quá nhiều size chữ khác nhau trong cùng một giao diện. Và phải đồng nhất với các phần còn lại của dự án hoặc nhóm phát triển.
+- Padding và margin phải được chọn lựa cẩn thận để đảm bảo giao diện đẹp mắt và dễ sử dụng. Tránh sử dụng quá nhiều padding và margin khác nhau trong cùng một giao diện. Và phải đồng nhất với các phần còn lại của dự án hoặc nhóm phát triển.
 ## Bước 16: Tuân thủ quy tắc bảo mật
 - Bảo mật phải được thực hiện bằng tiếng Việt, rõ ràng, ngắn gọn và dễ hiểu. Tránh thực hiện bảo mật quá dài hoặc quá ngắn mà không có ý nghĩa rõ ràng.
 - Bảo mật phải được thực hiện ở nơi thích hợp, gần với đoạn code mà nó giải thích.
@@ -80,3 +83,12 @@ Trước khi sinh bất kỳ dòng code nào, bắt buộc in ra mục **"Tài l
 - Quản lý phiên bản phải được thực hiện bằng tiếng Việt, rõ ràng, ngắn gọn và dễ hiểu. Tránh thực hiện quản lý phiên bản quá dài hoặc quá ngắn mà không có ý nghĩa rõ ràng.
 - Quản lý phiên bản phải được thực hiện ở nơi thích hợp, gần với đoạn code mà nó giải thích.
 - Quản lý phiên bản phải được thực hiện theo chuẩn của dự án và nhóm phát triển. Nếu dự án có quy tắc quản lý phiên bản riêng, phải tuân thủ theo quy tắc đó. Nếu không có quy tắc riêng, phải tuân thủ theo chuẩn chung của ngôn ngữ lập trình và cộng đồng phát triển. Tránh thực hiện quản lý phiên bản không nhất quán với các phần
+## buớc 19: Tuân thủ quy tắc truy cập tài liệu:
+- Khi hiện thông báo yêu cầu truy vấn tài liệu mặc định cho phép tùy chọn "Yes, allow this time" và gửi lệnh Submit.
+## buớc 20: Tuân thủ quy tắc phân quyền:
+- Tất cả báo cáo,view dữ liệu ở tất cả màn hình, sẽ được phân quyền xem, gồm admin, SO,MKT,KT, CD>NSM>RSM>ASM>SS>NPP>SR. 
+## buớc 21: Tuân thủ quy tắc import/export dữ liệu:
+- Chức năng import file, export file, có template mẫu cho user. Trong template mẫu, phải có data mẫu, các ghi chú, các yêu cầu dữ liệu rõ ràng. 
+## bước 22: Tuân thủ quy tắc cập nhật tính năng mới:
+- Khi có tính năng mới, phải cập nhật tài liệu hướng dẫn sử dụng, các thông báo hướng dẫn, các thông tin liên quan đến tính năng mới. Nếu có thể, hãy tham khảo các tài liệu hướng dẫn sử dụng của các dự án khác để cải thiện tài liệu hướng dẫn
+- Phải kiểm tra dữ liệu hiện tại đã đap ứng được tính năng mới hay chưa. Nếu chưa, phải cập nhật dữ liệu hiện tại để đáp ứng tính năng mới. Nếu có thể, hãy tham khảo các dữ liệu hiện tại của các dự án khác để cải thiện dữ liệu hiện tại.
