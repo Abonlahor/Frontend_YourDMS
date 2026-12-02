@@ -1,6 +1,6 @@
 import { escapeHtml } from "./core.js";
 import { t } from "./i18n.js";
-import { navigationGroups } from "./pages-config.js";
+import { isModuleEnabled, isNavItemVisible, navigationGroups } from "./pages-config.js";
 
 const DEFAULT_GROUP_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
 const SUBMENU_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
@@ -134,14 +134,33 @@ function renderNavChildren(children, ctx) {
   }).join("");
 }
 
+/** Lọc cây menu động theo quyền admin và danh sách module đã bật của công ty (tự ẩn nhánh rỗng). */
+export function filterNodesForCompanyScope(nodes, { isAdmin = true, enabledModules = null } = {}) {
+  const filterOne = (node) => {
+    if (!node || node.isVisible === false) return null;
+    if (node.adminOnly && !isAdmin) return null;
+    if (node.requiredModuleKey && !isModuleEnabled(enabledModules, node.requiredModuleKey)) return null;
+    if (node.itemType === "Group" || node.itemType === "Submenu") {
+      const keptChildren = (node.children || []).map(filterOne).filter(Boolean);
+      if (!keptChildren.length) return null;
+      return { ...node, children: keptChildren };
+    }
+    return node;
+  };
+  return (Array.isArray(nodes) ? nodes : []).map(filterOne).filter(Boolean);
+}
+
 export function renderDynamicNavHtml(treeItems, {
   activePage = "overview",
   activeReportId = "",
   openNavGroup = "",
   openSubmenus = new Set(),
-  query = ""
+  query = "",
+  isAdmin = true,
+  enabledModules = null
 } = {}) {
-  const filtered = filterNodesByQuery(treeItems, query);
+  const scoped = filterNodesForCompanyScope(treeItems, { isAdmin, enabledModules });
+  const filtered = filterNodesByQuery(scoped, query);
   if (!filtered.length) {
     return `<div class="nav-empty">${escapeHtml(t("Không có mục phù hợp."))}</div>`;
   }
@@ -205,4 +224,41 @@ export function shouldUseCustomDynamicNav(navigationTree) {
   const groupNodes = navigationTree.items.filter((n) => n?.itemType === "Group");
   const isBeSeededSkeleton = groupNodes.length > 0 && groupNodes.every((n) => BE_SEEDED_GROUP_CODES.has(n.code));
   return !isBeSeededSkeleton;
+}
+
+/**
+ * Kiểm tra trang có hợp lệ trong phạm vi module/menu của công ty đang chọn hay không.
+ */
+export function isPageAllowedInCompany(pageId, { enabledModules = null, navigationTree = null } = {}) {
+  if (!pageId || pageId === "overview") return true;
+  if (pageId === "dynamic-report") {
+    return isModuleEnabled(enabledModules, "reporting.custom_builder");
+  }
+  const hasDynTree = shouldUseCustomDynamicNav(navigationTree);
+  const targetNav = navigationGroups.flatMap((g) => g.items).find((i) => i.id === pageId);
+  if (hasDynTree) {
+    const inDynTree = treeContainsPage(navigationTree.items, pageId);
+    if (!inDynTree) return false;
+    return targetNav ? isNavItemVisible(targetNav, enabledModules) : true;
+  }
+  return targetNav ? isNavItemVisible(targetNav, enabledModules) : true;
+}
+
+/** Thu thập danh sách báo cáo động duy nhất (theo reportId) gắn với công ty hiện tại. */
+export function getUniqueDynamicReportNavItems(navigationTree, enabledModules = null) {
+  if (!isModuleEnabled(enabledModules, "reporting.custom_builder")) return [];
+  const raw = collectDynamicReportCommands(navigationTree?.items || []);
+  const seen = new Set();
+  const list = [];
+  for (const cmd of raw) {
+    if (!cmd?.reportId || seen.has(cmd.reportId)) continue;
+    seen.add(cmd.reportId);
+    list.push({
+      id: "dynamic-report",
+      reportId: cmd.reportId,
+      label: cmd.label,
+      icon: REPORT_ICON
+    });
+  }
+  return list;
 }

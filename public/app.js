@@ -11,7 +11,14 @@ import { renderCrmOrAdminPage } from "./js/views-crm-admin.js";
 import { renderAutomationPage } from "./js/views-automation.js";
 import { renderDynamicReportsPage } from "./js/views-dynamic-reports.js";
 import { renderDynamicMenuPage } from "./js/views-dynamic-menu.js";
-import { collectDynamicReportCommands, findDynamicOwnerGroupId, renderDynamicNavHtml, shouldUseCustomDynamicNav, treeContainsPage } from "./js/nav-tree.js";
+import {
+  collectDynamicReportCommands,
+  findDynamicOwnerGroupId,
+  getUniqueDynamicReportNavItems,
+  isPageAllowedInCompany,
+  renderDynamicNavHtml,
+  shouldUseCustomDynamicNav
+} from "./js/nav-tree.js";
 
 initFieldTooltipObserver();
 
@@ -35,15 +42,27 @@ function renderNavigation() {
       activeReportId: state.activeNavContext?.reportTemplateId || "",
       openNavGroup: state.openNavGroup,
       openSubmenus: state.openSubmenus,
-      query
+      query,
+      isAdmin: admin,
+      enabledModules: state.enabledModules
     });
     return;
   }
 
   const groups = navigationGroups.filter((group) => !group.adminOnly || admin);
+  const dynamicReportItems = getUniqueDynamicReportNavItems(state.navigationTree, state.enabledModules);
+
+  const renderNavBtn = (item) => {
+    const isDynReport = Boolean(item.reportId);
+    const isActive = isDynReport
+      ? (state.page === "dynamic-report" && state.activeNavContext?.reportTemplateId === item.reportId)
+      : (state.page === item.id);
+    return `<button class="nav-item ${isActive ? "active" : ""}" data-page="${escapeHtml(item.id)}" ${isDynReport ? `data-report-id="${escapeHtml(item.reportId)}" data-report-label="${escapeHtml(item.label)}"` : ""} type="button" title="${escapeHtml(item.label)}"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span class="nav-item-label">${escapeHtml(item.label)}</span></button>`;
+  };
 
   $("#navigation").innerHTML = groups.map((group) => {
-    const enabledItems = group.items.filter((item) => isNavItemVisible(item, state.enabledModules));
+    const baseItems = group.items.filter((item) => isNavItemVisible(item, state.enabledModules));
+    const enabledItems = group.id === "reports" ? [...baseItems, ...dynamicReportItems] : baseItems;
     if (!enabledItems.length) return "";
     const visibleItems = query
       ? enabledItems.filter((item) => item.label.toLocaleLowerCase("vi").includes(query))
@@ -51,12 +70,14 @@ function renderNavigation() {
     if (query && !visibleItems.length) return "";
 
     if (group.pinned) {
-      return `<div class="nav-pinned">${visibleItems.map((item) =>
-        `<button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}" type="button" title="${escapeHtml(item.label)}"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span class="nav-item-label">${escapeHtml(item.label)}</span></button>`
-      ).join("")}</div>`;
+      return `<div class="nav-pinned">${visibleItems.map(renderNavBtn).join("")}</div>`;
     }
 
-    const hasActiveChild = group.items.some((i) => i.id === state.page);
+    const hasActiveChild = enabledItems.some((item) =>
+      item.reportId
+        ? (state.page === "dynamic-report" && state.activeNavContext?.reportTemplateId === item.reportId)
+        : (item.id === state.page)
+    );
     const isOpen = Boolean(query) || state.openNavGroup === group.id || (hasActiveChild && state.openNavGroup === "");
 
     return `<div class="nav-group ${isOpen ? "open" : ""}">
@@ -67,9 +88,7 @@ function renderNavigation() {
         <span class="nav-chevron" aria-hidden="true">›</span>
       </button>
       <div class="nav-group-items">
-        ${visibleItems.map((item) =>
-          `<button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}" type="button" title="${escapeHtml(item.label)}"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span class="nav-item-label">${escapeHtml(item.label)}</span></button>`
-        ).join("")}
+        ${visibleItems.map(renderNavBtn).join("")}
       </div>
     </div>`;
   }).join("") || `<div class="nav-empty">Không có mục phù hợp.</div>`;
@@ -139,9 +158,7 @@ function setPage(id) {
     return toast("Chỉ admin mới có quyền truy cập mục này.", "error");
   }
   const hasDynTree = shouldUseCustomDynamicNav(state.navigationTree);
-  const inDynTree = hasDynTree && treeContainsPage(state.navigationTree.items, id);
-  const targetNav = navigationGroups.flatMap((g) => g.items).find((i) => i.id === id);
-  if (id !== "overview" && !inDynTree && targetNav && !isNavItemVisible(targetNav, state.enabledModules)) {
+  if (!isPageAllowedInCompany(id, { enabledModules: state.enabledModules, navigationTree: state.navigationTree })) {
     toast("Công ty hiện tại chưa kích hoạt phân hệ này. Vui lòng bật trong Cấu hình công ty -> Phân hệ Module.", "error");
     id = "overview";
   }
@@ -157,7 +174,7 @@ function setPage(id) {
       state.activeNavContext?.reportTemplateId || ""
     );
   } else {
-    const ownerGroup = findGroupIdByPage(id);
+    const ownerGroup = id === "dynamic-report" ? "reports" : findGroupIdByPage(id);
     state.openNavGroup = ownerGroup && ownerGroup !== "pinned" ? ownerGroup : "";
   }
   state.pageNumber = 1;
@@ -341,6 +358,20 @@ document.addEventListener("click", (event) => {
   }
 });
 
+/** Kiểm tra trang hiện tại còn hợp lệ sau khi đổi công ty hoặc bật/tắt module; nếu không sẽ quay về Tổng quan. */
+function ensureActivePageAllowed() {
+  if (isPageAllowedInCompany(state.page, { enabledModules: state.enabledModules, navigationTree: state.navigationTree })) {
+    return true;
+  }
+  state.page = "overview";
+  state.activeNavContext = null;
+  state.openNavGroup = "";
+  state.openSubmenus = new Set();
+  state.tab = "";
+  toast("Công ty hiện tại chưa kích hoạt phân hệ của trang đang xem, đã chuyển về Tổng quan.", "warning");
+  return false;
+}
+
 $("#company-switcher")?.addEventListener("change", async (event) => {
   const val = String(event.target.value || "");
   if (val.startsWith("group:")) {
@@ -362,12 +393,20 @@ $("#company-switcher")?.addEventListener("change", async (event) => {
   state.openSubmenus = new Set();
   state.pageNumber = 1;
   await loadCompaniesAndSettings();
+  ensureActivePageAllowed();
   renderNavigation();
   renderPage();
 });
 
-document.addEventListener("yourdms:modules-changed", () => {
+document.addEventListener("yourdms:modules-changed", async () => {
+  if (state.token) {
+    try {
+      state.navigationTree = await api("/api/dms/navigation");
+    } catch { /* giữ nguyên cây điều hướng hiện có nếu mất kết nối tạm thời */ }
+  }
+  const stayed = ensureActivePageAllowed();
   renderNavigation();
+  if (!stayed) renderPage();
 });
 
 document.addEventListener("keydown", (event) => {

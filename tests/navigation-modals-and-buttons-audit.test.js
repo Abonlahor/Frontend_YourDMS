@@ -417,3 +417,88 @@ test("Hàm setBreadcrumbs bọc tiền tố rút gọn khi hẹp màn hình và 
   assert.ok(reportsGroup, "Phải có nhóm Báo cáo & thống kê trong menu chuẩn");
   assert.ok(reportsGroup.items.some((i) => i.id === "sales-report"), "Phải mở được Báo cáo quản trị từ sidebar");
 });
+
+test("Logic đa module & đa menu lọc đúng quyền admin, module đang bật, báo cáo động và kiểm tra trang hợp lệ khi đổi công ty", async () => {
+  // Chuẩn bị (Arrange)
+  installBrowserShim();
+  const {
+    filterNodesForCompanyScope,
+    getUniqueDynamicReportNavItems,
+    isPageAllowedInCompany,
+    renderDynamicNavHtml
+  } = await import("../public/js/nav-tree.js");
+
+  const customTree = {
+    isCustomized: true,
+    items: [
+      {
+        id: "g-admin",
+        itemType: "Group",
+        code: "grp_custom_admin",
+        label: "Quản trị riêng",
+        adminOnly: true,
+        children: [{ id: "p-users", itemType: "SystemPage", pageKey: "users", label: "Người dùng", children: [] }]
+      },
+      {
+        id: "g-crm",
+        itemType: "Group",
+        code: "grp_custom_crm",
+        label: "Chăm sóc điểm bán",
+        children: [
+          {
+            id: "p-leads",
+            itemType: "SystemPage",
+            pageKey: "leads",
+            requiredModuleKey: "crm.leads",
+            label: "Điểm bán tiềm năng",
+            children: []
+          },
+          {
+            id: "p-rpt",
+            itemType: "DynamicReport",
+            pageKey: "dynamic-report",
+            reportTemplateId: "tpl-comp-b",
+            requiredModuleKey: "reporting.custom_builder",
+            label: "Báo cáo Công ty B",
+            children: []
+          }
+        ]
+      }
+    ]
+  };
+
+  // Thực thi (Act)
+  const scopedStaff = filterNodesForCompanyScope(customTree.items, {
+    isAdmin: false,
+    enabledModules: ["core.platform", "reporting.custom_builder"]
+  });
+  const htmlStaff = renderDynamicNavHtml(customTree.items, {
+    isAdmin: false,
+    enabledModules: ["core.platform", "reporting.custom_builder"]
+  });
+  const allowedLeadsInCompanyB = isPageAllowedInCompany("leads", {
+    enabledModules: ["core.platform", "channel.gt"],
+    navigationTree: null
+  });
+  const allowedSellinInCompanyB = isPageAllowedInCompany("sellin", {
+    enabledModules: ["core.platform", "channel.gt"],
+    navigationTree: null
+  });
+  const uniqueReports = getUniqueDynamicReportNavItems(customTree, ["reporting.custom_builder"]);
+  const disabledReports = getUniqueDynamicReportNavItems(customTree, ["core.platform"]);
+  const appJs = fs.readFileSync(path.resolve("public/app.js"), "utf8");
+
+  // Xác nhận (Assert)
+  assert.equal(scopedStaff.length, 1);
+  assert.equal(scopedStaff[0].children.length, 1);
+  assert.doesNotMatch(htmlStaff, /Quản trị riêng/);
+  assert.doesNotMatch(htmlStaff, /Điểm bán tiềm năng/);
+  assert.match(htmlStaff, /Báo cáo Công ty B/);
+  assert.equal(allowedLeadsInCompanyB, false);
+  assert.equal(allowedSellinInCompanyB, true);
+  assert.equal(uniqueReports.length, 1);
+  assert.equal(uniqueReports[0].reportId, "tpl-comp-b");
+  assert.equal(disabledReports.length, 0);
+  assert.match(appJs, /ensureActivePageAllowed\(\)/);
+  assert.match(appJs, /yourdms:modules-changed[\s\S]*\/api\/dms\/navigation/);
+});
