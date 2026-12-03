@@ -33,14 +33,15 @@ If `API_BASE_URL` is unset, the site displays a configuration notice and API req
 - **Phân phối & Dữ liệu nền**:
   - Nhà phân phối & Vùng phủ địa bàn GT (`/api/dms/distributors`, `/{id}/coverage`)
   - Hệ thống Chuỗi MT (`/api/dms/chains`)
-  - Cây Địa bàn 3 cấp `Vùng → Miền → Địa bàn` GT & MT (`/api/dms/territories`, danh mục hành chính 2 cấp VN `/api/dms/master/provinces`, `/wards`)
-  - Tuyến bán hàng (`Route`) tách riêng & Điều chuyển tuyến DOA (`/api/dms/routes`, `/{id}/outlets`, `/transfer-requests`)
+  - Cây Địa bàn 3 cấp `Vùng → Miền → Địa bàn` GT & MT + **Phân công phường bán hàng cho nhân viên** (`/api/dms/territories`, `/api/dms/ward-assignments`, `/api/dms/employees/resolve-by-ward`, tự động gán SR theo phường khi SS+ tạo cửa hàng; danh mục hành chính 2 cấp VN `/api/dms/master/provinces`, `/wards`)
+  - Tuyến bán hàng (`Route`) tách riêng lưu tần suất trực tiếp trên tuyến & Điều chuyển tuyến DOA (`/api/dms/routes`, `/{id}/outlets`, `/transfer-requests`)
   - Điểm bán (`Outlet` GT/MT & Nháp/Chờ duyệt `/api/dms/outlets`, `/drafts`, `/{id}/submit`)
   - Đội ngũ thị trường, Phân công NPP/Địa bàn, Công thức KPI động (Formula Builder) & Bảng điểm KPI (`/api/dms/employees`, `/assignments`, `/kpi-configurations`, `/reports/team-kpis`)
   - Chấm công (nội/ngoại tuyến) & Lịch làm việc / Công tác (`/api/dms/attendance`, `/work-plans`, `/{id}/reports`)
 - **Bán hàng GT & Tồn kho**:
   - Sản phẩm, Thuộc tính đa ngành, Biến thể SKU, Sản phẩm Combo (Phantom BOM) & Bảng giá NPP (`/api/dms/product-attributes`, `/api/dms/products`, `/{id}/combo-items`, `/prices`)
-  - Đơn Sell-in & Sell-out nhiều dòng hàng, hỗ trợ `Idempotency-Key`, xem trước CTKM (`/orders/preview-promotions`), áp dụng CTKM GT, Sửa nháp, Gửi duyệt (giữ tồn + bung Combo), Duyệt/Từ chối, Giao hàng nhiều đợt (FEFO), Hủy, Hoàn tất (`/api/dms/orders`) — tự động khóa tạo đơn đối với kênh MT.
+  - Đơn Sell-in & **Đơn Sell-out (`SO-xxx`)** đầy đủ quy trình 11 trạng thái có số thứ tự (`/api/dms/order-statuses`): Nháp → Tính CTKM theo ngày tạo → Chọn CTKM → Xác nhận (Chờ duyệt) → Duyệt → Xuất kho NPP → Đang giao → Giao 1 phần (chỉ giao bù trong hạn `SellOutPartialDeliveryMaxHours`, quá hạn tự hủy) / Hoàn thành (ghi nhận doanh số & KPI cho người tạo `CreatedByEmployeeId`); khóa sửa sau khi Duyệt, sửa trước duyệt tự về Nháp & trả tồn giữ; Admin cấu hình quyền từng bước ngay trên UI (`/api/dms/order-workflow-steps`).
+  - Lịch viếng thăm tính động từ Tuyến/MCP không tạo dư thừa DB và check-in ghi nhận độc lập theo từng nhân sự SR / SS+ (`/api/dms/visit-plans`, `/visits/planned`, `/visits`).
   - Chương trình Khuyến mãi GT (CTKM), điều kiện Combo nhiều SKU, kiểm tra tồn quà tặng theo NPP, đăng ký suất & chatter kiểm toán (`/api/dms/promotions`)
   - Tồn kho NPP, Tồn khả dụng Combo (`/api/dms/inventory/combos`), Phiếu nhập kho (`Manual`/`Api`), Kho & Loại kho, Module tùy chọn **Lot/Date & FEFO** và **Cảnh báo Min/Max Stock** theo cấu hình công ty (`/api/dms/inventory`, `/warehouses`, `/warehouse-types`, `/lots`, `/min-max-rules`, `/alerts`)
   - Kế hoạch viếng thăm (MCP), Lịch dự kiến 91 ngày & Lượt viếng thăm Check-in/Check-out GPS (`/api/dms/visit-plans`, `/visits/planned`, `/visits`)

@@ -356,36 +356,47 @@ test("Màn hình Luồng Tự động hóa cập nhật breadcrumb đúng tên t
   }
 });
 
-test("Hàm shouldUseCustomDynamicNav giữ bố cục chuẩn khi BE trả về khung nhóm seed sẵn và chỉ bật với cấu trúc tự định nghĩa", async () => {
+test("Hàm shouldUseCustomDynamicNav sử dụng đúng cây menu do BE trả về và fallback về menu tĩnh khi BE chưa có dữ liệu", async () => {
   // Chuẩn bị (Arrange)
   installBrowserShim();
-  const { shouldUseCustomDynamicNav } = await import("../public/js/nav-tree.js");
-  const beUncustomized = {
+  const { shouldUseCustomDynamicNav, collectDynamicPageCommands } = await import("../public/js/nav-tree.js");
+  const beDefaultTree = {
     companyId: "comp-1",
     isCustomized: false,
-    items: [{ id: "g1", itemType: "Group", code: "grp_sales", label: "Vận hành Bán hàng & Phân phối", children: [] }]
-  };
-  const beSeededTree = {
-    companyId: "SAAS-DEMO",
-    isCustomized: true,
     items: [
-      { id: "g1", itemType: "Group", code: "grp_core", label: "Tổng quan & Chấm công", children: [] },
-      { id: "g2", itemType: "Group", code: "grp_sales", label: "Vận hành Bán hàng & Phân phối", children: [] },
-      { id: "g3", itemType: "Group", code: "grp_field_ops", label: "Thực địa, Kho & Automation", children: [] }
+      {
+        id: "g1",
+        itemType: "Group",
+        code: "grp_distribution",
+        label: "Mạng lưới phân phối",
+        children: [{ id: "p1", itemType: "SystemPage", pageKey: "distributors", label: "Nhà phân phối", children: [] }]
+      }
     ]
   };
   const customTree = {
-    companyId: "comp-1",
+    companyId: "comp-2",
     isCustomized: true,
-    items: [{ id: "g-custom", itemType: "Group", code: "grp_custom_ops", label: "Menu riêng của công ty", children: [] }]
+    items: [
+      {
+        id: "g2",
+        itemType: "Group",
+        code: "grp_custom_ops",
+        label: "Menu riêng của công ty",
+        children: [{ id: "p2", itemType: "SystemPage", pageKey: "sellout", label: "Bán hàng GT", children: [] }]
+      }
+    ]
   };
 
-  // Thực thi (Act) & Xác nhận (Assert)
+  // Thực thi (Act)
+  const cmds = collectDynamicPageCommands(beDefaultTree.items, { isAdmin: false, enabledModules: ["core.platform"] });
+
+  // Xác nhận (Assert)
   assert.equal(shouldUseCustomDynamicNav(null), false);
-  assert.equal(shouldUseCustomDynamicNav(beUncustomized), false);
-  assert.equal(shouldUseCustomDynamicNav(beSeededTree), false);
   assert.equal(shouldUseCustomDynamicNav({ isCustomized: true, items: [] }), false);
+  assert.equal(shouldUseCustomDynamicNav(beDefaultTree), true);
   assert.equal(shouldUseCustomDynamicNav(customTree), true);
+  assert.equal(cmds.length, 1);
+  assert.equal(cmds[0].id, "distributors");
 });
 
 test("Giao diện topbar đã bỏ thông tin người dùng ở góc trên bên phải và app.js gọi đúng logic menu", () => {
@@ -501,4 +512,25 @@ test("Logic đa module & đa menu lọc đúng quyền admin, module đang bật
   assert.equal(disabledReports.length, 0);
   assert.match(appJs, /ensureActivePageAllowed\(\)/);
   assert.match(appJs, /yourdms:modules-changed[\s\S]*\/api\/dms\/navigation/);
+});
+
+test("Hàm isModuleEnabled hỗ trợ requiredModuleKey dạng chuỗi phân tách bằng dấu phẩy từ BE", async () => {
+  // Chuẩn bị (Arrange)
+  const { isModuleEnabled } = await import("../public/js/pages-config.js");
+  const { filterNodesForCompanyScope } = await import("../public/js/nav-tree.js");
+  const mtOnlyModules = ["core.platform", "channel.mt_orders", "field.workplans"];
+  const items = [
+    { id: "1", itemType: "SystemPage", pageKey: "overview", label: "Tổng quan", requiredModuleKey: "core.platform,reporting.analytics" },
+    { id: "2", itemType: "SystemPage", pageKey: "sellout", label: "Đơn bán (sell-out)", requiredModuleKey: "channel.gt,channel.mt_orders" },
+    { id: "3", itemType: "SystemPage", pageKey: "sellin", label: "Đơn nhập (sell-in)", requiredModuleKey: "channel.gt" }
+  ];
+
+  // Thực thi (Act)
+  const kept = filterNodesForCompanyScope(items, { isAdmin: true, enabledModules: mtOnlyModules });
+
+  // Xác nhận (Assert)
+  assert.equal(isModuleEnabled(mtOnlyModules, "core.platform,reporting.analytics"), true);
+  assert.equal(isModuleEnabled(mtOnlyModules, "channel.gt,channel.mt_orders"), true);
+  assert.equal(isModuleEnabled(mtOnlyModules, "channel.gt,inventory.lot_fefo"), false);
+  assert.deepEqual(kept.map((x) => x.pageKey), ["overview", "sellout"]);
 });

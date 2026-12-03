@@ -8,8 +8,8 @@ import {
   openThemeStudioModal, renderCompanyLogoBox, renderLogoPickerHtml, renderThemeControlsHtml
 } from "./theme.js";
 import {
-  AUDIT_ENTITY_TYPES, COMM_PROVIDER_OPTIONS, CONTACT_TYPE_OPTIONS, CURRENCY_PRESETS,
-  DOA_DOCUMENT_TYPES, INVOICE_PROVIDER_OPTIONS, PERMISSION_RESOURCES, RFM_SEGMENT_OPTIONS,
+  AUDIT_ENTITY_TYPE_LABELS, AUDIT_ENTITY_TYPES, COMM_PROVIDER_OPTIONS, CONTACT_TYPE_OPTIONS, CURRENCY_PRESETS,
+  DOA_DOCUMENT_TYPE_LABELS, DOA_DOCUMENT_TYPE_OPTIONS, INVOICE_PROVIDER_OPTIONS, PERMISSION_RESOURCES, RFM_SEGMENT_OPTIONS,
   SOURCE_DEPARTMENT_OPTIONS, TIMEZONE_OPTIONS,
   getVisiblePermissionResources, pageHeading, setBreadcrumbs, renderTabs, loadingPanel
 } from "./pages-config.js";
@@ -42,12 +42,13 @@ async function renderContacts(content) {
       const res = await api(`/api/crm/contacts?${params}`);
       const rows = normalizeArray(res);
       state.pageData = rows;
+      const contactTypeLabels = Object.fromEntries(CONTACT_TYPE_OPTIONS.map((x) => [x.value, x.label]));
       const draw = () => renderDataTable(region, {
         rows: state.pageData, search: state.search, paginated: true, pageNumber: state.pageNumber, pageSize: state.pageSize, total: Number(res?.total ?? rows.length),
         onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; load(); },
         onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
         onSortChange: () => { state.pageNumber = 1; load(); },
-        columns: [["name", "Tên liên hệ"], ["contactType", "Loại"], ["phone", "Điện thoại"], ["email", "Email"], ["taxNumber", "Mã số thuế"], ["channel", "Kênh"], ["birthDate", "Ngày sinh"]],
+        columns: [["name", "Tên liên hệ"], ["contactType", "Loại", (r) => escapeHtml(t(contactTypeLabels[r.contactType] || r.contactType || "—"))], ["phone", "Điện thoại"], ["email", "Email"], ["taxNumber", "Mã số thuế"], ["channel", "Kênh"], ["birthDate", "Ngày sinh"]],
         actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
       });
       draw();
@@ -106,8 +107,8 @@ async function renderContacts(content) {
 
 // 2. LEADS (Visit without task, Mark Lost, Convert to Outlet via DOA)
 async function renderLeads(content) {
-  setBreadcrumbs("Lead điểm bán tiềm năng");
-  content.innerHTML = `${pageHeading("CRM lead điểm bán tiềm năng", "Khai thác lead, viếng thăm không cần task, đánh dấu lost và chuyển đổi thành outlet qua DOA.", `<button class="button button-primary" id="btn-create-lead" type="button">＋ Tạo lead</button>`)}<div id="lead-region">${loadingPanel()}</div>`;
+  setBreadcrumbs("Điểm bán tiềm năng");
+  content.innerHTML = `${pageHeading("CRM điểm bán tiềm năng", "Khai thác điểm bán tiềm năng, viếng thăm không cần lịch trước, đánh dấu thất bại và chuyển đổi thành điểm bán qua DOA.", `<button class="button button-primary" id="btn-create-lead" type="button">＋ Tạo điểm bán tiềm năng</button>`)}<div id="lead-region">${loadingPanel()}</div>`;
   const region = $("#lead-region");
 
   async function load() {
@@ -115,14 +116,15 @@ async function renderLeads(content) {
       const ch = state.filters?.channel || "";
       const rows = normalizeArray(await api(ch ? `/api/crm/leads?channel=${encodeURIComponent(ch)}` : "/api/crm/leads"));
       state.pageData = rows;
+      const sourceDeptLabels = Object.fromEntries(SOURCE_DEPARTMENT_OPTIONS.map((x) => [x.value, x.label]));
       const draw = () => renderDataTable(region, {
         rows: state.pageData, search: state.search,
         onSearch: (v, cb) => { state.search = v; draw(); cb(); },
         toolbarHtml: `<select id="lead-ch" class="filter-control"><option value="">Tất cả kênh</option><option value="GT" ${ch === "GT" ? "selected" : ""}>GT</option><option value="MT" ${ch === "MT" ? "selected" : ""}>MT</option></select>`,
-        columns: [["title", "Tên điểm bán tiềm năng"], ["channel", "Kênh"], ["stage", "Giai đoạn"], ["phone", "SĐT"], ["sourceDepartment", "Phòng ban nguồn"], ["score", "Điểm"], ["assignedTo", "Phụ trách"]],
+        columns: [["title", "Tên điểm bán tiềm năng"], ["channel", "Kênh"], ["stage", "Giai đoạn"], ["phone", "SĐT"], ["sourceDepartment", "Phòng ban nguồn", (r) => escapeHtml(t(sourceDeptLabels[r.sourceDepartment] || r.sourceDepartment || "—"))], ["score", "Điểm"], ["assignedTo", "Phụ trách"]],
         actions: (r) => [
           { id: "detail", label: "Chi tiết" },
-          ...(r.stage !== "Converted" ? [{ id: "visit", label: "Viếng thăm" }, { id: "convert", label: "Chuyển outlet" }, { id: "lost", label: "Lost", danger: true }] : []),
+          ...(r.stage !== "Converted" ? [{ id: "visit", label: "Viếng thăm" }, { id: "convert", label: "Chuyển điểm bán" }, { id: "lost", label: "Đánh dấu thất bại", danger: true }] : []),
           { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }
         ]
       });
@@ -144,7 +146,7 @@ async function renderLeads(content) {
     const empList = normalizeArray(emps);
     const filterByChannel = (items, ch, key = "channel") => items.filter((x) => !x[key] || x[key] === ch || x[key] === "Shared");
     const initCh = row?.channel || "GT";
-    showModal(isEdit ? "Cập nhật lead" : "Tạo lead điểm bán tiềm năng", "", `<form id="lead-form"><div class="form-grid">
+    showModal(isEdit ? "Cập nhật điểm bán tiềm năng" : "Tạo điểm bán tiềm năng", "", `<form id="lead-form"><div class="form-grid">
       <label class="field">Tiêu đề / tên điểm bán *<input name="title" value="${escapeHtml(row?.title || "")}" required></label>
       <label class="field">Kênh *<select name="channel" id="lf-ch"><option value="GT" ${initCh === "GT" ? "selected" : ""}>GT</option><option value="MT" ${initCh === "MT" ? "selected" : ""}>MT</option></select></label>
       <label class="field">Liên hệ CRM<select name="contactId">${selectOptionsHtml(normalizeArray(contacts), row?.contactId, "Không chọn")}</select></label>
@@ -180,7 +182,7 @@ async function renderLeads(content) {
       };
       try {
         await api(isEdit ? `/api/crm/leads/${encodeURIComponent(row.id)}` : "/api/crm/leads", { method: isEdit ? "PUT" : "POST", body });
-        closeModal(); toast("Đã lưu Lead.", "success"); load();
+        closeModal(); toast("Đã lưu điểm bán tiềm năng.", "success"); load();
       } catch (e) { $("#modal-error").textContent = e.message; }
     });
   }
@@ -192,14 +194,14 @@ async function renderLeads(content) {
     const { rowAction, id } = btn.dataset;
     const row = state.pageData.find((x) => String(x.id) === String(id));
     if (!row) return;
-    if (rowAction === "detail") return showRecordDetailsModal(row, `Chi tiết Lead: ${row.title}`, "Lead", "", { onEdit: () => openLeadForm(row) });
+    if (rowAction === "detail") return showRecordDetailsModal(row, `Chi tiết điểm bán tiềm năng: ${row.title}`, "Lead", "", { onEdit: () => openLeadForm(row) });
     if (rowAction === "edit") return openLeadForm(row);
     if (rowAction === "delete") {
-      if (!confirm(t("Xóa lead này?"))) return;
-      try { await api(`/api/crm/leads/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Đã xóa lead.", "success"); load(); } catch (e) { toast(e.message, "error"); }
+      if (!confirm(t("Xóa điểm bán tiềm năng này?"))) return;
+      try { await api(`/api/crm/leads/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Đã xóa điểm bán tiềm năng.", "success"); load(); } catch (e) { toast(e.message, "error"); }
     }
     if (rowAction === "visit") {
-      showModal(`Viếng thăm lead: ${row.title}`, "Viếng thăm nhanh không cần tạo task lịch trước.", `<form id="lv-form"><div class="form-grid">
+      showModal(`Viếng thăm điểm bán tiềm năng: ${row.title}`, "Viếng thăm nhanh không cần tạo lịch trước.", `<form id="lv-form"><div class="form-grid">
         <label class="field">Vĩ độ<input name="latitude" type="number" step="any" value="${escapeHtml(row.latitude ?? 10.7769)}"></label>
         <label class="field">Kinh độ<input name="longitude" type="number" step="any" value="${escapeHtml(row.longitude ?? 106.7009)}"></label>
         <label class="field full">Ảnh chụp (URL)<input name="photoUrl"></label>
@@ -210,18 +212,18 @@ async function renderLeads(content) {
         const fd = new FormData(ev2.currentTarget);
         try {
           await api(`/api/crm/leads/${encodeURIComponent(id)}/visit`, { method: "POST", body: { latitude: fd.get("latitude") ? Number(fd.get("latitude")) : null, longitude: fd.get("longitude") ? Number(fd.get("longitude")) : null, photoUrl: fd.get("photoUrl") || null, note: fd.get("note") || null } });
-          closeModal(); toast("Đã ghi nhận viếng thăm Lead.", "success"); load();
+          closeModal(); toast("Đã ghi nhận viếng thăm điểm bán tiềm năng.", "success"); load();
         } catch (e) { $("#modal-error").textContent = e.message; }
       });
     }
     if (rowAction === "lost") {
-      showModal(`Đánh dấu lost lead: ${row.title}`, "Ghi nhận lý do từ chối hoặc ngưng khai thác lead.", `<form id="lead-lost-form"><div class="form-grid">
+      showModal(`Đánh dấu thất bại: ${row.title}`, "Ghi nhận lý do từ chối hoặc ngưng khai thác điểm bán tiềm năng.", `<form id="lead-lost-form"><div class="form-grid">
         <label class="field full">Lý do từ chối / ngưng khai thác *<textarea name="reason" required placeholder="Nhập lý do..."></textarea></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-danger" type="submit">Xác nhận lost</button></div></form>`);
+      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-danger" type="submit">Xác nhận thất bại</button></div></form>`);
       $("#lead-lost-form").addEventListener("submit", async (ev2) => {
         ev2.preventDefault();
         const reason = new FormData(ev2.currentTarget).get("reason");
-        try { await api(`/api/crm/leads/${encodeURIComponent(id)}/lost`, { method: "POST", body: { reason } }); closeModal(); toast("Đã đánh dấu lead lost.", "success"); load(); }
+        try { await api(`/api/crm/leads/${encodeURIComponent(id)}/lost`, { method: "POST", body: { reason } }); closeModal(); toast("Đã đánh dấu điểm bán tiềm năng thất bại.", "success"); load(); }
         catch (e) { $("#modal-error").textContent = e.message; }
       });
     }
@@ -234,9 +236,9 @@ async function renderLeads(content) {
       const routeList = normalizeArray(routes);
       const initCh = row.channel || "GT";
       const byCh = (items) => items.filter((x) => !x.channel || x.channel === initCh || x.channel === "Shared");
-      showModal(`Chuyển đổi lead → outlet (DOA)`, "Tạo phiếu duyệt DOA; khi duyệt bước cuối hệ thống tự tạo outlet.", `<form id="lc-form"><div class="form-grid">
-        <label class="field">Mã outlet dự kiến<input name="outletCode" placeholder="Tự sinh nếu để trống"></label>
-        <label class="field">Tên outlet<input name="outletName" value="${escapeHtml(row.title)}"></label>
+      showModal(`Chuyển đổi thành điểm bán (DOA)`, "Tạo phiếu duyệt DOA; khi duyệt bước cuối hệ thống tự tạo điểm bán chính thức.", `<form id="lc-form"><div class="form-grid">
+        <label class="field">Mã điểm bán dự kiến<input name="outletCode" placeholder="Tự sinh nếu để trống"></label>
+        <label class="field">Tên điểm bán<input name="outletName" value="${escapeHtml(row.title)}"></label>
         <label class="field">Kênh<select name="channel" id="lc-ch"><option value="GT" ${initCh === "GT" ? "selected" : ""}>GT</option><option value="MT" ${initCh === "MT" ? "selected" : ""}>MT</option></select></label>
         <label class="field" id="lc-dist-wrap">NPP (nếu GT)<select name="distributorId" id="lc-dist">${selectOptionsHtml(normalizeArray(dists), row.distributorId, "Chọn NPP")}</select></label>
         <label class="field" id="lc-chain-wrap">Chuỗi (nếu MT)<select name="chainId" id="lc-chain">${selectOptionsHtml(normalizeArray(chains), row.chainId, "Chọn chuỗi")}</select></label>
@@ -255,7 +257,7 @@ async function renderLeads(content) {
         const fd = new FormData(ev2.currentTarget);
         try {
           await api(`/api/crm/leads/${encodeURIComponent(id)}/convert`, { method: "POST", body: { outletCode: fd.get("outletCode") || null, outletName: fd.get("outletName") || null, channel: fd.get("channel"), distributorId: fd.get("distributorId") || null, chainId: fd.get("chainId") || null, territoryId: fd.get("territoryId") || null, routeId: fd.get("routeId") || null } });
-          closeModal(); toast("Đã gửi phiếu chuyển đổi Lead → Outlet vào DOA.", "success"); load();
+          closeModal(); toast("Đã gửi phiếu chuyển đổi sang điểm bán vào DOA.", "success"); load();
         } catch (e) { $("#modal-error").textContent = e.message; }
       });
     }
@@ -275,14 +277,19 @@ async function renderApprovals(content) {
   const region = $("#apr-region");
 
   if (state.tab === "requests") {
+    const approvalStatusOpts = [
+      { value: "Pending", label: "Chờ duyệt" },
+      { value: "Approved", label: "Đã duyệt" },
+      { value: "Rejected", label: "Từ chối" }
+    ];
     const drawRequests = () => {
       renderDataTable(region, {
         rows: state.pageData, search: state.search,
         onSearch: (v, cb) => { state.search = v; drawRequests(); cb(); },
-        toolbarHtml: `<select id="apr-st" class="filter-control"><option value="">Tất cả trạng thái</option>${["Pending", "Approved", "Rejected"].map((s) => `<option ${state.status === s ? "selected" : ""}>${s}</option>`).join("")}</select>
-          <select id="apr-dt" class="filter-control"><option value="">Tất cả loại phiếu</option>${DOA_DOCUMENT_TYPES.map((d) => `<option ${state.filters?.documentType === d ? "selected" : ""}>${d}</option>`).join("")}</select>`,
+        toolbarHtml: `<select id="apr-st" class="filter-control">${staticOptionsHtml(approvalStatusOpts, state.status || "", "Tất cả trạng thái")}</select>
+          <select id="apr-dt" class="filter-control">${staticOptionsHtml(DOA_DOCUMENT_TYPE_OPTIONS, state.filters?.documentType || "", "Tất cả loại phiếu")}</select>`,
         columns: [
-          ["title", "Tiêu đề"], ["documentType", "Loại phiếu"], ["requester", "Người gửi"],
+          ["title", "Tiêu đề"], ["documentType", "Loại phiếu", (r) => escapeHtml(t(DOA_DOCUMENT_TYPE_LABELS[r.documentType] || r.documentType || "—"))], ["requester", "Người gửi"],
           ["currentStep", "Tiến độ cấp", (r) => `Bước ${r.currentStep}/${r.totalSteps}`],
           ["status", "Trạng thái"], ["createdAt", "Ngày tạo"]
         ],
@@ -304,7 +311,7 @@ async function renderApprovals(content) {
     $("#btn-create-apr")?.addEventListener("click", () => {
       showModal("Tạo yêu cầu phê duyệt", "", `<form id="apr-form"><div class="form-grid">
         <label class="field full">Tiêu đề *<input name="title" required></label>
-        <label class="field">Loại phiếu (DocumentType) *<select name="documentType">${DOA_DOCUMENT_TYPES.concat(["General"]).map((d) => `<option>${d}</option>`).join("")}</select></label>
+        <label class="field">Loại phiếu duyệt *<select name="documentType">${staticOptionsHtml([...DOA_DOCUMENT_TYPE_OPTIONS, { value: "General", label: DOA_DOCUMENT_TYPE_LABELS.General }])}</select></label>
         <label class="field">Giá trị (nếu có)<input name="amount" type="number" step="any"></label>
         <label class="field full">Nội dung chi tiết<textarea name="payload"></textarea></label>
       </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Gửi yêu cầu</button></div></form>`);
@@ -324,14 +331,15 @@ async function renderApprovals(content) {
       const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
       if (!row) return;
       if (btnEl.dataset.rowAction === "detail") {
+        const decLabels = { Approved: "Đã duyệt", Rejected: "Từ chối", Pending: "Chờ duyệt" };
         const timeline = (row.actions || []).length
-          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Lịch sử duyệt từng cấp</h2></div>${row.actions.map((a) => `<div class="detail-item" style="margin-bottom:6px"><strong>Bước ${a.stepOrder} · ${escapeHtml(a.actor)} (${escapeHtml(a.decision)})</strong><small>${escapeHtml(a.comment || "")} · ${escapeHtml(formatValue(a.createdAt, "createdAt"))}</small></div>`).join("")}`
+          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Lịch sử duyệt từng cấp</h2></div>${row.actions.map((a) => `<div class="detail-item" style="margin-bottom:6px"><strong>Bước ${a.stepOrder} · ${escapeHtml(a.actor)} (${escapeHtml(t(decLabels[a.decision] || a.decision))})</strong><small>${escapeHtml(a.comment || "")} · ${escapeHtml(formatValue(a.createdAt, "createdAt"))}</small></div>`).join("")}`
           : "";
         return showRecordDetailsModal(row, `Phiếu duyệt: ${row.title}`, "ApprovalRequest", timeline);
       }
       if (btnEl.dataset.rowAction === "decision") {
         showModal("Quyết định phê duyệt", `Đang ở bước ${row.currentStep}/${row.totalSteps}.`, `<form id="dec-form"><div class="form-grid">
-          <label class="field full">Kết quả *<select name="decision" required><option value="Approved">Approved (Phê duyệt)</option><option value="Rejected">Rejected (Từ chối)</option></select></label>
+          <label class="field full">Kết quả *<select name="decision" required><option value="Approved">Phê duyệt</option><option value="Rejected">Từ chối</option></select></label>
           <label class="field full">Nhận xét<textarea name="comment"></textarea></label>
         </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Gửi quyết định</button></div></form>`);
         $("#dec-form").addEventListener("submit", async (ev2) => {
@@ -350,17 +358,17 @@ async function renderApprovals(content) {
         state.pageData = rows;
         renderDataTable(region, {
           rows,
-          columns: [["name", "Tên quy trình"], ["documentType", "Loại phiếu"], ["channel", "Kênh"], ["steps", "Số cấp duyệt", (r) => `${(r.steps || []).length} cấp`], ["isActive", "Trạng thái"]],
+          columns: [["name", "Tên quy trình"], ["documentType", "Loại phiếu", (r) => escapeHtml(t(DOA_DOCUMENT_TYPE_LABELS[r.documentType] || r.documentType || "—"))], ["channel", "Kênh"], ["steps", "Số cấp duyệt", (r) => `${(r.steps || []).length} cấp`], ["isActive", "Trạng thái"]],
           actions: [{ id: "detail", label: "Chi tiết" }, { id: "delete", label: "Xóa", danger: true }]
         });
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
     };
     $("#btn-create-wf")?.addEventListener("click", async () => {
       const roles = normalizeArray(await api("/api/dms/roles").catch(() => []));
-      showModal("Tạo luồng phê duyệt đa cấp (DOA)", "Thiết lập tuần tự step 1 → step N.", `<form id="wf-form"><div class="form-grid">
+      showModal("Tạo luồng phê duyệt đa cấp (DOA)", "Thiết lập tuần tự từ cấp 1 đến cấp N.", `<form id="wf-form"><div class="form-grid">
         <label class="field">Tên quy trình *<input name="name" required></label>
-        <label class="field">Loại phiếu *<select name="documentType">${DOA_DOCUMENT_TYPES.map((d) => `<option>${d}</option>`).join("")}</select></label>
-        <label class="field">Kênh áp dụng<select name="channel"><option value="All">All (Tất cả)</option><option value="GT">GT</option><option value="MT">MT</option></select></label>
+        <label class="field">Loại phiếu *<select name="documentType">${staticOptionsHtml(DOA_DOCUMENT_TYPE_OPTIONS)}</select></label>
+        <label class="field">Kênh áp dụng<select name="channel"><option value="All">Tất cả kênh</option><option value="GT">GT</option><option value="MT">MT</option></select></label>
       </div>
       <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:11px">Các cấp duyệt</strong><button type="button" class="button button-small" id="btn-add-step">＋ Thêm cấp duyệt</button></div>
       <div id="wf-steps" class="line-items-box"></div>
@@ -372,7 +380,10 @@ async function renderApprovals(content) {
         d.innerHTML = `<select class="ws-role">${selectOptionsHtml(roles, "", "Chọn vai trò duyệt", "id", (r) => `${r.name} (${r.code})`)}</select>
           <label class="check-inline"><input type="checkbox" class="ws-esc" checked><span>Tự leo cấp nếu vắng</span></label>
           <button type="button" class="button button-small button-danger ws-del">×</button>`;
-        d.querySelector(".ws-del").addEventListener("click", () => { if (box.children.length > 1) d.remove(); });
+        d.querySelector(".ws-del").addEventListener("click", () => {
+          if (box.children.length <= 1) return toast("Quy trình cần ít nhất một cấp duyệt.", "warning");
+          d.remove();
+        });
         box.appendChild(d);
       };
       addStep();
@@ -464,13 +475,14 @@ async function renderCommunications(content) {
   if (!["messages", "logs"].includes(state.tab)) state.tab = "messages";
   const tabs = [{ label: "Hàng đợi tin nhắn", value: "messages" }, { label: "Nhật ký tích hợp", value: "logs" }];
   const btn = state.tab === "messages" ? `<button class="button button-primary" id="btn-create-msg" type="button">＋ Tạo bản ghi tin nhắn</button>` : "";
-  content.innerHTML = `${pageHeading("Truyền thông & nhật ký tích hợp", "Ghi nhận tin nhắn SMS/Zalo/Email/FirebasePush vào hàng đợi queued và xem IntegrationLogs.", btn)}${renderTabs(tabs, state.tab)}<div id="comm-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Truyền thông & nhật ký tích hợp", "Ghi nhận tin nhắn SMS, Zalo, Email hoặc thông báo đẩy vào hàng đợi và theo dõi nhật ký tích hợp.", btn)}${renderTabs(tabs, state.tab)}<div id="comm-region">${loadingPanel()}</div>`;
   const region = $("#comm-region");
 
   if (state.tab === "messages") {
+    const channelLabels = { SMS: "SMS", Zalo: "Zalo", Email: "Email", FirebasePush: "Thông báo đẩy" };
     const drawMessages = () => renderDataTable(region, {
       rows: state.pageData, search: state.search, onSearch: (v, cb) => { state.search = v; drawMessages(); cb(); },
-      columns: [["channel", "Kênh"], ["recipient", "Người nhận"], ["content", "Nội dung"], ["provider", "Nhà cung cấp"], ["status", "Trạng thái"], ["createdAt", "Ngày tạo"]]
+      columns: [["channel", "Kênh", (r) => escapeHtml(t(channelLabels[r.channel] || r.channel || "—"))], ["recipient", "Người nhận"], ["content", "Nội dung"], ["provider", "Nhà cung cấp"], ["status", "Trạng thái"], ["createdAt", "Ngày tạo"]]
     });
     const load = async () => {
       const rows = normalizeArray(await api("/api/communications/messages").catch(() => []));
@@ -478,15 +490,15 @@ async function renderCommunications(content) {
       drawMessages();
     };
     $("#btn-create-msg")?.addEventListener("click", () => {
-      showModal("Tạo bản ghi tin nhắn (queue)", "Bản ghi vào trạng thái queued; cần gắn provider adapter để gửi thực tế.", `<form id="msg-form"><div class="form-grid">
-        <label class="field">Kênh *<select name="channel" required><option value="SMS">SMS</option><option value="Zalo">Zalo</option><option value="Email">Email</option><option value="FirebasePush">FirebasePush</option></select></label>
+      showModal("Tạo bản ghi tin nhắn", "Bản ghi được đưa vào hàng đợi xử lý; cần cấu hình nhà cung cấp để gửi thực tế.", `<form id="msg-form"><div class="form-grid">
+        <label class="field">Kênh *<select name="channel" required><option value="SMS">SMS</option><option value="Zalo">Zalo</option><option value="Email">Email</option><option value="FirebasePush">Thông báo đẩy</option></select></label>
         <label class="field">Nhà cung cấp<select name="provider">${staticOptionsHtml(COMM_PROVIDER_OPTIONS, "", "Không chọn")}</select></label>
         <label class="field full">Người nhận *<input name="recipient" required></label>
         <label class="field full">Nội dung *<textarea name="content" required></textarea></label>
       </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Xếp hàng đợi</button></div></form>`);
       $("#msg-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        try { await api("/api/communications/messages", { method: "POST", body: Object.fromEntries(new FormData(ev.currentTarget)) }); closeModal(); toast("Đã ghi nhận tin nhắn (queued).", "success"); load(); }
+        try { await api("/api/communications/messages", { method: "POST", body: Object.fromEntries(new FormData(ev.currentTarget)) }); closeModal(); toast("Đã đưa tin nhắn vào hàng đợi.", "success"); load(); }
         catch (e) { $("#modal-error").textContent = e.message; }
       });
     });
@@ -513,11 +525,11 @@ async function renderCommunications(content) {
 async function renderCompanySettings(content) {
   setBreadcrumbs("Cấu hình công ty");
   if (isGroupContext()) {
-    content.innerHTML = `${pageHeading("Cấu hình hệ thống theo công ty (UI settings)", "Thiết lập thông số vận hành, quy tắc GPS, lịch công tác và bật/tắt module tùy chọn.")}
+    content.innerHTML = `${pageHeading("Cấu hình hệ thống theo công ty", "Thiết lập thông số vận hành, quy tắc GPS, lịch công tác và bật/tắt phân hệ tùy chọn.")}
       <div class="panel"><div class="empty-state"><div class="empty-icon">🏢</div><strong>Đang ở chế độ xem toàn tập đoàn</strong>Mỗi công ty con có cấu hình vận hành, tiền tệ, giao diện và logo riêng. Hãy chọn một công ty con cụ thể ở bộ chuyển đổi góc trên để chỉnh sửa cấu hình.</div></div>`;
     return;
   }
-  content.innerHTML = `${pageHeading("Cấu hình hệ thống theo công ty (UI settings)", "Thiết lập thông số vận hành, quy tắc GPS, lịch công tác và bật/tắt module tùy chọn.")}<div id="set-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Cấu hình hệ thống theo công ty", "Thiết lập thông số vận hành, quy tắc GPS, lịch công tác và bật/tắt phân hệ tùy chọn.")}<div id="set-region">${loadingPanel()}</div>`;
   const region = $("#set-region");
   try {
     const [s, currencies] = await Promise.all([
@@ -546,33 +558,37 @@ async function renderCompanySettings(content) {
       <label class="field">Số ngày công tác tối đa / tháng<input name="maxBusinessTripDaysPerMonth" type="number" min="0" max="31" value="${s.maxBusinessTripDaysPerMonth ?? 10}" required></label>
       <label class="field">Ngày khóa lịch công tác hàng tháng (1-28)<input name="workPlanLockDayOfMonth" type="number" min="1" max="28" value="${s.workPlanLockDayOfMonth ?? 8}" required></label>
       <label class="field">Phiên bản app tối thiểu<input name="minAppVersion" value="${escapeHtml(s.minAppVersion || "")}" placeholder="vd: 26.3.138"></label>
-      <label class="field">Danh sách field outlet được sửa trên mobile (JSON)<input name="editableOutletFieldsJson" value="${escapeHtml(s.editableOutletFieldsJson || "[]")}"></label>
+      <label class="field">Trường điểm bán được sửa trên di động<input name="editableOutletFieldsJson" value="${escapeHtml(s.editableOutletFieldsJson || "[]")}"></label>
       <div class="field full">
         <div class="settings-divider">
           <div>
-            <strong>Quy tắc đơn hàng Sell-out &amp; Chốt kỳ doanh số</strong>
-            <small class="field-hint">Tự động hủy đơn Sell-out quá hạn không xác nhận (trả lại tồn kho giữ chỗ) và đẩy doanh số sau mốc chốt sang kỳ tháng tiếp theo.</small>
+            <strong>Quy tắc đơn hàng sell-out &amp; chốt kỳ doanh số</strong>
+            <small class="field-hint">Tự động hủy đơn sell-out quá hạn không xác nhận (trả lại tồn kho giữ chỗ) và đẩy doanh số sau mốc chốt sang kỳ tháng tiếp theo.</small>
           </div>
           <button class="button button-small" id="btn-run-autocancel" type="button">⏱ Quét hủy đơn quá hạn ngay</button>
         </div>
       </div>
-      <label class="field">Tự động hủy đơn Sell-out nếu không xác nhận sau (giờ, 0 = tắt)<input name="sellOutAutoCancelHours" type="number" min="0" max="720" value="${s.sellOutAutoCancelHours ?? 48}" required></label>
+      <label class="field">Tự động hủy đơn sell-out nếu không xác nhận sau (giờ, 0 = tắt)<input name="sellOutAutoCancelHours" type="number" min="0" max="720" value="${s.sellOutAutoCancelHours ?? 48}" required></label>
+      <label class="field">Thời hạn giao bù tối đa sau xuất kho (giờ, 0 = tắt)<input name="sellOutPartialDeliveryMaxHours" type="number" min="0" max="720" value="${s.sellOutPartialDeliveryMaxHours ?? 48}" required></label>
+      <label class="field">Mốc xét hiệu lực CTKM sell-out<select name="promoEvaluationDateMode"><option value="CreatedAt" ${s.promoEvaluationDateMode !== "SubmittedAt" ? "selected" : ""}>Theo ngày tạo đơn (giữ KM cho nhân viên)</option><option value="SubmittedAt" ${s.promoEvaluationDateMode === "SubmittedAt" ? "selected" : ""}>Theo ngày gửi duyệt (chống giữ suất)</option></select></label>
+      <label class="field">Thời hạn giữ CTKM đơn nháp (giờ, 0 = không giới hạn)<input name="sellOutDraftPromoHoldHours" type="number" min="0" max="720" value="${s.sellOutDraftPromoHoldHours ?? 24}" required></label>
       <label class="field">Ngày chốt kỳ doanh số (0 = ngày cuối tháng, 1-28)<input name="salesPeriodCutoffDay" type="number" min="0" max="28" value="${s.salesPeriodCutoffDay ?? 0}" required></label>
       <label class="field">Giờ chốt kỳ doanh số (0-24h, quá giờ này tính sang kỳ sau)<input name="salesPeriodCutoffHour" type="number" min="0" max="24" value="${s.salesPeriodCutoffHour ?? 24}" required></label>
       <div class="field full"><div class="switch-grid">
-        <label class="switch-card"><input type="checkbox" name="allowOfflineCheckIn" ${s.allowOfflineCheckIn ? "checked" : ""}><div><strong>Cho phép chấm công ngoại tuyến</strong><small>Bật OfflineCheckIn/Out lưu log GPS</small></div></label>
-        <label class="switch-card"><input type="checkbox" name="requireOutletPhoneOtp" ${s.requireOutletPhoneOtp ? "checked" : ""}><div><strong>Yêu cầu OTP SĐT khi mở outlet</strong><small>Áp dụng trước khi gửi duyệt outlet mới</small></div></label>
-        <label class="switch-card"><input type="checkbox" name="allowMultipleOrdersPerOutletPerDay" ${s.allowMultipleOrdersPerOutletPerDay ? "checked" : ""}><div><strong>Cho phép nhiều đơn sell-out/ngày/outlet</strong><small>Tắt để giới hạn tối đa 1 đơn/ngày</small></div></label>
-        <label class="switch-card"><input type="checkbox" name="enableMobileOrderCreation" ${s.enableMobileOrderCreation ? "checked" : ""}><div><strong>Cho phép tạo đơn trên mobile (GT)</strong><small>Kênh MT luôn khóa</small></div></label>
-        <label class="switch-card"><input type="checkbox" name="enableLotDateFefo" ${s.enableLotDateFefo ? "checked" : ""}><div><strong>Module kho: lot/date &amp; FEFO</strong><small>Bật khai báo lot, cảnh báo HSD &amp; xuất FEFO</small></div></label>
-        <label class="switch-card"><input type="checkbox" name="enableMinMaxStockAlert" ${s.enableMinMaxStockAlert ? "checked" : ""}><div><strong>Module kho: min/max stock alert</strong><small>Bật thiết lập ngưỡng &amp; quét cảnh báo tồn</small></div></label>
-        <label class="switch-card"><input type="checkbox" name="shareCatalogInGroup" ${s.shareCatalogInGroup ? "checked" : ""}><div><strong>Chia sẻ danh mục trong tập đoàn</strong><small>Dùng chung sản phẩm &amp; contact giữa các công ty</small></div></label>
-        <label class="switch-card"><input type="checkbox" name="requireLatestAppVersion" ${s.requireLatestAppVersion ? "checked" : ""}><div><strong>Bắt buộc cập nhật app mới nhất</strong><small>Kiểm tra qua mobile remote-config</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="autoAssignOutletSalesRepByWard" ${s.autoAssignOutletSalesRepByWard !== false ? "checked" : ""}><div><strong>Tự gán SR theo phường khi SS+ tạo cửa hàng</strong><small>Khớp bảng phân công phường của NPP; để trống nếu phường chưa gán SR</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="allowOfflineCheckIn" ${s.allowOfflineCheckIn ? "checked" : ""}><div><strong>Cho phép chấm công ngoại tuyến</strong><small>Bật chấm công vào/ra ngoại tuyến lưu nhật ký GPS</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="requireOutletPhoneOtp" ${s.requireOutletPhoneOtp ? "checked" : ""}><div><strong>Yêu cầu OTP SĐT khi mở điểm bán</strong><small>Áp dụng trước khi gửi duyệt điểm bán mới</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="allowMultipleOrdersPerOutletPerDay" ${s.allowMultipleOrdersPerOutletPerDay ? "checked" : ""}><div><strong>Cho phép nhiều đơn sell-out/ngày/điểm bán</strong><small>Tắt để giới hạn tối đa 1 đơn/ngày</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="enableMobileOrderCreation" ${s.enableMobileOrderCreation ? "checked" : ""}><div><strong>Cho phép tạo đơn trên di động (GT)</strong><small>Kênh MT luôn khóa</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="enableLotDateFefo" ${s.enableLotDateFefo ? "checked" : ""}><div><strong>Theo dõi lô/hạn sử dụng (FEFO)</strong><small>Bật khai báo lô, cảnh báo hạn sử dụng &amp; xuất theo FEFO</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="enableMinMaxStockAlert" ${s.enableMinMaxStockAlert ? "checked" : ""}><div><strong>Cảnh báo tồn kho tối thiểu/tối đa</strong><small>Bật thiết lập ngưỡng &amp; quét cảnh báo tồn</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="shareCatalogInGroup" ${s.shareCatalogInGroup ? "checked" : ""}><div><strong>Chia sẻ danh mục trong tập đoàn</strong><small>Dùng chung sản phẩm &amp; liên hệ giữa các công ty</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="requireLatestAppVersion" ${s.requireLatestAppVersion ? "checked" : ""}><div><strong>Bắt buộc cập nhật ứng dụng mới nhất</strong><small>Kiểm tra qua cấu hình di động từ xa</small></div></label>
       </div></div>
       <div class="field full" id="settings-theme-section">
         <div class="settings-divider">
           <div>
-            <strong>Giao diện &amp; theme riêng của công ty</strong>
+            <strong>Giao diện &amp; chủ đề riêng của công ty</strong>
             <small class="field-hint">Mỗi công ty có thể chọn bảng màu thương hiệu và chế độ sáng/tối riêng.</small>
           </div>
         </div>
@@ -582,17 +598,27 @@ async function renderCompanySettings(content) {
     <div class="panel" style="margin-top:18px" id="company-modules-panel">
       <div class="panel-header">
         <div>
-          <h2>Phân hệ &amp; Gói Module đang bật cho công ty</h2>
-          <div class="panel-subtitle">Tùy biến các module nghiệp vụ riêng cho công ty này (tự động đồng bộ Lot/FEFO, Min/Max và menu giao diện).</div>
+          <h2>Phân hệ &amp; gói tính năng đang bật cho công ty</h2>
+          <div class="panel-subtitle">Tùy biến các phân hệ nghiệp vụ riêng cho công ty này (tự động đồng bộ lô/FEFO, tồn tối thiểu/tối đa và menu giao diện).</div>
         </div>
-        <button class="button button-primary button-small" id="btn-manage-own-modules" type="button">⚙ Cấu hình gói &amp; module</button>
+        <button class="button button-primary button-small" id="btn-manage-own-modules" type="button">⚙ Cấu hình gói &amp; phân hệ</button>
       </div>
       <div id="company-modules-summary" style="font-size:13px;color:var(--muted)"></div>
+    </div>
+    <div class="panel" style="margin-top:18px" id="sellout-workflow-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Cấu hình quy trình &amp; phân quyền từng bước đơn hàng sell-out</h2>
+          <div class="panel-subtitle">Quản trị viên tùy biến nhóm quyền, phạm vi áp dụng, chặn tự duyệt, cho phép trả đơn hoặc hủy đơn tại mỗi bước.</div>
+        </div>
+        <button class="button button-primary button-small" id="btn-save-sellout-wf" type="button">Lưu quy trình sell-out</button>
+      </div>
+      <div id="sellout-wf-region" class="table-wrap">${loadingPanel()}</div>
     </div>
     <div class="panel" style="margin-top:18px" id="currencies-panel">
       <div class="panel-header">
         <div>
-          <h2>Cấu hình đa tiền tệ (UI setup)</h2>
+          <h2>Cấu hình đa tiền tệ</h2>
           <div class="panel-subtitle">Khai báo các đồng tiền được phép giao dịch trong công ty (không tự quy đổi tỷ giá).</div>
         </div>
         <button class="button button-primary button-small" id="btn-add-currency" type="button">＋ Thêm tiền tệ</button>
@@ -637,7 +663,7 @@ async function renderCompanySettings(content) {
         ? CURRENCY_PRESETS
         : [{ code: initialCode, name: row?.name || initialCode, symbol: row?.symbol || initialCode, decimalPlaces: row?.decimalPlaces ?? 2 }, ...CURRENCY_PRESETS];
       const preset = presets.find((p) => p.code === initialCode) || presets[0];
-      showModal(isEdit ? `Cập nhật tiền tệ: ${row.code}` : "Thêm tiền tệ cho công ty", "Chỉ cấu hình tiền tệ được phép sử dụng trên UI Setup (chưa quy đổi tỷ giá).", `<form id="curr-form"><div class="form-grid">
+      showModal(isEdit ? `Cập nhật tiền tệ: ${row.code}` : "Thêm tiền tệ cho công ty", "Chỉ cấu hình các đồng tiền được phép sử dụng (chưa quy đổi tỷ giá).", `<form id="curr-form"><div class="form-grid">
         <label class="field">Mã tiền tệ (ISO 4217) *<select name="code" id="cf-code" ${isEdit ? "disabled" : "required"}>${presets.map((p) => `<option value="${p.code}" ${initialCode === p.code ? "selected" : ""}>${p.code} — ${p.name} (${p.symbol})</option>`).join("")}</select></label>
         <label class="field">Tên tiền tệ *<input name="name" id="cf-name" value="${escapeHtml(row?.name || preset.name)}" required></label>
         <label class="field">Ký hiệu<input name="symbol" id="cf-sym" value="${escapeHtml(row?.symbol || preset.symbol)}" maxlength="10"></label>
@@ -718,6 +744,10 @@ async function renderCompanySettings(content) {
         requireLatestAppVersion: f.requireLatestAppVersion.checked,
         minAppVersion: f.minAppVersion.value || null,
         sellOutAutoCancelHours: Number(f.sellOutAutoCancelHours?.value ?? 48),
+        sellOutPartialDeliveryMaxHours: Number(f.sellOutPartialDeliveryMaxHours?.value ?? 48),
+        promoEvaluationDateMode: f.promoEvaluationDateMode?.value || "CreatedAt",
+        sellOutDraftPromoHoldHours: Number(f.sellOutDraftPromoHoldHours?.value ?? 24),
+        autoAssignOutletSalesRepByWard: Boolean(f.autoAssignOutletSalesRepByWard?.checked),
         salesPeriodCutoffDay: Number(f.salesPeriodCutoffDay?.value ?? 0),
         salesPeriodCutoffHour: Number(f.salesPeriodCutoffHour?.value ?? 24),
         layoutPreset: "bento",
@@ -740,7 +770,8 @@ async function renderCompanySettings(content) {
     const modSummary = $("#company-modules-summary");
     if (modSummary) {
       const enabledCount = Array.isArray(state.enabledModules) ? state.enabledModules.length : 0;
-      const enabledTags = (state.enabledModules || []).map((k) => `<span class="badge">${escapeHtml(k)}</span>`).join(" ");
+      const catalogMap = new Map((state.moduleCatalog || []).map((m) => [String(m.key).toLowerCase(), m.name]));
+      const enabledTags = (state.enabledModules || []).map((k) => `<span class="badge">${escapeHtml(catalogMap.get(String(k).toLowerCase()) || k)}</span>`).join(" ");
       modSummary.innerHTML = `<div style="margin-bottom:8px">Đang kích hoạt <strong>${enabledCount}</strong> phân hệ:</div><div style="display:flex;flex-wrap:wrap;gap:6px">${enabledTags || "<em>Mặc định hệ thống</em>"}</div>`;
     }
     $("#btn-manage-own-modules")?.addEventListener("click", () => {
@@ -750,18 +781,119 @@ async function renderCompanySettings(content) {
         renderCompanySettings(content);
       }, true);
     });
+
+    const wfRegion = $("#sellout-wf-region");
+    let loadedSteps = [];
+    const scopeOptions = [
+      ["OwnOutletsOrSubordinates", "SR: cửa hàng mình / SS+: tuyến dưới"],
+      ["CreatorOnly", "Chỉ người tạo đơn"],
+      ["DistributorScope", "Theo phạm vi NPP"]
+    ];
+    const permResOptions = [
+      "orders.sellout.create_own",
+      "orders.sellout.create_subordinate",
+      "orders.sellout.submit",
+      "orders.sellout.approve",
+      "orders.sellout.return",
+      "orders.sellout.cancel",
+      "orders.sellout.warehouse_issue",
+      "orders.sellout.delivery_start",
+      "orders.sellout.delivery_confirm",
+      "orders"
+    ];
+    const wfStatusLabels = {
+      Draft: "Nháp",
+      Returned: "Trả lại đơn",
+      ApplyingPromo: "Đang tính CTKM",
+      PromoApplied: "Đã áp dụng CTKM",
+      PendingApproval: "Chờ duyệt",
+      Approved: "Đã duyệt",
+      WarehouseIssued: "Đã xuất kho",
+      Delivering: "Đang giao hàng",
+      PartiallyDelivered: "Đã giao một phần",
+      Completed: "Hoàn thành",
+      Cancelled: "Đã hủy"
+    };
+    const permResLabelMap = new Map(PERMISSION_RESOURCES.map((x) => [x.key, x.label]));
+    const permActLabels = { create: "Tạo mới", update: "Chỉnh sửa", approve: "Phê duyệt", delete: "Xóa", view: "Xem" };
+    const permActOptions = ["create", "update", "approve", "delete", "view"];
+
+    const renderWorkflowStepsTable = (steps) => {
+      if (!wfRegion) return;
+      if (!steps.length) {
+        wfRegion.innerHTML = `<div class="empty-state">Chưa có cấu hình bước sell-out.</div>`;
+        return;
+      }
+      wfRegion.innerHTML = `<table class="perm-table">
+        <thead>
+          <tr>
+            <th>STT</th><th>Bước quy trình</th><th>Trạng thái nguồn → đích</th>
+            <th>Nhóm quyền</th><th>Thao tác</th><th>Phạm vi</th>
+            <th>Chặn tự duyệt</th><th>Cho trả đơn</th><th>Cho hủy đơn</th><th>Kích hoạt</th>
+          </tr>
+        </thead>
+        <tbody>${steps.map((st) => `<tr data-step-code="${escapeHtml(st.stepCode)}" data-from-status="${escapeHtml(st.fromStatusCode || "")}" data-to-status="${escapeHtml(st.toStatusCode || "")}">
+          <td>${st.sequenceOrder}</td>
+          <td><input class="wf-name" value="${escapeHtml(st.stepName || "")}" style="min-width:190px"></td>
+          <td><small>${escapeHtml(t(wfStatusLabels[st.fromStatusCode] || st.fromStatusCode || "Mới"))} → <strong>${escapeHtml(t(wfStatusLabels[st.toStatusCode] || st.toStatusCode))}</strong></small></td>
+          <td><select class="wf-res">${permResOptions.map((r) => `<option value="${r}" ${st.permissionResource === r ? "selected" : ""}>${escapeHtml(t(permResLabelMap.get(r) || r))}</option>`).join("")}</select></td>
+          <td><select class="wf-act">${permActOptions.map((a) => `<option value="${a}" ${st.permissionAction === a ? "selected" : ""}>${escapeHtml(t(permActLabels[a] || a))}</option>`).join("")}</select></td>
+          <td><select class="wf-scope">${scopeOptions.map(([v, lbl]) => `<option value="${v}" ${st.scopeMode === v ? "selected" : ""}>${escapeHtml(lbl)}</option>`).join("")}</select></td>
+          <td><input type="checkbox" class="wf-noself" ${st.disallowSelfApprove ? "checked" : ""}></td>
+          <td><input type="checkbox" class="wf-ret" ${st.allowReturn ? "checked" : ""}></td>
+          <td><input type="checkbox" class="wf-can" ${st.allowCancel ? "checked" : ""}></td>
+          <td><input type="checkbox" class="wf-en" ${st.isEnabled !== false ? "checked" : ""}></td>
+        </tr>`).join("")}</tbody>
+      </table>`;
+    };
+
+    try {
+      loadedSteps = normalizeArray(await api("/api/dms/order-workflow-steps").catch(() => []));
+      renderWorkflowStepsTable(loadedSteps);
+    } catch (wfErr) {
+      if (wfRegion) wfRegion.innerHTML = `<div class="error-state">${escapeHtml(wfErr.message)}</div>`;
+    }
+
+    $("#btn-save-sellout-wf")?.addEventListener("click", async () => {
+      const rows = $$("#sellout-wf-region tbody tr");
+      if (!rows.length) {
+        toast("Chưa có bước quy trình nào để lưu.", "warning");
+        return;
+      }
+      const stepsPayload = rows.map((tr) => {
+        const orig = loadedSteps.find((x) => x.stepCode === tr.dataset.stepCode) || {};
+        return {
+          stepCode: tr.dataset.stepCode,
+          stepName: tr.querySelector(".wf-name")?.value?.trim() || orig.stepName || tr.dataset.stepCode,
+          permissionResource: tr.querySelector(".wf-res")?.value || orig.permissionResource || "orders",
+          permissionAction: tr.querySelector(".wf-act")?.value || orig.permissionAction || "update",
+          scopeMode: tr.querySelector(".wf-scope")?.value || orig.scopeMode || "DistributorScope",
+          disallowSelfApprove: Boolean(tr.querySelector(".wf-noself")?.checked),
+          allowReturn: Boolean(tr.querySelector(".wf-ret")?.checked),
+          returnPermissionResource: orig.returnPermissionResource || "orders.sellout.return",
+          allowCancel: Boolean(tr.querySelector(".wf-can")?.checked),
+          cancelPermissionResource: orig.cancelPermissionResource || "orders.sellout.cancel",
+          isEnabled: Boolean(tr.querySelector(".wf-en")?.checked)
+        };
+      });
+      try {
+        loadedSteps = normalizeArray(await api("/api/dms/order-workflow-steps", { method: "PUT", body: { steps: stepsPayload } }));
+        renderWorkflowStepsTable(loadedSteps);
+        toast("Đã lưu cấu hình quy trình & quyền từng bước Sell-out.", "success");
+      } catch (err) { toast(err.message, "error"); }
+    });
   } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
 }
 
 // 7. DYNAMIC ROLES & PERMISSION MATRIX
 async function renderDynamicRoles(content) {
   setBreadcrumbs("Vai trò & phân quyền");
-  content.innerHTML = `${pageHeading("Vai trò & phân quyền động (dynamic RBAC)", "Tạo vai trò theo kênh (GT/MT/Shared), cây cha–con và tick quyền chi tiết xem/tạo/sửa/xóa/duyệt/xuất.", `<button class="button" id="btn-assign-role" type="button">Gán vai trò cho user</button><button class="button button-primary" id="btn-create-role" type="button">＋ Tạo vai trò</button>`)}<div id="role-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Vai trò & phân quyền động", "Tạo vai trò theo kênh (GT/MT/dùng chung), cây cha–con và chọn quyền chi tiết xem/tạo/sửa/xóa/duyệt/xuất.", `<button class="button" id="btn-assign-role" type="button">Gán vai trò cho người dùng</button><button class="button button-primary" id="btn-create-role" type="button">＋ Tạo vai trò</button>`)}<div id="role-region">${loadingPanel()}</div>`;
   const region = $("#role-region");
 
   const drawRoles = () => renderDataTable(region, {
     rows: state.pageData, search: state.search, onSearch: (v, cb) => { state.search = v; drawRoles(); cb(); },
-    columns: [["code", "Mã vai trò"], ["name", "Tên vai trò"], ["channel", "Kênh"], ["hierarchyLevel", "Cấp"], ["permissions", "Số quyền resource", (r) => `${(r.permissions || []).length} module`]],
+    columns: [["code", "Mã vai trò"], ["name", "Tên vai trò"], ["channel", "Kênh"], ["hierarchyLevel", "Cấp"], ["permissions", "Số quyền chức năng", (r) => `${(r.permissions || []).length} phân hệ`]],
     actions: [{ id: "edit", label: "Sửa & phân quyền" }, { id: "delete", label: "Xóa", danger: true }]
   });
   async function load() {
@@ -775,16 +907,16 @@ async function renderDynamicRoles(content) {
   function openRoleForm(row = null) {
     const isEdit = Boolean(row);
     const permMap = new Map((row?.permissions || []).map((p) => [p.resource, p]));
-    showModal(isEdit ? `Sửa vai trò: ${row.name}` : "Tạo vai trò động", "Tick chọn quyền thao tác theo từng resource/module.", `<form id="role-form"><div class="form-grid">
-      <label class="field">Mã phân quyền (code) *<input name="code" value="${escapeHtml(row?.code || "")}" required></label>
+    showModal(isEdit ? `Sửa vai trò: ${row.name}` : "Tạo vai trò động", "Chọn quyền thao tác theo từng chức năng và phân hệ.", `<form id="role-form"><div class="form-grid">
+      <label class="field">Mã vai trò *<input name="code" value="${escapeHtml(row?.code || "")}" required></label>
       <label class="field">Tên vai trò *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
-      <label class="field">Kênh áp dụng *<select name="channel"><option value="GT" ${row?.channel === "GT" ? "selected" : ""}>GT</option><option value="MT" ${row?.channel === "MT" ? "selected" : ""}>MT</option><option value="Shared" ${(!row || row.channel === "Shared") ? "selected" : ""}>Shared (Dùng chung)</option></select></label>
+      <label class="field">Kênh áp dụng *<select name="channel"><option value="GT" ${row?.channel === "GT" ? "selected" : ""}>GT</option><option value="MT" ${row?.channel === "MT" ? "selected" : ""}>MT</option><option value="Shared" ${(!row || row.channel === "Shared") ? "selected" : ""}>Dùng chung (GT &amp; MT)</option></select></label>
       <label class="field">Vai trò cấp cha<select name="parentRoleId">${selectOptionsHtml(state.pageData.filter((r) => r.id !== row?.id), row?.parentRoleId, "Không có (cấp cao nhất)")}</select></label>
     </div>
-    <div class="table-wrap" style="margin-top:14px;max-height:320px;overflow:auto"><table class="perm-table"><thead><tr><th>Resource</th><th>Xem</th><th>Tạo</th><th>Sửa</th><th>Xóa</th><th>Duyệt</th><th>Xuất</th></tr></thead><tbody>
+    <div class="table-wrap" style="margin-top:14px;max-height:320px;overflow:auto"><table class="perm-table"><thead><tr><th>Chức năng / phân hệ</th><th>Xem</th><th>Tạo</th><th>Sửa</th><th>Xóa</th><th>Duyệt</th><th>Xuất</th></tr></thead><tbody>
       ${getVisiblePermissionResources(state.enabledModules).map((res) => {
         const p = permMap.get(res.key) || {};
-        return `<tr data-res="${res.key}"><td><strong>${escapeHtml(res.label)}</strong><div class="cell-secondary">${res.key}</div></td>
+        return `<tr data-res="${res.key}"><td><strong>${escapeHtml(res.label)}</strong></td>
           <td><input type="checkbox" data-act="canView" ${p.canView ? "checked" : ""}></td>
           <td><input type="checkbox" data-act="canCreate" ${p.canCreate ? "checked" : ""}></td>
           <td><input type="checkbox" data-act="canUpdate" ${p.canUpdate ? "checked" : ""}></td>
@@ -815,8 +947,8 @@ async function renderDynamicRoles(content) {
 
   $("#btn-create-role").addEventListener("click", () => openRoleForm());
   $("#btn-assign-role").addEventListener("click", () => {
-    showModal("Gán vai trò động cho user", "Nhập User ID (GUID) và chọn vai trò trong công ty.", `<form id="ar-form"><div class="form-grid">
-      <label class="field full">User ID (GUID) *<input name="userId" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
+    showModal("Gán vai trò động cho người dùng", "Nhập mã tài khoản người dùng và chọn vai trò trong công ty.", `<form id="ar-form"><div class="form-grid">
+      <label class="field full">Mã tài khoản người dùng *<input name="userId" required placeholder="Nhập mã tài khoản người dùng"></label>
       <label class="field full">Vai trò *<select name="roleId" required>${selectOptionsHtml(state.pageData, "", "Chọn vai trò", "id", (r) => `${r.name} (${r.code} · ${r.channel})`)}</select></label>
     </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Gán vai trò</button></div></form>`);
     $("#ar-form").addEventListener("submit", async (ev) => {
@@ -847,7 +979,7 @@ async function renderCompaniesAndGroups(content) {
   if (!["companies", "groups"].includes(state.tab)) state.tab = "companies";
   const isPlat = Boolean(state.user?.isPlatformAdmin);
   const canCreateCompany = isPlat || Boolean(state.user?.userCompanyGroupId);
-  const tabs = [{ label: "Danh sách công ty", value: "companies" }, { label: "Tập đoàn (company group)", value: "groups" }];
+  const tabs = [{ label: "Danh sách công ty", value: "companies" }, { label: "Tập đoàn", value: "groups" }];
   const btn = state.tab === "companies"
     ? `${canCreateCompany ? `<button class="button button-primary" id="btn-create-comp" type="button">＋ Tạo công ty</button>` : ""}${isPlat ? `<button class="button" id="btn-user-comp" type="button">Cấp quyền đa công ty</button>` : ""}<button class="button" id="btn-comp-theme" type="button">Giao diện &amp; logo</button>`
     : `${isPlat ? `<button class="button button-primary" id="btn-create-grp" type="button">＋ Tạo tập đoàn</button>` : ""}`;
@@ -872,12 +1004,12 @@ async function renderCompaniesAndGroups(content) {
         columns: [
           ["logoUrl", "Logo", (r) => renderCompanyLogoBox(r, "sm")],
           ["code", "Mã công ty"], ["name", "Tên công ty"],
-          ["companyGroupId", "Tập đoàn", (r) => groupMap.get(String(r.companyGroupId))?.name || (r.companyGroupId ? "Thành viên" : "Độc lập SaaS")],
+          ["companyGroupId", "Tập đoàn", (r) => groupMap.get(String(r.companyGroupId))?.name || (r.companyGroupId ? "Thành viên" : "Công ty độc lập")],
           ["taxNumber", "Mã số thuế"], ["address", "Địa chỉ"], ["status", "Trạng thái"]
         ],
         actions: (r) => [
           { id: "switch", label: !isGroupContext() && String(r.id) === String(state.companyId) ? "Đang chọn" : "Chuyển sang" },
-          { id: "modules-company", label: "Phân hệ module" },
+          { id: "modules-company", label: "Phân hệ chức năng" },
           { id: "edit-company", label: "Sửa & logo" },
           ...(isPlat ? [{ id: "delete", label: "Xóa", danger: true }] : [])
         ]
@@ -890,14 +1022,14 @@ async function renderCompaniesAndGroups(content) {
       showModal(isEdit ? `Cập nhật công ty: ${row.name}` : "Tạo công ty mới", "Mỗi công ty có biểu tượng/logo riêng và cách ly dữ liệu độc lập.", `<form id="comp-form"><div class="form-grid">
         <label class="field">Mã công ty *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "disabled" : "required"}></label>
         <label class="field">Tên công ty *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
-        ${isPlat ? `<label class="field">Tập đoàn<select name="companyGroupId">${selectOptionsHtml(groups, row?.companyGroupId || "", "Độc lập (SaaS)")}</select></label>` : ""}
+        ${isPlat ? `<label class="field">Tập đoàn<select name="companyGroupId">${selectOptionsHtml(groups, row?.companyGroupId || "", "Công ty độc lập")}</select></label>` : ""}
         ${!isEdit ? `<label class="field">Tiền tệ mặc định *<select name="defaultCurrencyCode" required>${CURRENCY_PRESETS.map((p) => `<option value="${p.code}">${p.code} — ${escapeHtml(p.name)} (${p.symbol})</option>`).join("")}</select></label>` : ""}
-        ${!isEdit ? `<label class="field">Gói module nghiệp vụ<select name="modulePreset">
-          <option value="standard">Standard (Tiêu chuẩn GT + MT)</option>
-          <option value="gt-core">GT Core (Kênh GT Tinh gọn)</option>
-          <option value="gt-enterprise">GT Enterprise (GT Chuyên sâu + FEFO + CRM + DOA + KPI)</option>
-          <option value="mt-field">MT Field (Kênh MT &amp; Chuỗi)</option>
-          <option value="full">Full (Đầy đủ toàn bộ phân hệ)</option>
+        ${!isEdit ? `<label class="field">Gói phân hệ nghiệp vụ<select name="modulePreset">
+          <option value="standard">Tiêu chuẩn (GT + MT)</option>
+          <option value="gt-core">GT tinh gọn</option>
+          <option value="gt-enterprise">GT chuyên sâu (lô/FEFO, CRM, DOA, KPI)</option>
+          <option value="mt-field">Kênh MT &amp; chuỗi</option>
+          <option value="full">Đầy đủ toàn bộ phân hệ</option>
         </select></label>` : ""}
         <label class="field">Mã số thuế<input name="taxNumber" value="${escapeHtml(row?.taxNumber || "")}"></label>
         <label class="field">Địa chỉ<input name="address" value="${escapeHtml(row?.address || "")}"></label>
@@ -946,8 +1078,8 @@ async function renderCompaniesAndGroups(content) {
 
     $("#btn-create-comp")?.addEventListener("click", () => openCompanyModal(null));
     $("#btn-user-comp")?.addEventListener("click", () => {
-      showModal("Cấp quyền user truy cập nhiều công ty", "", `<form id="uc-form"><div class="form-grid">
-        <label class="field full">User ID (GUID) *<input name="userId" required></label>
+      showModal("Cấp quyền người dùng truy cập nhiều công ty", "", `<form id="uc-form"><div class="form-grid">
+        <label class="field full">Mã tài khoản người dùng *<input name="userId" required></label>
         <label class="field full">Công ty *<select name="companyId" required>${selectOptionsHtml(rows, "", "Chọn công ty")}</select></label>
         <div class="field full"><label class="switch-card"><input type="checkbox" name="isDefault"><div><strong>Đặt làm công ty mặc định</strong></div></label></div>
       </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu quyền</button></div></form>`);
@@ -1069,7 +1201,7 @@ async function renderCompaniesAndGroups(content) {
       renderCompaniesAndGroups(content);
     });
     $("#btn-create-grp")?.addEventListener("click", () => {
-      showModal("Tạo tập đoàn (CompanyGroup)", "", `<form id="grp-form"><div class="form-grid"><label class="field">Mã tập đoàn *<input name="code" required></label><label class="field">Tên tập đoàn *<input name="name" required></label></div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`);
+      showModal("Tạo tập đoàn", "", `<form id="grp-form"><div class="form-grid"><label class="field">Mã tập đoàn *<input name="code" required></label><label class="field">Tên tập đoàn *<input name="name" required></label></div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`);
       $("#grp-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         try { await api("/api/platform/company-groups", { method: "POST", body: Object.fromEntries(new FormData(ev.currentTarget)) }); closeModal(); toast("Đã tạo tập đoàn.", "success"); await loadCompaniesAndSettings(); renderCompaniesAndGroups(content); }
@@ -1083,8 +1215,8 @@ async function renderCompaniesAndGroups(content) {
 async function renderUsersPage(content) {
   if (!isAdminUser()) return;
   setBreadcrumbs("Người dùng");
-  content.innerHTML = `${pageHeading("Người dùng", "Tạo tài khoản mới gắn công ty & nhân sự DMS. API chưa hỗ trợ danh sách/sửa/xóa user.", `<button class="button button-primary" id="btn-create-user" type="button">＋ Tạo người dùng</button>`)}
-    <div class="panel"><div class="empty-state"><div class="empty-icon">♧</div><strong>Tạo tài khoản người dùng</strong>API hiện hỗ trợ tạo tài khoản (<code>POST /api/auth/users</code>) nhưng chưa có endpoint danh sách người dùng.<div style="margin-top:14px"><button class="button button-primary" id="btn-create-user-2" type="button">＋ Tạo người dùng</button></div></div></div>`;
+  content.innerHTML = `${pageHeading("Người dùng", "Tạo tài khoản mới gắn công ty & nhân sự DMS.", `<button class="button button-primary" id="btn-create-user" type="button">＋ Tạo người dùng</button>`)}
+    <div class="panel"><div class="empty-state"><div class="empty-icon">♧</div><strong>Tạo tài khoản người dùng</strong>Hệ thống hỗ trợ tạo mới tài khoản người dùng gắn với công ty và nhân sự DMS.<div style="margin-top:14px"><button class="button button-primary" id="btn-create-user-2" type="button">＋ Tạo người dùng</button></div></div></div>`;
 
   const openUserModal = async () => {
     const [emps, groups] = await Promise.all([
@@ -1096,7 +1228,7 @@ async function renderUsersPage(content) {
     showModal("Tạo tài khoản người dùng", "Mật khẩu tối thiểu 12 ký tự.", `<form id="usr-form"><div class="form-grid">
       <label class="field">Tên đăng nhập (3-100 ký tự) *<input name="userName" minlength="3" maxlength="100" required></label>
       <label class="field">Mật khẩu (>=12 ký tự) *<input name="password" type="password" minlength="12" maxlength="256" required></label>
-      <label class="field">Vai trò hệ thống *<select name="role" required><option value="User">User</option><option value="DmsManager">DmsManager</option>${isPlat ? `<option value="Admin">Admin</option>` : ""}</select></label>
+      <label class="field">Vai trò hệ thống *<select name="role" required><option value="User">Người dùng</option><option value="DmsManager">Quản lý DMS</option>${isPlat ? `<option value="Admin">Quản trị viên</option>` : ""}</select></label>
       <label class="field">Liên kết nhân sự DMS<select name="employeeId">${selectOptionsHtml(emps, "", "Không liên kết", "id", (e) => `${e.fullName} (${e.employeeNumber})`)}</select></label>
       ${(isPlat || state.companies.length > 1) ? `<label class="field">Công ty<select name="companyId">${selectOptionsHtml(state.companies, state.companyId, "Công ty hiện tại")}</select></label>` : ""}
       ${canAssignGroup ? `<label class="field">Quyền cấp tập đoàn (tùy chọn)<select name="companyGroupId">${selectOptionsHtml(groups, "", "Chỉ thuộc 1 công ty")}</select></label>` : ""}
@@ -1165,14 +1297,14 @@ async function renderAuditPage(content) {
     const tableHtml = renderAuditHistoryTable([row]) || `<div class="empty-state">${escapeHtml(t("Không có thay đổi trường dữ liệu."))}</div>`;
     showModal("Chi tiết nhật ký thay đổi", "", `<div class="detail-grid">
       <div class="detail-item"><small>${escapeHtml(t("Thời gian"))}</small><strong>${escapeHtml(formatValue(row.occurredAt, "occurredAt"))}</strong></div>
-      <div class="detail-item"><small>${escapeHtml(t("Người dùng"))}</small><strong>${escapeHtml(row.actor || "system")}</strong></div>
+      <div class="detail-item"><small>${escapeHtml(t("Người dùng"))}</small><strong>${escapeHtml(row.actor || t("Hệ thống"))}</strong></div>
     </div>${tableHtml}<div class="modal-actions"><button class="button" type="button" data-action="close-modal">Đóng</button></div>`, true);
   });
   await load();
 }
 
 async function openCompanyModulesModal(companyId, companyName, onSaved, isCurrentOwn = false) {
-  showModal(`Phân hệ Module: ${companyName}`, "Chọn gói mẫu hoặc bật/tắt từng phân hệ độc lập cho công ty này.", loadingPanel(), true);
+  showModal(`Phân hệ chức năng: ${companyName}`, "Chọn gói mẫu hoặc bật/tắt từng phân hệ độc lập cho công ty này.", loadingPanel(), true);
   try {
     const endpoint = isCurrentOwn
       ? "/api/dms/company-modules"
@@ -1195,17 +1327,17 @@ async function openCompanyModulesModal(companyId, companyName, onSaved, isCurren
       const deps = (m.dependsOn || []).length ? `<div class="cell-secondary">Phụ thuộc: ${escapeHtml((m.dependsOn || []).join(", "))}</div>` : "";
       return `<tr>
         <td><input type="checkbox" name="modKey" value="${escapeHtml(m.key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}></td>
-        <td><strong>${escapeHtml(m.name)}</strong><div class="cell-secondary"><code>${escapeHtml(m.key)}</code> · ${escapeHtml(m.category || "")}</div>${deps}</td>
-        <td>${m.isCore ? '<span class="badge">Lõi bắt buộc</span>' : (m.isLoadedInHost === false ? '<span class="badge">Host chưa nạp</span>' : "Tùy chọn")}</td>
+        <td><strong>${escapeHtml(m.name)}</strong>${m.category ? `<div class="cell-secondary">${escapeHtml(m.category)}</div>` : ""}${deps}</td>
+        <td>${m.isCore ? '<span class="badge">Lõi bắt buộc</span>' : (m.isLoadedInHost === false ? '<span class="badge">Chưa kích hoạt trên máy chủ</span>' : "Tùy chọn")}</td>
       </tr>`;
     }).join("");
 
     showModal(
-      `Phân hệ Module: ${companyName}`,
-      "Hệ thống sẽ tự động bật kèm các module phụ thuộc và đồng bộ menu giao diện.",
+      `Phân hệ chức năng: ${companyName}`,
+      "Hệ thống sẽ tự động bật kèm các phân hệ phụ thuộc và đồng bộ menu giao diện.",
       `<form id="company-modules-form">
         <div class="form-grid">
-          <label class="field full">Áp dụng nhanh gói mẫu (Preset)
+          <label class="field full">Áp dụng nhanh gói mẫu
             <div style="display:flex;gap:8px;align-items:center">
               <select id="mod-preset-select" style="flex:1"><option value="">-- Giữ tùy chỉnh bên dưới --</option>${presetOptions}</select>
               <button class="button button-small" id="btn-apply-preset" type="button">Chọn trên bảng</button>
@@ -1218,7 +1350,7 @@ async function openCompanyModulesModal(companyId, companyName, onSaved, isCurren
         <div class="form-error" id="modal-error"></div>
         <div class="modal-actions">
           <button class="button" type="button" data-action="close-modal">Hủy</button>
-          <button class="button button-primary" type="submit">Lưu cấu hình module</button>
+          <button class="button button-primary" type="submit">Lưu cấu hình phân hệ</button>
         </div>
       </form>`,
       true
@@ -1227,11 +1359,15 @@ async function openCompanyModulesModal(companyId, companyName, onSaved, isCurren
     $("#btn-apply-preset")?.addEventListener("click", () => {
       const presetKey = $("#mod-preset-select")?.value;
       const found = presets.find((p) => p.key === presetKey);
-      if (!found) return;
+      if (!found) {
+        toast("Vui lòng chọn một gói mẫu trước khi áp dụng.", "warning");
+        return;
+      }
       const presetSet = new Set((found.modules || []).map((k) => String(k).toLowerCase()));
       $$("#company-modules-form input[name='modKey']").forEach((cb) => {
         if (!cb.disabled) cb.checked = presetSet.has(String(cb.value).toLowerCase());
       });
+      toast(`Đã chọn phân hệ theo gói "${found.name}". Nhấn Lưu để áp dụng.`, "success");
     });
 
     $("#company-modules-form")?.addEventListener("submit", async (ev) => {
@@ -1245,7 +1381,7 @@ async function openCompanyModulesModal(companyId, companyName, onSaved, isCurren
           body: { enabledModules: selected, autoResolveDependencies: true }
         });
         closeModal();
-        toast("Đã lưu cấu hình module cho công ty.", "success");
+        toast("Đã lưu cấu hình phân hệ cho công ty.", "success");
         if (typeof onSaved === "function") await onSaved();
       } catch (e) {
         $("#modal-error").textContent = e.message;

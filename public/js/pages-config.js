@@ -89,13 +89,13 @@ export const navigationGroups = [
       { id: "users", label: "Người dùng", moduleKey: "core.platform", icon: svg('<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>') },
       { id: "roles", label: "Vai trò & phân quyền", moduleKey: "core.platform", icon: svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>') },
       { id: "company-settings", label: "Cấu hình công ty", moduleKey: "core.platform", icon: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>') },
-      { id: "dynamic-menu", label: "Cấu hình Menu động", moduleKey: "core.platform", icon: svg('<path d="M3 6h18"/><path d="M7 12h14"/><path d="M11 18h10"/><circle cx="4" cy="12" r="1.2"/><circle cx="8" cy="18" r="1.2"/>') },
+      { id: "dynamic-menu", label: "Cấu hình menu động", moduleKey: "core.platform", icon: svg('<path d="M3 6h18"/><path d="M7 12h14"/><path d="M11 18h10"/><circle cx="4" cy="12" r="1.2"/><circle cx="8" cy="18" r="1.2"/>') },
       { id: "audit", label: "Nhật ký kiểm toán", moduleKey: "core.platform", icon: svg('<path d="M12 20h9"/><path d="M3 20h4"/><path d="M3 14h18"/><path d="M3 8h18"/><path d="M3 4h10"/>') }
     ]
   },
   {
     id: "automation-group",
-    label: "Automation Flow",
+    label: "Tự động hóa",
     icon: svg('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
     adminOnly: true,
     items: [
@@ -118,30 +118,43 @@ export const PERMISSION_RESOURCES = [
   { key: "warehouses", label: "Kho & loại kho", moduleKey: "channel.gt" },
   { key: "inventory", label: "Tồn kho, nhập kho, lot & min/max", moduleKey: "channel.gt" },
   { key: "orders", label: "Đơn hàng GT / PO MT", moduleKey: ["channel.gt", "channel.mt_orders"] },
+  { key: "orders.sellout.create_own", label: "Sell-out: tạo & sửa đơn cửa hàng mình quản lý (SR)", moduleKey: "channel.gt" },
+  { key: "orders.sellout.create_subordinate", label: "Sell-out: tạo đơn hộ tuyến dưới (SS+)", moduleKey: "channel.gt" },
+  { key: "orders.sellout.submit", label: "Sell-out: xác nhận gửi duyệt đơn", moduleKey: "channel.gt" },
+  { key: "orders.sellout.approve", label: "Sell-out: duyệt đơn hàng tại NPP", moduleKey: "channel.gt" },
+  { key: "orders.sellout.return", label: "Sell-out: trả lại đơn kèm lý do", moduleKey: "channel.gt" },
+  { key: "orders.sellout.cancel", label: "Sell-out: hủy đơn hàng", moduleKey: "channel.gt" },
+  { key: "orders.sellout.warehouse_issue", label: "Sell-out: thủ kho NPP xác nhận xuất kho", moduleKey: "channel.gt" },
+  { key: "orders.sellout.delivery_start", label: "Sell-out: xác nhận bắt đầu giao hàng", moduleKey: "channel.gt" },
+  { key: "orders.sellout.delivery_confirm", label: "Sell-out: xác nhận giao hàng / giao bù", moduleKey: "channel.gt" },
   { key: "collections", label: "Phiếu thu công nợ", moduleKey: ["channel.gt", "channel.mt_orders"] },
   { key: "promotions", label: "Chương trình khuyến mãi GT", moduleKey: "commerce.promotions" },
   { key: "visit-plans", label: "Kế hoạch viếng thăm (MCP)", moduleKey: "network.routes" },
   { key: "visits", label: "Viếng thăm điểm bán", moduleKey: "field.visits" },
   { key: "posm", label: "Vật phẩm POSM", moduleKey: "field.posm" },
-  { key: "contacts", label: "CRM Liên hệ", moduleKey: "crm.contacts" },
-  { key: "leads", label: "CRM Lead tiềm năng", moduleKey: "crm.leads" },
+  { key: "contacts", label: "CRM liên hệ", moduleKey: "crm.contacts" },
+  { key: "leads", label: "CRM điểm bán tiềm năng", moduleKey: "crm.leads" },
   { key: "kpi", label: "Cấu hình KPI & báo cáo", moduleKey: "kpi.engine" },
   { key: "reports", label: "Báo cáo quản trị", moduleKey: "reporting.analytics" },
-  { key: "approvals", label: "Phê duyệt & DOA workflows", moduleKey: "approvals.doa" },
+  { key: "approvals", label: "Phê duyệt & quy trình DOA", moduleKey: "approvals.doa" },
   { key: "invoices", label: "Hóa đơn điện tử", moduleKey: "integrations.einvoice" },
   { key: "communications", label: "Tin nhắn & tích hợp", moduleKey: "integrations.communications" },
   { key: "roles", label: "Vai trò & phân quyền", moduleKey: "core.platform" },
   { key: "settings", label: "Cấu hình công ty", moduleKey: "core.platform" },
   { key: "audit", label: "Nhật ký kiểm toán", moduleKey: "core.platform" },
-  { key: "automation", label: "Automation Flow", moduleKey: "automation.flows" }
+  { key: "automation", label: "Luồng tự động hóa", moduleKey: "automation.flows" }
 ];
 
 export function isModuleEnabled(enabledModules, requiredModuleKey) {
   if (!requiredModuleKey) return true;
   if (!Array.isArray(enabledModules) || enabledModules.length === 0) return true;
   const set = new Set(enabledModules.map((k) => String(k).toLowerCase()));
-  const keys = Array.isArray(requiredModuleKey) ? requiredModuleKey : [requiredModuleKey];
-  return keys.some((k) => set.has(String(k).toLowerCase()));
+  const rawList = Array.isArray(requiredModuleKey) ? requiredModuleKey : [requiredModuleKey];
+  const keys = rawList
+    .flatMap((entry) => String(entry || "").split(/[,|]/))
+    .map((k) => k.trim().toLowerCase())
+    .filter(Boolean);
+  return keys.length === 0 || keys.some((k) => set.has(k));
 }
 
 export function isNavItemVisible(item, enabledModules) {
@@ -152,6 +165,16 @@ export function getVisiblePermissionResources(enabledModules) {
   return PERMISSION_RESOURCES.filter((res) => isModuleEnabled(enabledModules, res.moduleKey));
 }
 
+export const DOA_DOCUMENT_TYPE_LABELS = {
+  OutletCreate: "Mở mới điểm bán",
+  LeadConvert: "Chuyển đổi điểm bán tiềm năng",
+  RouteTransfer: "Điều chuyển tuyến bán hàng",
+  WorkPlan: "Đăng ký lịch công tác",
+  OrderException: "Đơn hàng ngoại lệ",
+  StockAdjustment: "Điều chỉnh tồn kho",
+  General: "Yêu cầu chung"
+};
+
 export const DOA_DOCUMENT_TYPES = [
   "OutletCreate",
   "LeadConvert",
@@ -161,8 +184,13 @@ export const DOA_DOCUMENT_TYPES = [
   "StockAdjustment"
 ];
 
+export const DOA_DOCUMENT_TYPE_OPTIONS = DOA_DOCUMENT_TYPES.map((value) => ({
+  value,
+  label: DOA_DOCUMENT_TYPE_LABELS[value] || value
+}));
+
 export const CURRENCY_PRESETS = [
-  { code: "VND", name: "Việt Nam Đồng", symbol: "₫", decimalPlaces: 0 },
+  { code: "VND", name: "Việt Nam đồng", symbol: "₫", decimalPlaces: 0 },
   { code: "USD", name: "US Dollar", symbol: "$", decimalPlaces: 2 },
   { code: "EUR", name: "Euro", symbol: "€", decimalPlaces: 2 },
   { code: "THB", name: "Thai Baht", symbol: "฿", decimalPlaces: 2 },
@@ -185,20 +213,33 @@ export const TIMEZONE_OPTIONS = [
 ];
 
 export const CONTACT_TYPE_OPTIONS = [
-  { value: "Customer", label: "Customer (Khách hàng)" },
-  { value: "Distributor", label: "Distributor (Nhà phân phối)" },
-  { value: "Supplier", label: "Supplier (Nhà cung cấp)" },
-  { value: "Partner", label: "Partner (Đối tác)" },
+  { value: "Customer", label: "Khách hàng" },
+  { value: "Distributor", label: "Nhà phân phối" },
+  { value: "Supplier", label: "Nhà cung cấp" },
+  { value: "Partner", label: "Đối tác" },
   { value: "Other", label: "Khác" }
 ];
 
-export const RFM_SEGMENT_OPTIONS = ["Champions", "Loyal", "Potential", "AtRisk", "Hibernating"];
+export const RFM_SEGMENT_OPTIONS = [
+  { value: "Champions", label: "Khách hàng tiêu biểu" },
+  { value: "Loyal", label: "Khách hàng trung thành" },
+  { value: "Potential", label: "Khách hàng tiềm năng" },
+  { value: "AtRisk", label: "Có nguy cơ rời bỏ" },
+  { value: "Hibernating", label: "Ngưng tương tác" }
+];
 
-export const SOURCE_DEPARTMENT_OPTIONS = ["Sales GT", "Sales MT", "Marketing", "CustomerCare", "Partner", "Other"];
+export const SOURCE_DEPARTMENT_OPTIONS = [
+  { value: "Sales GT", label: "Kinh doanh GT" },
+  { value: "Sales MT", label: "Kinh doanh MT" },
+  { value: "Marketing", label: "Tiếp thị (MKT)" },
+  { value: "CustomerCare", label: "Chăm sóc khách hàng" },
+  { value: "Partner", label: "Đối tác" },
+  { value: "Other", label: "Khác" }
+];
 
-export const INVOICE_PROVIDER_OPTIONS = ["VNPT", "Viettel", "MISA", "BKAV", "FPT", "Other"];
+export const INVOICE_PROVIDER_OPTIONS = ["VNPT", "Viettel", "MISA", "BKAV", "FPT", { value: "Other", label: "Khác" }];
 
-export const COMM_PROVIDER_OPTIONS = ["Viettel", "VNPT", "FPT", "ZaloOA", "SendGrid", "SMTP", "Firebase", "Other"];
+export const COMM_PROVIDER_OPTIONS = ["Viettel", "VNPT", "FPT", "ZaloOA", "SendGrid", "SMTP", "Firebase", { value: "Other", label: "Khác" }];
 
 export const PRODUCT_UNIT_OPTIONS = ["Hộp", "Thùng", "Lon", "Chai", "Gói", "Lốc", "Cái", "Chiếc", "Bộ", "Đôi", "Tuýp", "Kg", "Lít"];
 
@@ -219,13 +260,34 @@ export const VISIT_PURPOSE_OPTIONS = [
   "Khác"
 ];
 
-export const AUDIT_ENTITY_TYPES = [
-  "Distributor", "Chain", "Territory", "Route", "Outlet", "Employee",
-  "DmsProduct", "StockReceipt", "DmsOrder", "PromotionProgram",
-  "OutletVisitPlan", "FieldVisit", "KpiConfiguration", "WorkPlanRequest",
-  "Contact", "Lead", "ApprovalRequest", "ApprovalWorkflow",
-  "ElectronicInvoice", "Company", "CompanySettings", "CompanyCurrency", "AppRole"
-];
+export const AUDIT_ENTITY_TYPE_LABELS = {
+  Distributor: "Nhà phân phối",
+  Chain: "Hệ thống chuỗi",
+  Territory: "Địa bàn phân phối",
+  Route: "Tuyến bán hàng",
+  Outlet: "Điểm bán",
+  Employee: "Nhân sự",
+  DmsProduct: "Sản phẩm",
+  StockReceipt: "Phiếu nhập kho",
+  DmsOrder: "Đơn hàng",
+  PromotionProgram: "Chương trình khuyến mãi",
+  OutletVisitPlan: "Kế hoạch viếng thăm",
+  FieldVisit: "Lượt viếng thăm",
+  KpiConfiguration: "Cấu hình KPI",
+  WorkPlanRequest: "Lịch công tác",
+  Contact: "Liên hệ CRM",
+  Lead: "Điểm bán tiềm năng",
+  ApprovalRequest: "Phiếu phê duyệt",
+  ApprovalWorkflow: "Luồng phê duyệt",
+  ElectronicInvoice: "Hóa đơn điện tử",
+  Company: "Công ty",
+  CompanySettings: "Cấu hình công ty",
+  CompanyCurrency: "Tiền tệ công ty",
+  AppRole: "Vai trò phân quyền",
+  AutomationFlow: "Luồng tự động hóa"
+};
+
+export const AUDIT_ENTITY_TYPES = Object.entries(AUDIT_ENTITY_TYPE_LABELS).map(([value, label]) => ({ value, label }));
 
 export function pageHeading(title, subtitle, action = "") {
   return `<div class="page-heading"><div><h1>${escapeHtml(t(title))}</h1><p>${escapeHtml(t(subtitle))}</p></div><div class="heading-actions">${action}</div></div>`;

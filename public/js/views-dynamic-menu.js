@@ -4,6 +4,13 @@ import {
 import { t } from "./i18n.js";
 import { loadingPanel, navigationGroups, pageHeading, setBreadcrumbs } from "./pages-config.js";
 
+const ITEM_TYPE_LABELS = {
+  Group: "Nhóm chính",
+  Submenu: "Thư mục con",
+  SystemPage: "Trang hệ thống",
+  DynamicReport: "Báo cáo động"
+};
+
 export function flattenMenuTreeWithDepth(nodes, depth = 0) {
   const result = [];
   for (const node of Array.isArray(nodes) ? nodes : []) {
@@ -30,7 +37,7 @@ export function renderDynamicMenuPreviewHtml(treeNodes) {
               <strong>${escapeHtml(n.label)}</strong>
               ${!n.isVisible ? `<span class="badge badge-warning" style="margin-left:4px;">Ẩn</span>` : ""}
             </span>
-            <small class="text-muted">${escapeHtml(n.itemType)}</small>
+            <small class="text-muted">${escapeHtml(t(ITEM_TYPE_LABELS[n.itemType] || n.itemType))}</small>
           </div>
           ${Array.isArray(n.children) && n.children.length ? renderLevel(n.children, level + 1) : ""}
         </li>
@@ -45,15 +52,15 @@ const KNOWN_SYSTEM_PAGES = navigationGroups.flatMap((g) =>
 );
 
 export async function renderDynamicMenuPage(content) {
-  setBreadcrumbs("Cấu hình Menu động theo công ty");
+  setBreadcrumbs("Cấu hình menu động theo công ty");
   content.innerHTML = `
     ${pageHeading(
-      "Cấu hình Menu Động Đa Cấp",
-      "Xây dựng cây Group → Submenu đa cấp → Trang hệ thống / Báo cáo động riêng cho từng công ty, hỗ trợ đổi thứ tự và tự ẩn nhánh rỗng theo Module/RBAC.",
+      "Cấu hình menu động đa cấp",
+      "Xây dựng cây nhóm chức năng → thư mục con đa cấp → trang hệ thống / báo cáo động riêng cho từng công ty, hỗ trợ đổi thứ tự và tự ẩn nhánh rỗng theo phân hệ và phân quyền.",
       `<div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button id="btn-menu-init" type="button" class="button">⚙ Khởi tạo từ mặc định</button>
         <button id="btn-menu-reset" type="button" class="button">↻ Đặt lại mặc định</button>
-        <button id="btn-menu-add" type="button" class="button button-primary">＋ Thêm mục Menu / Submenu</button>
+        <button id="btn-menu-add" type="button" class="button button-primary">＋ Thêm mục menu / thư mục con</button>
       </div>`
     )}
     <div id="dynamic-menu-region">${loadingPanel()}</div>
@@ -74,55 +81,55 @@ export async function renderDynamicMenuPage(content) {
     const currentType = existing?.itemType || "Submenu";
 
     showModal(
-      existing ? `Sửa mục menu: ${existing.label}` : "Thêm mục Menu / Submenu / Báo cáo động",
+      existing ? `Sửa mục menu: ${existing.label}` : "Thêm mục menu / thư mục con / báo cáo động",
       "Chọn loại mục, mục cha (tối đa 4 cấp) và trang hệ thống hoặc báo cáo động liên kết.",
       `
         <form id="frm-menu-item">
           <div class="form-grid">
             <label class="field">
-              <span>Loại mục (ItemType)</span>
+              <span>Loại mục</span>
               <select id="mi-type" name="itemType" class="select-control">
-                <option value="Group" ${currentType === "Group" ? "selected" : ""}>Group (Nhóm gốc)</option>
-                <option value="Submenu" ${currentType === "Submenu" ? "selected" : ""}>Submenu (Thư mục con đa cấp)</option>
-                <option value="SystemPage" ${currentType === "SystemPage" ? "selected" : ""}>SystemPage (Trang hệ thống)</option>
-                <option value="DynamicReport" ${currentType === "DynamicReport" ? "selected" : ""}>DynamicReport (Báo cáo Excel động)</option>
+                <option value="Group" ${currentType === "Group" ? "selected" : ""}>Nhóm chính</option>
+                <option value="Submenu" ${currentType === "Submenu" ? "selected" : ""}>Thư mục con đa cấp</option>
+                <option value="SystemPage" ${currentType === "SystemPage" ? "selected" : ""}>Trang hệ thống</option>
+                <option value="DynamicReport" ${currentType === "DynamicReport" ? "selected" : ""}>Báo cáo Excel động</option>
               </select>
             </label>
             <label class="field">
-              <span>Mục cha (Parent — tối đa 4 cấp)</span>
+              <span>Mục cha (tối đa 4 cấp)</span>
               <select name="parentId" class="select-control">
-                <option value="">-- Cấp gốc (Root) --</option>
-                ${parentCandidates.map((p) => `<option value="${escapeHtml(p.id)}" ${existing?.parentId === p.id ? "selected" : ""}>[${escapeHtml(p.itemType)}] ${escapeHtml(p.label)}</option>`).join("")}
+                <option value="">-- Cấp gốc --</option>
+                ${parentCandidates.map((p) => `<option value="${escapeHtml(p.id)}" ${existing?.parentId === p.id ? "selected" : ""}>[${escapeHtml(ITEM_TYPE_LABELS[p.itemType] || p.itemType)}] ${escapeHtml(p.label)}</option>`).join("")}
               </select>
             </label>
             <label class="field">
-              <span>Mã định danh (Code) *</span>
-              <input name="code" class="input-control" required value="${escapeHtml(existing?.code || "")}" placeholder="VD: sub_bao_cao_vung">
+              <span>Mã định danh *</span>
+              <input name="code" class="input-control" required value="${escapeHtml(existing?.code || "")}" placeholder="Ví dụ: bao_cao_vung">
             </label>
             <label class="field">
-              <span>Tên hiển thị (Label) *</span>
-              <input name="label" class="input-control" required value="${escapeHtml(existing?.label || "")}" placeholder="VD: Báo cáo Doanh số Vùng">
+              <span>Tên hiển thị *</span>
+              <input name="label" class="input-control" required value="${escapeHtml(existing?.label || "")}" placeholder="Ví dụ: Báo cáo doanh số vùng">
             </label>
             <label id="mi-page-wrap" class="field full">
-              <span>Trang hệ thống (PageKey)</span>
+              <span>Trang hệ thống</span>
               <select name="pageKey" class="select-control">
                 <option value="">-- Chọn trang --</option>
-                ${KNOWN_SYSTEM_PAGES.map((p) => `<option value="${escapeHtml(p.pageKey)}" ${existing?.pageKey === p.pageKey ? "selected" : ""}>${escapeHtml(p.label)} (${escapeHtml(p.pageKey)})</option>`).join("")}
+                ${KNOWN_SYSTEM_PAGES.map((p) => `<option value="${escapeHtml(p.pageKey)}" ${existing?.pageKey === p.pageKey ? "selected" : ""}>${escapeHtml(p.label)}</option>`).join("")}
               </select>
             </label>
             <label id="mi-report-wrap" class="field full">
-              <span>Mẫu Báo cáo Động (ReportTemplate)</span>
+              <span>Mẫu báo cáo động</span>
               <select name="reportTemplateId" class="select-control">
                 <option value="">-- Chọn báo cáo --</option>
                 ${reports.map((r) => `<option value="${escapeHtml(r.id)}" ${existing?.reportTemplateId === r.id ? "selected" : ""}>${escapeHtml(r.name)} (${escapeHtml(r.code)})</option>`).join("")}
               </select>
             </label>
             <label class="field">
-              <span>Module bắt buộc (tùy chọn)</span>
-              <input name="requiredModuleKey" class="input-control" value="${escapeHtml(existing?.requiredModuleKey || "")}" placeholder="VD: reporting.custom_builder">
+              <span>Phân hệ bắt buộc (tùy chọn)</span>
+              <input name="requiredModuleKey" class="input-control" value="${escapeHtml(existing?.requiredModuleKey || "")}" placeholder="Để trống nếu luôn hiển thị">
             </label>
             <label class="field">
-              <span>Thứ tự (DisplayOrder)</span>
+              <span>Thứ tự hiển thị</span>
               <input name="displayOrder" type="number" class="input-control" value="${escapeHtml(String(existing?.displayOrder ?? 10))}">
             </label>
             <div class="field full">
@@ -135,7 +142,7 @@ export async function renderDynamicMenuPage(content) {
           <div class="form-error" id="modal-error"></div>
           <div class="modal-actions">
             <button type="button" class="button" data-action="close-modal">Hủy</button>
-            <button type="submit" class="button button-primary">💾 Lưu cấu hình Menu</button>
+            <button type="submit" class="button button-primary">💾 Lưu cấu hình menu</button>
           </div>
         </form>
       `,
@@ -197,7 +204,10 @@ export async function renderDynamicMenuPage(content) {
       .sort((a, b) => (a.displayOrder - b.displayOrder) || a.label.localeCompare(b.label));
     const idx = siblings.findIndex((x) => x.id === itemId);
     const swapIdx = idx + direction;
-    if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) return;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= siblings.length) {
+      toast("Mục menu đã ở vị trí biên trong cùng cấp.", "warning");
+      return;
+    }
 
     const reordered = [...siblings];
     const [moved] = reordered.splice(idx, 1);
@@ -218,37 +228,52 @@ export async function renderDynamicMenuPage(content) {
     try {
       data = await api("/api/dms/company-menus/");
       const rows = flattenMenuTreeWithDepth(data.tree || []);
+      const pageLabelMap = new Map(KNOWN_SYSTEM_PAGES.map((p) => [p.pageKey, p.label]));
+      const siblingBounds = new Map();
+      for (const item of data.items || []) {
+        const parentKey = item.parentId || "";
+        if (!siblingBounds.has(parentKey)) {
+          const sibs = (data.items || [])
+            .filter((x) => (x.parentId || "") === parentKey)
+            .sort((a, b) => (a.displayOrder - b.displayOrder) || String(a.label || "").localeCompare(String(b.label || "")));
+          siblingBounds.set(parentKey, { firstId: sibs[0]?.id, lastId: sibs[sibs.length - 1]?.id });
+        }
+      }
 
       region.innerHTML = `
         ${!data.isCustomized ? `
           <div class="panel" style="margin-bottom:14px;border-left:4px solid var(--accent);">
-            <strong>Công ty đang sử dụng cấu hình Menu mặc định.</strong>
-            <div class="muted-note" style="margin-top:4px;">Nhấn <strong>⚙ Khởi tạo từ mặc định</strong> để sao chép toàn bộ cây menu (kèm Báo cáo động của công ty) thành cấu hình riêng có thể chỉnh thứ tự & Submenu.</div>
+            <strong>Công ty đang sử dụng cấu hình menu mặc định.</strong>
+            <div class="muted-note" style="margin-top:4px;">Nhấn <strong>⚙ Khởi tạo từ mặc định</strong> để sao chép toàn bộ cây menu (kèm báo cáo động của công ty) thành cấu hình riêng có thể chỉnh thứ tự &amp; thư mục con.</div>
           </div>
         ` : ""}
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:start;">
           <div class="panel">
-            <h3 style="margin-top:0;">Cấu trúc Cây Menu theo Công ty (${rows.length} mục)</h3>
+            <h3 style="margin-top:0;">Cấu trúc cây menu theo công ty (${rows.length} mục)</h3>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
-                  <tr><th>Tên hiển thị (Cấp bậc)</th><th>Loại</th><th>Module</th><th>Thứ tự</th><th>Hiển thị</th><th>Thao tác</th></tr>
+                  <tr><th>Tên hiển thị (cấp bậc)</th><th>Loại</th><th>Chức năng liên kết</th><th>Thứ tự</th><th>Hiển thị</th><th>Thao tác</th></tr>
                 </thead>
                 <tbody>
-                  ${rows.length ? rows.map((row) => `
+                  ${rows.length ? rows.map((row) => {
+                    const bounds = siblingBounds.get(row.parentId || "") || {};
+                    const isFirst = bounds.firstId === row.id;
+                    const isLast = bounds.lastId === row.id;
+                    const linkedPageLabel = row.pageKey ? (pageLabelMap.get(row.pageKey) || row.pageKey) : "—";
+                    return `
                     <tr>
                       <td style="padding-left:${12 + row.depth * 22}px;">
                         ${row.depth > 0 ? `<span style="color:var(--muted);margin-right:4px;">↳</span>` : ""}
                         <strong>${escapeHtml(row.label)}</strong>
-                        <div><small class="text-muted"><code>${escapeHtml(row.code)}</code>${row.pageKey ? ` → ${escapeHtml(row.pageKey)}` : ""}</small></div>
                       </td>
-                      <td><span class="badge">${escapeHtml(row.itemType)}</span></td>
-                      <td><small>${escapeHtml(row.requiredModuleKey || "Tất cả")}</small></td>
+                      <td><span class="badge">${escapeHtml(t(ITEM_TYPE_LABELS[row.itemType] || row.itemType))}</span></td>
+                      <td><small>${escapeHtml(row.itemType === "DynamicReport" ? "Báo cáo động" : linkedPageLabel)}</small></td>
                       <td>
                         <div style="display:flex;gap:4px;align-items:center;">
                           <span>${row.displayOrder}</span>
-                          <button type="button" class="button button-sm" data-move-up="${escapeHtml(row.id)}" title="Đưa lên">↑</button>
-                          <button type="button" class="button button-sm" data-move-down="${escapeHtml(row.id)}" title="Đưa xuống">↓</button>
+                          <button type="button" class="button button-sm" data-move-up="${escapeHtml(row.id)}" title="Đưa lên" ${isFirst ? "disabled" : ""}>↑</button>
+                          <button type="button" class="button button-sm" data-move-down="${escapeHtml(row.id)}" title="Đưa xuống" ${isLast ? "disabled" : ""}>↓</button>
                         </div>
                       </td>
                       <td>${row.isVisible ? `<span class="badge badge-success">Hiện</span>` : `<span class="badge badge-warning">Ẩn</span>`}</td>
@@ -257,14 +282,15 @@ export async function renderDynamicMenuPage(content) {
                         <button type="button" class="button button-sm" data-del-mi="${escapeHtml(row.id)}">Xóa</button>
                       </td>
                     </tr>
-                  `).join("") : `<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--muted);">Chưa có mục menu tùy biến. Hãy nhấn "Khởi tạo từ mặc định".</td></tr>`}
+                  `;
+                  }).join("") : `<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--muted);">Chưa có mục menu tùy biến. Hãy nhấn "Khởi tạo từ mặc định".</td></tr>`}
                 </tbody>
               </table>
             </div>
           </div>
 
           <div class="panel">
-            <h3 style="margin-top:0;">Xem trước Cây Submenu</h3>
+            <h3 style="margin-top:0;">Xem trước cây menu</h3>
             ${renderDynamicMenuPreviewHtml(data.tree)}
           </div>
         </div>
@@ -296,7 +322,7 @@ export async function renderDynamicMenuPage(content) {
   $("#btn-menu-init")?.addEventListener("click", async () => {
     try {
       await api("/api/dms/company-menus/init-from-default", { method: "POST", body: { replace: false } });
-      toast(t("Đã khởi tạo Menu động từ cấu hình mặc định."), "success");
+      toast(t("Đã khởi tạo menu động từ cấu hình mặc định."), "success");
       notifyNavigationChanged();
       await load();
     } catch (err) { toast(err.message, "error"); }
@@ -305,7 +331,7 @@ export async function renderDynamicMenuPage(content) {
   $("#btn-menu-reset")?.addEventListener("click", async () => {
     try {
       await api("/api/dms/company-menus/init-from-default", { method: "POST", body: { replace: true } });
-      toast(t("Đã khôi phục Menu công ty về mặc định."), "success");
+      toast(t("Đã khôi phục menu công ty về mặc định."), "success");
       notifyNavigationChanged();
       await load();
     } catch (err) { toast(err.message, "error"); }

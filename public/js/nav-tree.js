@@ -7,7 +7,20 @@ const SUBMENU_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none
 const REPORT_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>`;
 
 const PAGE_ICON_MAP = new Map();
+const GROUP_ICON_MAP = new Map();
+const BE_GROUP_CODE_BY_FE_ID = {
+  distribution: "grp_distribution",
+  catalog: "grp_catalog",
+  commerce: "grp_commerce",
+  field: "grp_field",
+  crm: "grp_crm",
+  reports: "grp_reports",
+  admin: "grp_admin",
+  "automation-group": "grp_automation"
+};
 for (const group of navigationGroups) {
+  const beCode = BE_GROUP_CODE_BY_FE_ID[group.id];
+  if (beCode && group.icon) GROUP_ICON_MAP.set(beCode, group.icon);
   for (const item of group.items || []) {
     if (item?.id && item?.icon) PAGE_ICON_MAP.set(item.id, item.icon);
   }
@@ -185,7 +198,7 @@ export function renderDynamicNavHtml(treeItems, {
     const isOpen = Boolean(query) || openNavGroup === node.id || (hasActiveChild && openNavGroup === "");
     const label = t(node.label);
     const leafCount = countLeafNodes(node);
-    const groupIcon = PAGE_ICON_MAP.get(node.children?.[0]?.pageKey) || DEFAULT_GROUP_ICON;
+    const groupIcon = GROUP_ICON_MAP.get(node.code) || PAGE_ICON_MAP.get(node.children?.[0]?.pageKey) || DEFAULT_GROUP_ICON;
 
     return `
       <div class="nav-group ${isOpen ? "open" : ""}">
@@ -203,27 +216,37 @@ export function renderDynamicNavHtml(treeItems, {
   }).join("");
 }
 
-const BE_SEEDED_GROUP_CODES = new Set([
-  "grp_core",
-  "grp_reports",
-  "grp_sales",
-  "grp_field_ops",
-  "grp_admin"
-]);
-
 /**
- * Xác định có sử dụng cây menu động từ BE hay không.
- * Chỉ bật khi công ty có cây menu tùy biến thực sự (khác bộ khung mặc định
- * grp_core / grp_reports / grp_sales / grp_field_ops / grp_admin do BE seed sẵn),
- * tránh BE ghi đè bố cục menu chuẩn đã thống nhất trên FE.
+ * Xác định có sử dụng cây menu từ BE (/api/dms/navigation) hay không.
+ * BE là nguồn chuẩn quyết định menu & module cho từng công ty; FE chỉ fallback
+ * sang navigationGroups tĩnh khi chưa nhận được dữ liệu cây menu từ BE.
  */
 export function shouldUseCustomDynamicNav(navigationTree) {
-  if (navigationTree?.isCustomized !== true || !Array.isArray(navigationTree.items) || navigationTree.items.length === 0) {
-    return false;
-  }
-  const groupNodes = navigationTree.items.filter((n) => n?.itemType === "Group");
-  const isBeSeededSkeleton = groupNodes.length > 0 && groupNodes.every((n) => BE_SEEDED_GROUP_CODES.has(n.code));
-  return !isBeSeededSkeleton;
+  return Boolean(Array.isArray(navigationTree?.items) && navigationTree.items.length > 0);
+}
+
+/** Thu thập danh sách lệnh mở trang (Ctrl+K) đúng theo cây menu BE của công ty hiện tại. */
+export function collectDynamicPageCommands(treeItems, { isAdmin = true, enabledModules = null } = {}) {
+  const scoped = filterNodesForCompanyScope(treeItems, { isAdmin, enabledModules });
+  const commands = [];
+  const walk = (nodes, groupHint = "") => {
+    for (const node of Array.isArray(nodes) ? nodes : []) {
+      if (!node) continue;
+      if (node.itemType === "Group" || node.itemType === "Submenu") {
+        walk(node.children, node.label ? t(node.label) : groupHint);
+      } else if (node.itemType === "SystemPage" && node.pageKey) {
+        commands.push({
+          kind: "page",
+          id: node.pageKey,
+          icon: PAGE_ICON_MAP.get(node.pageKey) || REPORT_ICON,
+          label: t(node.label || node.pageKey),
+          hint: groupHint || t("Không gian làm việc")
+        });
+      }
+    }
+  };
+  walk(scoped);
+  return commands;
 }
 
 /**

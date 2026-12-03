@@ -1,6 +1,6 @@
 import {
   $, api, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, getValue, isGroupContext, normalizeArray,
-  state, getCurrentWeekRange, isValidDateRange, diffDays, formatDateDisplay, formatDateInput, isMtEmployee, statusBadge
+  state, getCurrentWeekRange, isValidDateRange, diffDays, formatDateDisplay, formatDateInput, isMtEmployee, statusBadge, toast
 } from "./core.js";
 import { t } from "./i18n.js";
 import { DMS_ROLE_OPTIONS, pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
@@ -92,7 +92,10 @@ export async function renderDashboard(content) {
   $("#btn-apply-dashboard").addEventListener("click", () => {
     const from = $("#dashboard-from").value;
     const to = $("#dashboard-to").value;
-    if (!isValidDateRange(from, to, 366)) return;
+    if (!isValidDateRange(from, to, 366)) {
+      toast("Khoảng thời gian không hợp lệ (tối đa 366 ngày).", "error");
+      return;
+    }
     state.dashboardRange = "custom";
     state.dashboardFrom = from;
     state.dashboardTo = to;
@@ -151,7 +154,7 @@ async function loadDashboardData() {
         note: ""
       },
       {
-        label: "Mạng lưới NPP & Chuỗi",
+        label: "Mạng lưới NPP & chuỗi",
         val: `${overview.distributors ?? 0} / ${overview.chains ?? 0}`,
         icon: "◎",
         color: "",
@@ -406,8 +409,8 @@ export async function renderAttendanceOverviewDashboard(content) {
           ["fullName", "Họ tên"],
           ["dmsRole", "Vai trò"],
           ["businessChannel", "Kênh"],
-          ["checkInCount", "Lượt Check-in"],
-          ["checkOutCount", "Lượt Check-out"],
+          ["checkInCount", "Lượt check-in"],
+          ["checkOutCount", "Lượt check-out"],
           ["offlineCount", "Ngoại tuyến"],
           ["firstCheckInAt", "Giờ vào đầu", (r) => escapeHtml(r.firstCheckInAt ? formatValue(r.firstCheckInAt, "createdAt") : "—")],
           ["lastCheckOutAt", "Giờ ra cuối", (r) => escapeHtml(r.lastCheckOutAt ? formatValue(r.lastCheckOutAt, "createdAt") : "—")],
@@ -478,9 +481,9 @@ export async function renderSalesReport(content) {
       renderDataTable(region, {
         rows,
         disableSearch: true,
-        toolbarHtml: `<label class="field">Từ<input id="rep-from" class="filter-control" type="date" value="${escapeHtml(from)}"></label><label class="field">Đến<input id="rep-to" class="filter-control" type="date" value="${escapeHtml(to)}"></label><select id="rep-otype" class="filter-control"><option value="">Tất cả loại đơn</option><option value="SellOut" ${orderType === "SellOut" ? "selected" : ""}>SellOut</option><option value="SellIn" ${orderType === "SellIn" ? "selected" : ""}>SellIn</option></select><button class="button button-primary button-small" id="btn-rep-load" type="button">Lọc</button>`,
+        toolbarHtml: `<label class="field">Từ<input id="rep-from" class="filter-control" type="date" value="${escapeHtml(from)}"></label><label class="field">Đến<input id="rep-to" class="filter-control" type="date" value="${escapeHtml(to)}"></label><select id="rep-otype" class="filter-control"><option value="">Tất cả loại đơn</option><option value="SellOut" ${orderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${orderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select><button class="button button-primary button-small" id="btn-rep-load" type="button">Lọc</button>`,
         columns: [
-          ["distributorName", "Nhà phân phối"], ["orderType", "Loại đơn"], ["orderStatus", "Trạng thái"],
+          ["distributorName", "Nhà phân phối"], ["orderType", "Loại đơn", (r) => escapeHtml(t(r.orderType === "SellIn" ? "Đơn nhập (sell-in)" : r.orderType === "SellOut" ? "Đơn bán (sell-out)" : (r.orderType || "—")))], ["orderStatus", "Trạng thái"],
           ["reviewStatus", "Duyệt"], ["deliveryStatus", "Giao hàng"], ["count", "Số lượng"], ["value", "Tổng giá trị"]
         ]
       });

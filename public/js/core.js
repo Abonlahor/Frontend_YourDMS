@@ -106,7 +106,7 @@ export function formatValue(value, key = "", currencyCode = null) {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? t("Có") : t("Không");
   if (typeof value === "object") return JSON.stringify(value);
-  if (/^(occurredAt|createdAt|updatedAt|installedAt|checkInAt|checkOutAt|orderedAt|acceptedAt|reviewedAt|deliveredAt|postedAt|approvedAt|activatedAt|nextActivityAt|lastVisitedAt|changedAt|reportedAt|stockedAt|timestamp)$/i.test(key) && !Number.isNaN(Date.parse(value))) {
+  if (/^(occurredAt|createdAt|updatedAt|installedAt|checkInAt|checkOutAt|orderedAt|acceptedAt|reviewedAt|deliveredAt|postedAt|approvedAt|activatedAt|nextActivityAt|lastVisitedAt|changedAt|reportedAt|stockedAt|timestamp|promoCalculatedAt|promoConfirmedAt|submittedAt|issuedAt|shippingStartedAt|partialDeliveryDeadlineAt|completedAt|returnedAt|cancelledAt)$/i.test(key) && !Number.isNaN(Date.parse(value))) {
     const tz = state.companySettings?.timeZoneId || "Asia/Ho_Chi_Minh";
     try {
       return new Intl.DateTimeFormat(getLocale(), { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(value));
@@ -131,17 +131,65 @@ export function normalizeArray(data) {
   return [];
 }
 
+const STATUS_LABELS_VI = {
+  active: "Đang hoạt động",
+  inactive: "Ngưng hoạt động",
+  draft: "Nháp",
+  returned: "Trả lại đơn",
+  applyingpromo: "Đang tính khuyến mãi",
+  promoapplied: "Đã áp dụng khuyến mãi",
+  pending: "Chờ duyệt",
+  pendingreview: "Chờ duyệt",
+  pendingapproval: "Chờ duyệt",
+  pendingconversion: "Chờ chuyển đổi",
+  approved: "Đã duyệt",
+  confirmed: "Đã xác nhận",
+  accepted: "Đã duyệt",
+  rejected: "Từ chối",
+  warehouseissued: "Đã xuất kho",
+  delivering: "Đang giao hàng",
+  partiallydelivered: "Đã giao một phần",
+  completed: "Hoàn thành",
+  done: "Hoàn thành",
+  sale: "Đã xác nhận",
+  posted: "Đã ghi sổ",
+  queued: "Đang xếp hàng",
+  sent: "Đã gửi",
+  partial: "Một phần",
+  full: "Đầy đủ",
+  inprogress: "Đang thực hiện",
+  planned: "Dự kiến",
+  installed: "Đã lắp đặt",
+  removed: "Đã gỡ bỏ",
+  visited: "Đã viếng thăm",
+  converted: "Đã chuyển đổi",
+  lost: "Thất bại",
+  new: "Mới",
+  cancelled: "Đã hủy",
+  cancel: "Đã hủy",
+  failed: "Thất bại",
+  succeeded: "Thành công",
+  success: "Thành công",
+  processing: "Đang xử lý",
+  green: "An toàn",
+  yellow: "Cảnh báo",
+  red: "Nguy cơ hết hạn",
+  black: "Sắp/đã hết hạn",
+  true: "Đang bật",
+  false: "Đã tắt"
+};
+
 export function statusBadge(value, labelOverride = null) {
   const status = String(value ?? t("Không rõ"));
   const normalized = status.toLowerCase();
   let type = "badge-info";
-  if (["approved", "confirmed", "active", "completed", "done", "sale", "accepted", "posted", "installed", "full", "converted", "green", "true"].includes(normalized)) type = "badge-success";
-  else if (["pending", "pendingreview", "pendingapproval", "pendingconversion", "draft", "queued", "sent", "partial", "inprogress", "planned", "visited", "yellow"].includes(normalized)) type = "badge-warning";
+  if (["approved", "confirmed", "active", "completed", "done", "sale", "accepted", "posted", "installed", "full", "converted", "green", "succeeded", "success", "true"].includes(normalized)) type = "badge-success";
+  else if (["pending", "pendingreview", "pendingapproval", "pendingconversion", "draft", "applyingpromo", "promoapplied", "returned", "warehouseissued", "delivering", "partiallydelivered", "queued", "sent", "partial", "inprogress", "planned", "visited", "processing", "yellow"].includes(normalized)) type = "badge-warning";
   else if (["rejected", "cancelled", "cancel", "failed", "lost", "inactive", "removed", "red", "false"].includes(normalized)) type = "badge-danger";
   else if (normalized === "black") type = "badge-dark";
   const label = labelOverride !== null && labelOverride !== undefined
     ? String(labelOverride)
-    : (normalized === "true" ? t("Đang bật") : normalized === "false" ? t("Đã tắt") : status);
+    : t(STATUS_LABELS_VI[normalized] || status);
   return `<span class="badge ${type}">${escapeHtml(label)}</span>`;
 }
 

@@ -194,14 +194,7 @@ export function renderDataTable(region, opts = {}) {
       } else {
         let value = getValue(row, key);
         if (key === "changesJson" && typeof value === "string") {
-          try {
-            const parsed = JSON.parse(value);
-            value = Object.entries(parsed)
-              .filter(([f]) => !/(^id$|Id$|Idempotency|CreatedAt|UpdatedAt)/i.test(f))
-              .map(([f, v]) => `${f}: ${String(v ?? "—")}`).join(", ");
-          } catch {
-            value = value.slice(0, 240);
-          }
+          value = formatAuditSideSummary(value, "newValue");
         }
         if (/^(payload|payloadJson|content|requestSummary|responseSummary)$/i.test(key)) {
           value = String(value || "").slice(0, 100);
@@ -251,7 +244,7 @@ export function renderDataTable(region, opts = {}) {
     ? `<select data-page-size-select class="filter-control" aria-label="${escapeHtml(t("Số bản ghi mỗi trang"))}">${[50, 100, 200].map((n) => `<option value="${n}" ${Number(pageSize) === n ? "selected" : ""}>${n} / ${escapeHtml(t("trang"))}</option>`).join("")}</select>`
     : "";
   const pagination = paginated
-    ? `<div class="pagination"><span>${escapeHtml(t(`Tổng ${total ?? rows.length} bản ghi · Trang ${pageNumber}`))}</span><div class="pagination-controls">${pageSizeSelectHtml}<button data-page-step="-1" aria-label="${escapeHtml(t("Trang trước"))}" ${pageNumber <= 1 ? "disabled" : ""}>‹</button><button class="active">${pageNumber}</button><button data-page-step="1" aria-label="${escapeHtml(t("Trang sau"))}" ${rows.length < pageSize ? "disabled" : ""}>›</button></div></div>`
+    ? `<div class="pagination"><span>${escapeHtml(t(`Tổng ${total ?? rows.length} bản ghi · Trang ${pageNumber}`))}</span><div class="pagination-controls">${pageSizeSelectHtml}<button type="button" data-page-step="-1" aria-label="${escapeHtml(t("Trang trước"))}" ${pageNumber <= 1 ? "disabled" : ""}>‹</button><button type="button" class="active" aria-current="page" disabled>${pageNumber}</button><button type="button" data-page-step="1" aria-label="${escapeHtml(t("Trang sau"))}" ${rows.length < pageSize ? "disabled" : ""}>›</button></div></div>`
     : "";
 
   const wasSearchFocused = Boolean(
@@ -439,7 +432,147 @@ const FIELD_LABELS = {
   inheritedGpsRadiusMeters: "Sai số GPS mặc định kênh (m)",
   gtGpsRadiusMeters: "Sai số GPS kênh GT (m)",
   mtGpsRadiusMeters: "Sai số GPS kênh MT (m)",
-  cycleType: "Chu kỳ tuyến"
+  cycleType: "Chu kỳ tuyến",
+  taxCode: "Mã số thuế",
+  representativeBirthDate: "Ngày sinh người đại diện",
+  birthDate: "Ngày sinh",
+  jobTitle: "Chức danh",
+  team: "Nhóm",
+  contactType: "Loại liên hệ",
+  rfmSegment: "Phân khúc khách hàng",
+  sourceDepartment: "Phòng ban nguồn",
+  score: "Điểm đánh giá",
+  probability: "Xác suất thành công (%)",
+  assignedTo: "Người phụ trách",
+  documentType: "Loại phiếu duyệt",
+  currentStep: "Bước hiện tại",
+  totalSteps: "Tổng số bước",
+  requester: "Người gửi yêu cầu",
+  amount: "Giá trị",
+  invoiceNumber: "Số hóa đơn",
+  buyerName: "Tên người mua",
+  buyerTaxNumber: "Mã số thuế người mua",
+  buyerEmail: "Email người mua",
+  provider: "Nhà cung cấp",
+  recipient: "Người nhận",
+  content: "Nội dung",
+  integration: "Hệ thống tích hợp",
+  operation: "Thao tác",
+  referenceId: "Mã tham chiếu",
+  responseSummary: "Tóm tắt phản hồi",
+  requestSummary: "Tóm tắt yêu cầu",
+  hierarchyLevel: "Cấp bậc",
+  documentNumber: "Số chứng từ",
+  salesPeriod: "Kỳ doanh số",
+  partialDeliveryDeadlineAt: "Hạn giao bù",
+  promoCalculatedAt: "Thời điểm tính khuyến mãi",
+  promoConfirmedAt: "Thời điểm áp dụng khuyến mãi",
+  submittedAt: "Thời điểm gửi duyệt",
+  issuedAt: "Thời điểm xuất kho",
+  shippingStartedAt: "Thời điểm bắt đầu giao",
+  completedAt: "Thời điểm hoàn thành",
+  returnedAt: "Thời điểm trả đơn",
+  cancelledAt: "Thời điểm hủy đơn",
+  orderedAt: "Thời điểm đặt hàng",
+  acceptedAt: "Thời điểm duyệt",
+  reviewedAt: "Thời điểm xét duyệt",
+  deliveredAt: "Thời điểm giao hàng",
+  postedAt: "Thời điểm ghi sổ",
+  approvedAt: "Thời điểm phê duyệt",
+  activatedAt: "Thời điểm kích hoạt",
+  nextActivityAt: "Hoạt động tiếp theo",
+  lastVisitedAt: "Lần viếng thăm gần nhất",
+  changedAt: "Thời điểm thay đổi",
+  reportedAt: "Thời điểm báo cáo",
+  stockedAt: "Thời điểm cập nhật tồn",
+  checkInAt: "Thời điểm vào (check-in)",
+  checkOutAt: "Thời điểm ra (check-out)",
+  installedAt: "Thời điểm lắp đặt",
+  checkInLatitude: "Vĩ độ check-in",
+  checkInLongitude: "Kinh độ check-in",
+  checkOutLatitude: "Vĩ độ check-out",
+  checkOutLongitude: "Kinh độ check-out",
+  distanceMeters: "Sai số GPS (m)",
+  visitMode: "Hình thức viếng thăm",
+  visitOutcomeType: "Kết quả viếng thăm",
+  visitPurpose: "Mục đích viếng thăm",
+  outcome: "Ghi chú kết quả",
+  materialType: "Loại vật phẩm",
+  onHandQuantity: "Tồn thực tế",
+  reservedQuantity: "Đang giữ",
+  availableQuantity: "Tồn khả dụng",
+  lotNumber: "Số lô",
+  productionDate: "Ngày sản xuất",
+  expirationDate: "Hạn sử dụng",
+  remainingPercent: "Tỷ lệ còn lại (%)",
+  alertColor: "Mức cảnh báo",
+  criterionType: "Tiêu chí áp dụng",
+  minValue: "Ngưỡng tối thiểu",
+  maxValue: "Ngưỡng tối đa",
+  frequencyType: "Tần suất viếng thăm",
+  visitsPerPeriod: "Số lượt mỗi kỳ",
+  preferredDays: "Ngày ưu tiên",
+  sequenceOrder: "Thứ tự",
+  source: "Nguồn dữ liệu",
+  sourceReference: "Mã tham chiếu nguồn",
+  workType: "Loại lịch làm việc",
+  isOffline: "Chế độ ngoại tuyến",
+  addressText: "Địa chỉ ghi nhận",
+  eventType: "Loại sự kiện",
+  promotionType: "Hình thức khuyến mãi",
+  rewardValue: "Giá trị thưởng",
+  minOrderAmount: "Đơn tối thiểu",
+  maxRegistrationsPerOutlet: "Số suất tối đa / điểm bán",
+  freeQuantity: "Số lượng tặng",
+  allowStacking: "Cho phép gộp khuyến mãi",
+  isBackgroundDefault: "Khuyến mãi nền mặc định",
+  discount: "Chiết khấu",
+  tax: "Thuế",
+  targetModel: "Đối tượng áp dụng",
+  triggerType: "Điều kiện kích hoạt",
+  intervalNumber: "Số lượng chu kỳ lặp",
+  intervalUnit: "Đơn vị lặp",
+  numberOfCalls: "Số lần thực thi",
+  priority: "Độ ưu tiên",
+  runAtTime: "Giờ chạy",
+  actionType: "Hành động thực thi",
+  nextRunAtUtc: "Lần chạy kế tiếp",
+  lastRunAtUtc: "Lần chạy gần nhất",
+  lastRunStatus: "Trạng thái lần chạy cuối",
+  lastRunSummary: "Tóm tắt lần chạy cuối",
+  companyName: "Công ty",
+  companyCode: "Mã công ty",
+  distributorName: "Nhà phân phối",
+  chainName: "Hệ thống chuỗi",
+  territoryName: "Địa bàn",
+  routeName: "Tuyến bán hàng",
+  employeeName: "Nhân sự",
+  outletName: "Điểm bán",
+  warehouseName: "Kho",
+  salesAreaName: "Khu vực bán hàng",
+  provinceName: "Tỉnh/thành",
+  wardName: "Phường/xã",
+  parentProductName: "Sản phẩm gốc",
+  variantCount: "Số biến thể",
+  weightedScore: "Điểm KPI (%)",
+  plannedFor: "Ngày dự kiến",
+  visitStatus: "Trạng thái viếng thăm",
+  isCompleted: "Đã hoàn tất",
+  entityType: "Loại đối tượng",
+  sellOutPartialDeliveryMaxHours: "Thời hạn giao bù tối đa (giờ)",
+  promoEvaluationDateMode: "Mốc xét hiệu lực khuyến mãi",
+  sellOutDraftPromoHoldHours: "Thời hạn giữ khuyến mãi đơn nháp (giờ)",
+  autoAssignOutletSalesRepByWard: "Tự động gán nhân sự theo phường",
+  allowOfflineCheckIn: "Cho phép chấm công ngoại tuyến",
+  requireOutletPhoneOtp: "Yêu cầu xác thực OTP số điện thoại",
+  allowMultipleOrdersPerOutletPerDay: "Cho phép nhiều đơn bán trong ngày",
+  enableMobileOrderCreation: "Cho phép tạo đơn trên di động",
+  enableLotDateFefo: "Bật quản lý lô/hạn sử dụng (FEFO)",
+  enableMinMaxStockAlert: "Bật cảnh báo tồn kho tối thiểu/tối đa",
+  shareCatalogInGroup: "Chia sẻ danh mục trong tập đoàn",
+  requireLatestAppVersion: "Bắt buộc phiên bản ứng dụng mới nhất",
+  minAppVersion: "Phiên bản ứng dụng tối thiểu",
+  workPlanLockDayOfMonth: "Ngày khóa lịch công tác hàng tháng"
 };
 
 export function formatAuditAction(action) {
@@ -525,7 +658,7 @@ export function renderAuditHistoryTable(items) {
   const flatRows = [];
   for (const item of items || []) {
     const time = formatValue(getValue(item, "occurredAt"), "occurredAt");
-    const actor = getValue(item, "actor") || "system";
+    const actor = getValue(item, "actor") || t("Hệ thống");
     const actionLabel = formatAuditAction(getValue(item, "action") || "Updated");
     const diffs = parseAuditChanges(getValue(item, "changesJson"));
     if (!diffs.length) {
@@ -547,8 +680,8 @@ export function renderAuditHistoryTable(items) {
   return `<div class="panel-header" style="margin:18px 0 10px"><h2>${escapeHtml(t("Lịch sử thay đổi"))}</h2></div><div class="table-wrap"><table><thead><tr><th>${escapeHtml(t("Thời gian"))}</th><th>${escapeHtml(t("Người dùng"))}</th><th>${escapeHtml(t("Thao tác"))}</th><th>${escapeHtml(t("Trường"))}</th><th>${escapeHtml(t("Giá trị cũ"))}</th><th>${escapeHtml(t("Giá trị mới"))}</th></tr></thead><tbody>${flatRows.map((r) => `<tr><td>${escapeHtml(r.time)}</td><td>${escapeHtml(r.actor)}</td><td><span class="badge badge-info">${escapeHtml(r.actionLabel)}</span></td><td>${escapeHtml(r.field)}</td><td>${escapeHtml(r.oldValue)}</td><td>${escapeHtml(r.newValue)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
-// Các trường kỹ thuật nội bộ và trường đã đưa lên hero/metadata không hiển thị lặp trong grid Chi tiết
-const DETAIL_HIDDEN_KEYS = /^(id|companyId|companyGroupId|parentId|parentProductId|distributorId|chainId|territoryId|routeId|salesRepresentativeId|employeeId|outletId|warehouseId|managerId|roleId|provinceCode|wardCode|createdBy|updatedBy|createdByEmployeeId|updatedByEmployeeId|createdByName|updatedByName|createdAt|updatedAt|colorHex|idempotencyKey|passwordHash|isDeleted|deletedAt|deletedBy|wardCodes|variantAttributesJson|logoUrl|imageUrl|rowVersion)$/i;
+// Các trường kỹ thuật nội bộ, khóa ngoại DB và trường đã đưa lên hero/metadata không hiển thị lặp trong grid Chi tiết
+const DETAIL_HIDDEN_KEYS = /^(id|createdByEmployeeId|updatedByEmployeeId|.*Id|.*Json|companyGroupId|provinceCode|wardCode|createdBy|updatedBy|createdByName|updatedByName|createdAt|updatedAt|colorHex|idempotencyKey|passwordHash|securityStamp|concurrencyStamp|isDeleted|deletedAt|deletedBy|wardCodes|wardNames|logoUrl|imageUrl|photoUrl|rowVersion|statusSequence|lines|deliveries|outlets|reports|actions|steps|permissions|values|comboItems|ruleItems|rewardItems|metrics|kpiConfiguration|logs|payload)$/i;
 
 function buildDetailHeroHtml(row, fallbackTitle) {
   const primaryName = getValue(row, "name") || getValue(row, "fullName") || getValue(row, "title") || getValue(row, "documentNumber") || getValue(row, "orderNumber") || getValue(row, "code") || fallbackTitle;
@@ -607,7 +740,7 @@ export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi"
   const hasAudit = Boolean(recordId && auditEntityType);
   const canEdit = typeof options?.onEdit === "function";
   const logBtn = hasAudit
-    ? `<button class="button" type="button" id="btn-load-audit-log">${escapeHtml(t("Xem lịch sử thay đổi (Log)"))}</button>`
+    ? `<button class="button" type="button" id="btn-load-audit-log">${escapeHtml(t("Xem lịch sử thay đổi"))}</button>`
     : "";
   const editBtn = canEdit
     ? `<button class="button button-primary" type="button" id="btn-detail-edit">${escapeHtml(t("Chỉnh sửa"))}</button>`
@@ -631,7 +764,7 @@ export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi"
       const btn = $("#btn-load-audit-log");
       const box = $("#detail-audit-log");
       if (!box) return;
-      if (btn) { btn.disabled = true; btn.textContent = t("Đang tải log..."); }
+      if (btn) { btn.disabled = true; btn.textContent = t("Đang tải lịch sử..."); }
       try {
         const auditData = await api(`/api/audit?entityType=${encodeURIComponent(auditEntityType)}&entityId=${encodeURIComponent(recordId)}&page=1&pageSize=50`);
         const items = normalizeArray(auditData).filter((x) => String(getValue(x, "entityId")) === String(recordId));
@@ -639,7 +772,7 @@ export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi"
         if (btn) btn.style.display = "none";
       } catch (e) {
         box.innerHTML = `<div class="error-state" style="margin-top:12px">${escapeHtml(e.message || t("Không thể tải lịch sử thay đổi."))}</div>`;
-        if (btn) { btn.disabled = false; btn.textContent = t("Thử lại xem log"); }
+        if (btn) { btn.disabled = false; btn.textContent = t("Thử lại xem lịch sử"); }
       }
     });
   }

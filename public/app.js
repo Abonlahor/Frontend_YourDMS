@@ -12,6 +12,7 @@ import { renderAutomationPage } from "./js/views-automation.js";
 import { renderDynamicReportsPage } from "./js/views-dynamic-reports.js";
 import { renderDynamicMenuPage } from "./js/views-dynamic-menu.js";
 import {
+  collectDynamicPageCommands,
   collectDynamicReportCommands,
   findDynamicOwnerGroupId,
   getUniqueDynamicReportNavItems,
@@ -97,24 +98,26 @@ function renderNavigation() {
 function getQuickCommands() {
   const admin = isAdminUser();
   const mt = isMtEmployee();
-  const pageCmds = navigationGroups.flatMap((group) =>
-    group.items
-      .filter((item) => (!item.adminOnly || admin) && (!mt || item.mtAllowed) && isNavItemVisible(item, state.enabledModules))
-      .map((item) => ({
-        kind: "page",
-        id: item.id,
-        icon: item.icon,
-        label: item.label,
-        hint: group.label
-      }))
-  );
+  const pageCmds = shouldUseCustomDynamicNav(state.navigationTree)
+    ? collectDynamicPageCommands(state.navigationTree.items, { isAdmin: admin, enabledModules: state.enabledModules })
+    : navigationGroups.flatMap((group) =>
+      group.items
+        .filter((item) => (!item.adminOnly || admin) && (!mt || item.mtAllowed) && isNavItemVisible(item, state.enabledModules))
+        .map((item) => ({
+          kind: "page",
+          id: item.id,
+          icon: item.icon,
+          label: item.label,
+          hint: group.label
+        }))
+    );
   const dynReportCmds = state.navigationTree?.items
     ? collectDynamicReportCommands(state.navigationTree.items)
     : [];
   return [
     ...pageCmds,
     ...dynReportCmds,
-    { kind: "action", id: "open-theme-studio", icon: "🎨", label: "Đổi màu thương hiệu & Logo công ty", hint: "Thao tác nhanh" },
+    { kind: "action", id: "open-theme-studio", icon: "🎨", label: "Đổi màu thương hiệu & logo công ty", hint: "Thao tác nhanh" },
     ...(admin ? [{ kind: "page", id: "company-settings", icon: "⏱", label: "Cấu hình hủy đơn Sell-out & chốt kỳ doanh số", hint: "Thiết lập chính sách" }] : [])
   ];
 }
@@ -159,7 +162,7 @@ function setPage(id) {
   }
   const hasDynTree = shouldUseCustomDynamicNav(state.navigationTree);
   if (!isPageAllowedInCompany(id, { enabledModules: state.enabledModules, navigationTree: state.navigationTree })) {
-    toast("Công ty hiện tại chưa kích hoạt phân hệ này. Vui lòng bật trong Cấu hình công ty -> Phân hệ Module.", "error");
+    toast("Công ty hiện tại chưa kích hoạt phân hệ này. Vui lòng bật trong Cấu hình công ty -> Phân hệ module.", "error");
     id = "overview";
   }
   if (id !== "dynamic-report") {

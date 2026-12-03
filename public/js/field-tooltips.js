@@ -25,7 +25,7 @@ const FIELD_TOOLTIPS = {
   },
   status: {
     meaning: "Trạng thái xử lý hoặc vòng đời hiện tại của bản ghi.",
-    params: "Active/Inactive, Draft/PendingApproval/Approved/Rejected, Open/Confirmed/Cancelled...",
+    params: "Đang hoạt động, Ngưng hoạt động, Nháp, Chờ duyệt, Đã duyệt, Từ chối...",
     rules: "Chuyển đổi trạng thái tuân theo quy trình duyệt DOA hoặc quy tắc nghiệp vụ của từng chứng từ."
   },
   isActive: {
@@ -346,43 +346,43 @@ const FIELD_TOOLTIPS = {
     rules: "Tổng số lượng quy đổi (Số lượng xuất × Hệ số) không được vượt quá tồn khả dụng tại kho."
   },
   targetModel: {
-    meaning: "Đối tượng dữ liệu (Model) mà quy tắc tự động theo dõi và tác động theo chuẩn Odoo base.automation.",
-    params: "DmsOrder, Route, Outlet, OutletVisitPlan, WarehouseStock, CrmLead, Employee, WorkPlanRequest.",
-    rules: "Mỗi quy tắc gắn với 1 Model chính."
+    meaning: "Đối tượng dữ liệu mà quy tắc tự động theo dõi và tác động.",
+    params: "Đơn hàng bán, Tuyến bán hàng, Điểm bán, Kế hoạch viếng thăm, Tồn kho, Điểm bán tiềm năng, Nhân sự, Lịch công tác.",
+    rules: "Mỗi quy tắc gắn với 1 đối tượng chính."
   },
   triggerType: {
-    meaning: "Điều kiện kích hoạt quy tắc (Odoo Automated Action vs Scheduled Action ir.cron).",
-    params: "Scheduled (ir.cron), OnCreation, OnUpdate, OnCreationAndUpdate, OnTimeCondition.",
-    rules: "Scheduled/OnTimeCondition chạy theo lịch nền; OnCreation/OnUpdate kích hoạt theo sự kiện bản ghi."
+    meaning: "Điều kiện kích hoạt quy tắc tự động hoặc lịch chạy định kỳ.",
+    params: "Lịch chạy định kỳ, Khi tạo mới, Khi cập nhật, Theo điều kiện thời gian.",
+    rules: "Lịch chạy định kỳ thực thi tự động theo chu kỳ; các điều kiện còn lại kích hoạt theo sự kiện bản ghi."
   },
   intervalNumber: {
-    meaning: "Số lượng đơn vị thời gian giữa 2 lần chạy của Scheduled Action (ir.cron).",
-    params: "Số nguyên >= 1 (VD: 15 Phút, 1 Ngày).",
-    rules: "Kết hợp với Đơn vị lặp (Interval Unit) để tính NextRunAtUtc."
+    meaning: "Số lượng đơn vị thời gian giữa 2 lần chạy của lịch chạy định kỳ.",
+    params: "Số nguyên >= 1 (VD: 15 phút, 1 ngày).",
+    rules: "Kết hợp với đơn vị lặp để xác định lần chạy kế tiếp."
   },
   intervalUnit: {
-    meaning: "Đơn vị chu kỳ của Scheduled Action (ir.cron).",
-    params: "Minutes, Hours, Days, Weeks, Months.",
-    rules: "Minutes/Hours chạy lặp liên tục trong ngày; Days/Weeks/Months chạy theo RunAtTime."
+    meaning: "Đơn vị chu kỳ của lịch chạy định kỳ.",
+    params: "Phút, Giờ, Ngày, Tuần, Tháng.",
+    rules: "Phút/Giờ chạy lặp liên tục trong ngày; Ngày/Tuần/Tháng chạy theo giờ chạy đã cấu hình."
   },
   numberOfCalls: {
-    meaning: "Số lần chạy còn lại của job định kỳ theo chuẩn Odoo ir.cron.",
+    meaning: "Số lần chạy còn lại của lịch chạy định kỳ.",
     params: "-1 = lặp vô hạn; 1 = chạy 1 lần rồi tự tắt; N > 0 = giảm dần 1 sau mỗi lần chạy.",
-    rules: "Khi về 0, hệ thống tự chuyển IsActive = false và không chạy lại."
+    rules: "Khi về 0, quy tắc tự động tạm dừng và không chạy lại."
   },
   priority: {
-    meaning: "Độ ưu tiên thực thi khi nhiều Scheduled Action đến hạn cùng lúc.",
+    meaning: "Độ ưu tiên thực thi khi nhiều lịch chạy định kỳ đến hạn cùng lúc.",
     params: "Số nguyên 1..100 (1 = ưu tiên cao nhất).",
-    rules: "Scheduler xử lý theo thứ tự NextRunAtUtc và Priority."
+    rules: "Hệ thống xử lý theo thứ tự thời gian đến hạn và độ ưu tiên."
   },
   filterDomainJson: {
-    meaning: "Bộ lọc điều kiện (Odoo Domain JSON) xác định bản ghi thỏa mãn trước khi thực thi.",
-    params: "Chuỗi JSON (VD: {\"channel\":\"GT\",\"orderStatus\":\"Sent\"}).",
-    rules: "Để trống = áp dụng cho tất cả bản ghi hợp lệ của Model."
+    meaning: "Điều kiện lọc nâng cao xác định bản ghi thỏa mãn trước khi thực thi.",
+    params: "Cấu hình điều kiện lọc hợp lệ (tùy chọn).",
+    rules: "Để trống = áp dụng cho tất cả bản ghi hợp lệ của đối tượng đã chọn."
   },
   watchFields: {
-    meaning: "Danh sách tên trường theo dõi sự thay đổi khi Trigger là OnUpdate.",
-    params: "Chuỗi tên trường cách nhau dấu phẩy (VD: orderStatus,approvalStatus).",
+    meaning: "Danh sách trường theo dõi sự thay đổi khi kích hoạt theo cập nhật.",
+    params: "Tên các trường cách nhau bởi dấu phẩy.",
     rules: "Chỉ kích hoạt khi ít nhất 1 trường trong danh sách bị thay đổi."
   },
 

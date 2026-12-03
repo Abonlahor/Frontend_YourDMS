@@ -7,7 +7,7 @@ export const LAYOUT_PRESETS = [
   {
     id: "bento",
     name: "Bento Executive",
-    desc: "Bố cục chuẩn duy nhất: Sidebar thu gọn, Topbar logo/lệnh nhanh, Dashboard Bento & Card Grid"
+    desc: "Bố cục chuẩn duy nhất: thanh bên thu gọn, thanh trên có logo/lệnh nhanh, tổng quan và bảng dữ liệu"
   }
 ];
 
@@ -287,8 +287,8 @@ export function renderThemeControlsHtml(currentTheme) {
         <div class="bento-standard-banner">
           <span class="layout-mini-preview layout-mini-bento" aria-hidden="true"><i></i><i></i><i></i></span>
           <div class="theme-preset-meta">
-            <strong>Bento Executive (Chuẩn mặc định)</strong>
-            <small>${escapeHtml(t("Sidebar thu gọn, Topbar Logo & tìm nhanh lệnh, Dashboard lưới Bento và Card Grid."))}</small>
+            <strong>Bento Executive (chuẩn mặc định)</strong>
+            <small>${escapeHtml(t("Thanh bên thu gọn, thanh trên có logo & tìm nhanh lệnh, tổng quan dạng lưới."))}</small>
           </div>
           <span class="badge badge-info">Đã chuẩn hóa</span>
         </div>
@@ -441,7 +441,7 @@ export function openThemeStudioModal() {
               : "Bạn đang xem trước cục bộ. Cần quyền admin / settings để lưu đồng bộ cho toàn công ty."))}</small>
         </div>
       </div>
-      ${!groupView ? `<div class="theme-section" id="studio-logo-section"><div class="theme-section-title">Biểu tượng / Logo riêng của công ty</div>${renderLogoPickerHtml(draftLogoUrl, "studioLogoUrl")}</div>` : ""}
+      ${!groupView ? `<div class="theme-section" id="studio-logo-section"><div class="theme-section-title">Biểu tượng / logo riêng của công ty</div>${renderLogoPickerHtml(draftLogoUrl, "studioLogoUrl")}</div>` : ""}
       <div id="theme-studio-controls">${renderThemeControlsHtml(initialTheme)}</div>
       <div class="form-error" id="modal-error"></div>
       <div class="modal-actions">
@@ -492,7 +492,7 @@ export function openThemeStudioModal() {
         return;
       }
       btn.disabled = true;
-      btn.textContent = "Đang lưu...";
+      btn.textContent = t("Đang lưu...");
       try {
         const updated = await api("/api/dms/company-settings/theme", {
           method: "PUT",

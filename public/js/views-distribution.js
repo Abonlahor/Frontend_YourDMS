@@ -200,7 +200,7 @@ async function renderDistributors(content) {
       <label class="field">Mã NPP *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"}></label>
       <label class="field">Tên NPP *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
       <label class="field">Mã số thuế<input name="taxNumber" value="${escapeHtml(row?.taxNumber || "")}"></label>
-      <label class="field">Trạng thái<select name="status"><option value="Active" ${(row?.status || "Active") === "Active" ? "selected" : ""}>Active</option><option value="Inactive" ${row?.status === "Inactive" ? "selected" : ""}>Inactive</option></select></label>
+      <label class="field">Trạng thái<select name="status"><option value="Active" ${(row?.status || "Active") === "Active" ? "selected" : ""}>Đang hoạt động</option><option value="Inactive" ${row?.status === "Inactive" ? "selected" : ""}>Ngưng hoạt động</option></select></label>
       <label class="field">Tỉnh/thành (mới)<select name="provinceCode" id="df-prov">${selectOptionsHtml(provs, row?.provinceCode || "", "Chọn tỉnh/thành", "code", (p) => p.name)}</select></label>
       <label class="field">Phường/xã (mới)<select name="wardCode" id="df-ward" disabled><option value="">Chọn tỉnh/thành trước</option></select></label>
       <label class="field full">Địa chỉ chi tiết<input name="address" value="${escapeHtml(row?.address || "")}" placeholder="Số nhà, tên đường..."></label>
@@ -334,19 +334,46 @@ async function renderChains(content) {
 // 3. TERRITORIES (Vùng -> Miền -> Địa bàn, GT & MT)
 async function renderTerritories(content) {
   setBreadcrumbs("Địa bàn (vùng / miền / địa bàn)");
-  const tabs = [{ label: "Vùng", value: "Vùng" }, { label: "Miền", value: "Miền" }, { label: "Địa bàn", value: "Địa bàn" }];
-  if (!["Vùng", "Miền", "Địa bàn"].includes(state.territoryTab)) state.territoryTab = "Vùng";
-  content.innerHTML = `${pageHeading("Cây địa bàn 3 cấp", "Vùng → Miền → Địa bàn. GT: 1 địa bàn = 1 NPP; MT: gắn chuỗi (chain).", `<button class="button button-primary" id="btn-create-terr" type="button">＋ Thêm ${escapeHtml(state.territoryTab)}</button>`)}${renderTabs(tabs, state.territoryTab)}<div id="terr-region">${loadingPanel()}</div>`;
+  const tabs = [
+    { label: "Vùng", value: "Vùng" },
+    { label: "Miền", value: "Miền" },
+    { label: "Địa bàn", value: "Địa bàn" },
+    { label: "Phân công phường (NV)", value: "ward-assignments" }
+  ];
+  if (!["Vùng", "Miền", "Địa bàn", "ward-assignments"].includes(state.territoryTab)) state.territoryTab = "Vùng";
+  const isWardAssignTab = state.territoryTab === "ward-assignments";
+  const addBtnText = isWardAssignTab ? "＋ Phân công phường cho nhân viên" : `＋ Thêm ${state.territoryTab.toLowerCase()}`;
+  content.innerHTML = `${pageHeading("Cây địa bàn 3 cấp & phân công phường", "Vùng → Miền → Địa bàn. GT: 1 địa bàn = 1 NPP; MT: gắn chuỗi. Phân công phường cho nhân viên chỉ chọn từ các phường của NPP.", `<button class="button button-primary" id="btn-create-terr" type="button">${escapeHtml(addBtnText)}</button>`)}${renderTabs(tabs, state.territoryTab)}<div id="terr-region">${loadingPanel()}</div>`;
   const region = $("#terr-region");
 
   async function load() {
     try {
       const all = normalizeArray(await api("/api/dms/territories"));
       state.allTerritories = all;
+      if (isWardAssignTab) {
+        const waRows = normalizeArray(await api("/api/dms/ward-assignments"));
+        state.pageData = waRows;
+        const drawWa = () => renderDataTable(region, {
+          rows: state.pageData, search: state.search,
+          onSearch: (v, cb) => { state.search = v; drawWa(); cb(); },
+          columns: [
+            ["distributorName", "Nhà phân phối"],
+            ["employeeName", "Nhân viên"],
+            ["provinceName", "Tỉnh/thành"],
+            ["wardName", "Phường/xã"],
+            ["wardCode", "Mã phường"],
+            ["salesAreaName", "Địa bàn bán hàng"],
+            ["isActive", "Trạng thái"]
+          ],
+          actions: [{ id: "delete-wa", label: "Gỡ phân công", danger: true }]
+        });
+        drawWa();
+        return;
+      }
       const rows = all.filter((x) => x.level === state.territoryTab);
       state.pageData = rows;
       const cols = state.territoryTab === "Địa bàn"
-        ? [["code", "Mã"], ["name", "Tên địa bàn"], ["channel", "Kênh"], ["province", "Tỉnh/Thành"], ["ward", "Phường/Xã"], ["isActive", "Trạng thái"], ["effectiveFrom", "Từ ngày"]]
+        ? [["code", "Mã"], ["name", "Tên địa bàn"], ["channel", "Kênh"], ["province", "Tỉnh/thành"], ["ward", "Phường/xã"], ["isActive", "Trạng thái"], ["effectiveFrom", "Từ ngày"]]
         : [["code", "Mã"], ["name", "Tên"], ["channel", "Kênh"], ["isActive", "Trạng thái"], ["effectiveFrom", "Từ ngày"], ["effectiveTo", "Đến ngày"]];
       const draw = () => renderDataTable(region, {
         rows: state.pageData, search: state.search,
@@ -356,6 +383,79 @@ async function renderTerritories(content) {
       });
       draw();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+  }
+
+  async function openWardAssignForm() {
+    const [dists, emps, terrs] = await Promise.all([
+      api("/api/dms/distributors").catch(() => []),
+      api("/api/dms/employees?channel=GT").catch(() => []),
+      api("/api/dms/territories?level=Địa bàn&channel=GT").catch(() => [])
+    ]);
+    const distList = normalizeArray(dists);
+    const empList = normalizeArray(emps);
+    const areaList = normalizeArray(terrs);
+    showModal(
+      "Phân công phường bán hàng cho nhân viên",
+      "Chỉ được phân công các phường/xã nằm trong địa bàn phân phối của NPP được chọn.",
+      `<form id="wa-form"><div class="form-grid">
+        <label class="field">Nhà phân phối (GT) *<select name="distributorId" id="wa-dist" required>${selectOptionsHtml(distList, "", "Chọn NPP")}</select></label>
+        <label class="field">Nhân viên phụ trách (SR/SS) *<select name="employeeId" id="wa-emp" required>${selectOptionsHtml(empList, "", "Chọn nhân viên", "id", (e) => `${e.fullName} (${e.dmsRole || "NV"})`)}</select></label>
+        <label class="field full">Tên khu vực bán hàng (tùy chọn)<input name="salesAreaName" placeholder="VD: Cụm phường trung tâm"></label>
+        <div class="field full"><span>Phường/Xã thuộc địa bàn NPP *</span><div id="wa-wards-box" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px"><div class="empty-state">Chọn NPP trước để tải phường/xã của NPP.</div></div></div>
+      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu phân công</button></div></form>`,
+      true
+    );
+
+    const syncNppWards = () => {
+      const distId = $("#wa-dist")?.value || "";
+      const box = $("#wa-wards-box");
+      if (!box) return;
+      if (!distId) {
+        box.innerHTML = `<div class="empty-state">Chọn NPP trước để tải phường/xã của NPP.</div>`;
+        return;
+      }
+      const nppAreas = areaList.filter((a) => String(a.distributorId || "") === String(distId) && a.isActive !== false);
+      const wardItems = [];
+      const seen = new Set();
+      for (const area of nppAreas) {
+        const codes = Array.isArray(area.wardCodes) && area.wardCodes.length ? area.wardCodes : (area.wardCode ? [area.wardCode] : []);
+        const names = Array.isArray(area.wardNames) ? area.wardNames : [];
+        codes.forEach((code, idx) => {
+          const key = String(code || "").trim();
+          if (!key || seen.has(key)) return;
+          seen.add(key);
+          wardItems.push({ code: key, name: names[idx] || area.ward || key, areaName: area.name || area.code });
+        });
+      }
+      if (!wardItems.length) {
+        box.innerHTML = `<div class="empty-state">NPP này chưa có địa bàn phường/xã nào đang hoạt động.</div>`;
+        return;
+      }
+      box.innerHTML = `<div class="switch-grid">${wardItems.map((w) => `<label class="switch-card"><input type="checkbox" name="waWardCodes" value="${escapeHtml(w.code)}"><div><strong>${escapeHtml(w.name)} (${escapeHtml(w.code)})</strong><small>${escapeHtml(w.areaName)}</small></div></label>`).join("")}</div>`;
+    };
+    $("#wa-dist")?.addEventListener("change", syncNppWards);
+
+    $("#wa-form")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData(ev.currentTarget);
+      const wardCodes = $$("#wa-wards-box input[name='waWardCodes']:checked").map((x) => x.value);
+      if (!wardCodes.length) {
+        $("#modal-error").textContent = "Vui lòng chọn ít nhất một phường/xã.";
+        return;
+      }
+      try {
+        await api("/api/dms/ward-assignments", {
+          method: "POST",
+          body: {
+            distributorId: fd.get("distributorId"),
+            employeeId: fd.get("employeeId"),
+            wardCodes,
+            salesAreaName: fd.get("salesAreaName") || null
+          }
+        });
+        closeModal(); toast("Đã lưu phân công phường bán hàng cho nhân viên.", "success"); load();
+      } catch (e) { $("#modal-error").textContent = e.message; }
+    });
   }
 
   async function openTerrForm(row = null) {
@@ -386,10 +486,10 @@ async function renderTerritories(content) {
       ${!isRegion ? `<label class="field">Cấp cha (${escapeHtml(parentLevel)}) *<select name="parentId" id="tf-parent" required>${selectOptionsHtml(parentsForChannel(initialChannel), row?.parentId, `Chọn ${parentLevel}`, "id", (t) => `${t.name} (${t.channel})`)}</select></label>` : ""}
       ${isRegion ? `<label class="field" id="tf-chain-wrap">Hệ thống chuỗi (MT)<select name="chainId" id="tf-chain">${selectOptionsHtml(normalizeArray(chains), row?.chainId, "Chọn chuỗi")}</select></label>` : ""}
       ${isArea ? `<label class="field" id="tf-dist-wrap">Nhà phân phối (GT)<select name="distributorId" id="tf-dist">${selectOptionsHtml(normalizeArray(dists), row?.distributorId, "Chọn NPP")}</select></label>` : ""}
-      <label class="field">Nhân sự quản lý<select name="managerId">${selectOptionsHtml(normalizeArray(emps), row?.managerId, "Chọn quản lý", "id", (e) => `${e.fullName} (${e.dmsRole || "Role"})`)}</select></label>
+      <label class="field">Nhân sự quản lý<select name="managerId">${selectOptionsHtml(normalizeArray(emps), row?.managerId, "Chọn quản lý", "id", (e) => `${e.fullName} (${e.dmsRole || "NV"})`)}</select></label>
       ${isArea ? `
-        <label class="field">Tỉnh/Thành (34 tỉnh) *<select name="provinceCode" id="tf-prov" required>${selectOptionsHtml(normalizeArray(provs), row?.provinceCode, "Chọn tỉnh/thành", "code", (p) => p.name)}</select></label>
-        <div class="field full"><span>${escapeHtml(t("Phường/Xã (chọn ít nhất 1 phường/xã) *"))}</span><div id="tf-wards-box" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px"><div class="empty-state">${escapeHtml(t("Chọn tỉnh/thành trước"))}</div></div></div>
+        <label class="field">Tỉnh/thành (34 tỉnh) *<select name="provinceCode" id="tf-prov" required>${selectOptionsHtml(normalizeArray(provs), row?.provinceCode, "Chọn tỉnh/thành", "code", (p) => p.name)}</select></label>
+        <div class="field full"><span>${escapeHtml(t("Phường/xã (chọn ít nhất 1 phường/xã) *"))}</span><div id="tf-wards-box" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px"><div class="empty-state">${escapeHtml(t("Chọn tỉnh/thành trước"))}</div></div></div>
       ` : ""}
       <label class="field">Từ ngày *<input name="effectiveFrom" type="date" value="${escapeHtml((row?.effectiveFrom || today).slice(0, 10))}" required></label>
       <label class="field">Đến ngày<input name="effectiveTo" type="date" value="${escapeHtml((row?.effectiveTo || "").slice(0, 10))}"></label>
@@ -495,12 +595,17 @@ async function renderTerritories(content) {
     });
   }
 
-  $("#btn-create-terr").addEventListener("click", () => openTerrForm());
+  $("#btn-create-terr").addEventListener("click", () => isWardAssignTab ? openWardAssignForm() : openTerrForm());
   region.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
     const { rowAction, id } = btn.dataset;
     const row = state.pageData.find((x) => String(x.id) === String(id));
+    if (rowAction === "delete-wa") {
+      if (!confirm(t("Gỡ phân công phường này khỏi nhân viên?"))) return;
+      try { await api(`/api/dms/ward-assignments/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("Đã gỡ phân công phường.", "success"); load(); } catch (e) { toast(e.message, "error"); }
+      return;
+    }
     if (rowAction === "detail" && row) {
       const children = (state.allTerritories || []).filter((t) => String(t.parentId) === String(row.id));
       const childHtml = children.length
@@ -585,10 +690,10 @@ async function renderRoutes(content) {
       <label class="field" id="rf-dist-wrap">NPP (GT)<select name="distributorId" id="rf-dist" ${isEdit ? "disabled" : ""}>${selectOptionsHtml(normalizeArray(dists), row?.distributorId, "Theo địa bàn / chọn NPP")}</select></label>
       <label class="field" id="rf-chain-wrap">Chuỗi (MT)<select name="chainId" id="rf-chain" ${isEdit ? "disabled" : ""}>${selectOptionsHtml(normalizeArray(chains), row?.chainId, "Theo địa bàn / chọn chuỗi")}</select></label>
       <label class="field">Nhân sự phụ trách<select name="employeeId" id="rf-emp">${selectOptionsHtml(empsForCh(initialCh), row?.employeeId, "Chọn nhân sự", "id", (e) => `${e.fullName} (${e.businessChannel || ""})`)}</select></label>
-      <label class="field">Điểm bắt đầu (Start location)<input name="startLocation" id="rf-start" value="${escapeHtml(row?.startLocation || "")}" placeholder="Ví dụ: Kho trung tâm / Văn phòng"></label>
-      <label class="field">Điểm kết thúc (End location)<input name="endLocation" id="rf-end" value="${escapeHtml(row?.endLocation || "")}" placeholder="Ví dụ: Điểm cuối tuyến / Kho"></label>
+      <label class="field">Điểm bắt đầu<input name="startLocation" id="rf-start" value="${escapeHtml(row?.startLocation || "")}" placeholder="Ví dụ: Kho trung tâm / Văn phòng"></label>
+      <label class="field">Điểm kết thúc<input name="endLocation" id="rf-end" value="${escapeHtml(row?.endLocation || "")}" placeholder="Ví dụ: Điểm cuối tuyến / Kho"></label>
       <label class="field">Sai số GPS cho phép (m)<input name="allowedGpsRadiusMeters" type="number" min="0" value="${row?.allowedGpsRadiusMeters ?? ""}" placeholder="Để trống = kế thừa theo kênh GT/MT"></label>
-      <label class="field">Chu kỳ<select name="cycleType" id="rf-cycle"><option value="" ${!row?.cycleType ? "selected" : ""}>Không lặp (1 lần theo lịch)</option><option value="Weekly" ${row?.cycleType === "Weekly" ? "selected" : ""}>Weekly (Hàng tuần)</option><option value="Biweekly" ${row?.cycleType === "Biweekly" ? "selected" : ""}>Biweekly (2 tuần/lần)</option><option value="Monthly" ${row?.cycleType === "Monthly" ? "selected" : ""}>Monthly (Hàng tháng)</option></select></label>
+      <label class="field">Chu kỳ<select name="cycleType" id="rf-cycle"><option value="" ${!row?.cycleType ? "selected" : ""}>Không lặp (1 lần theo lịch)</option><option value="Weekly" ${row?.cycleType === "Weekly" ? "selected" : ""}>Hàng tuần</option><option value="Biweekly" ${row?.cycleType === "Biweekly" ? "selected" : ""}>2 tuần/lần</option><option value="Monthly" ${row?.cycleType === "Monthly" ? "selected" : ""}>Hàng tháng</option></select></label>
       <label class="field">Từ ngày<input name="effectiveFrom" type="date" value="${escapeHtml((row?.effectiveFrom || today).slice(0, 10))}"></label>
       <label class="field">Đến ngày<input name="effectiveTo" type="date" value="${escapeHtml((row?.effectiveTo || "").slice(0, 10))}"></label>
     </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`, true);
@@ -715,13 +820,14 @@ async function renderRoutes(content) {
           ? `${detail.effectiveGpsRadiusMeters} m (Kế thừa kênh ${detail.channel || "GT/MT"})`
           : "Chưa cấu hình";
 
+      const freqLabels = { Weekly: "Hàng tuần", Biweekly: "2 tuần/lần", Monthly: "Hàng tháng" };
       const outletRows = outlets.map((o, idx) => `
         <tr>
           <td>${o.sequenceOrder ?? (idx + 1)}</td>
           <td><strong>${escapeHtml(o.code || o.outletCode || "—")}</strong></td>
           <td>${escapeHtml(o.name || o.outletName || "—")}</td>
           <td>${escapeHtml(o.address || "—")}</td>
-          <td>${escapeHtml(o.frequencyType || "Chưa gán MCP")}</td>
+          <td>${escapeHtml(t(freqLabels[o.frequencyType] || o.frequencyType || "Chưa gán MCP"))}</td>
           <td>${o.visitsPerPeriod != null ? escapeHtml(String(o.visitsPerPeriod)) : "—"}</td>
           <td>${escapeHtml(o.preferredDays || "—")}</td>
         </tr>
@@ -729,15 +835,15 @@ async function renderRoutes(content) {
 
       const extraHtml = `
         <div class="detail-section">
-          <div class="detail-section-title"><span>Lộ trình & Sai số GPS</span></div>
+          <div class="detail-section-title"><span>Lộ trình &amp; sai số GPS</span></div>
           <div class="detail-route-banner">
-            <div class="detail-route-stat"><small>Điểm bắt đầu (Start)</small><strong>${escapeHtml(detail.startLocation || "Chưa cấu hình")}</strong></div>
-            <div class="detail-route-stat"><small>Điểm kết thúc (End)</small><strong>${escapeHtml(detail.endLocation || "Chưa cấu hình")}</strong></div>
+            <div class="detail-route-stat"><small>Điểm bắt đầu</small><strong>${escapeHtml(detail.startLocation || "Chưa cấu hình")}</strong></div>
+            <div class="detail-route-stat"><small>Điểm kết thúc</small><strong>${escapeHtml(detail.endLocation || "Chưa cấu hình")}</strong></div>
             <div class="detail-route-stat"><small>Sai số GPS cho phép</small><strong>${escapeHtml(gpsLabel)}</strong></div>
           </div>
         </div>
         <div class="detail-section">
-          <div class="detail-section-title"><span>Khách hàng & Tần suất viếng thăm (MCP)</span><span class="badge">${outlets.length} điểm bán</span></div>
+          <div class="detail-section-title"><span>Khách hàng &amp; tần suất viếng thăm (MCP)</span><span class="badge">${outlets.length} điểm bán</span></div>
           ${outlets.length
             ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>STT</th><th>Mã ĐB</th><th>Khách hàng</th><th>Địa chỉ</th><th>Tần suất</th><th>Số lần/kỳ</th><th>Ngày ưu tiên</th></tr></thead><tbody>${outletRows}</tbody></table></div>`
             : `<div style="color:var(--muted);font-size:13px">Chưa gắn khách hàng / tần suất viếng thăm cho tuyến này.</div>`}
@@ -756,22 +862,34 @@ async function renderRoutes(content) {
         api(`/api/dms/routes/${encodeURIComponent(id)}/outlets`).catch(() => []),
         api(`/api/dms/outlets?channel=${encodeURIComponent(row.channel)}&page=1&pageSize=200`).catch(() => [])
       ]);
-      const assignedMap = new Map(normalizeArray(assigned).map((x) => [String(x.outletId), x.sequenceOrder]));
+      const assignedMap = new Map(normalizeArray(assigned).map((x) => [String(x.outletId), x]));
       const items = normalizeArray(allOutlets);
-      showModal(`Gán điểm bán vào tuyến: ${row.name}`, `Chỉ hiển thị điểm bán thuộc kênh ${row.channel}.`, `<form id="ro-form"><div style="max-height:360px;overflow:auto;display:grid;gap:8px">${items.map((o, i) => {
-        const checked = assignedMap.has(String(o.id));
-        const seq = assignedMap.get(String(o.id)) ?? i + 1;
-        return `<div class="line-item-row cols-2-check"><label class="check-inline"><input type="checkbox" class="ro-chk" value="${escapeHtml(o.id)}" ${checked ? "checked" : ""}><span>${escapeHtml(o.name)} (${escapeHtml(o.code)})</span></label><input type="number" class="ro-seq" data-oid="${escapeHtml(o.id)}" value="${seq}" min="1" placeholder="Thứ tự"></div>`;
+      showModal(`Gán điểm bán & tần suất trên tuyến: ${row.name}`, `Chỉ hiển thị điểm bán thuộc kênh ${row.channel}. Tần suất lưu trực tiếp trên tuyến để tính lịch hôm nay động.`, `<form id="ro-form"><div style="max-height:380px;overflow:auto;display:grid;gap:8px">${items.map((o, i) => {
+        const cur = assignedMap.get(String(o.id));
+        const checked = Boolean(cur);
+        const seq = cur?.sequenceOrder ?? i + 1;
+        const freq = cur?.frequencyType || row.cycleType || "Weekly";
+        const days = cur?.preferredDays || "1";
+        return `<div class="line-item-row" style="grid-template-columns:2fr 80px 120px 110px;gap:8px;align-items:center">
+          <label class="check-inline"><input type="checkbox" class="ro-chk" value="${escapeHtml(o.id)}" ${checked ? "checked" : ""}><span>${escapeHtml(o.name)} (${escapeHtml(o.code)})</span></label>
+          <input type="number" class="ro-seq" data-oid="${escapeHtml(o.id)}" value="${seq}" min="1" title="Thứ tự">
+          <select class="ro-freq" data-oid="${escapeHtml(o.id)}"><option value="Weekly" ${freq === "Weekly" ? "selected" : ""}>Hàng tuần</option><option value="Biweekly" ${freq === "Biweekly" ? "selected" : ""}>2 tuần/lần</option><option value="Monthly" ${freq === "Monthly" ? "selected" : ""}>Hàng tháng</option></select>
+          <input type="text" class="ro-days" data-oid="${escapeHtml(o.id)}" value="${escapeHtml(days)}" placeholder="VD: 1,3,5" title="Thứ ưu tiên (0=CN,1=T2..6=T7) hoặc ngày">
+        </div>`;
       }).join("") || `<div class="empty-state">Không có điểm bán kênh ${escapeHtml(row.channel)}.</div>`}</div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu danh sách</button></div></form>`, true);
       $("#ro-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const outlets = $$("#ro-form .ro-chk:checked").map((chk) => {
-          const seqInput = $(`#ro-form .ro-seq[data-oid="${chk.value}"]`);
-          return { outletId: chk.value, sequenceOrder: Number(seqInput?.value || 1) };
+          const oid = chk.value;
+          const seqInput = $(`#ro-form .ro-seq[data-oid="${oid}"]`);
+          const freqVal = $(`#ro-form .ro-freq[data-oid="${oid}"]`)?.value || "Weekly";
+          const daysVal = $(`#ro-form .ro-days[data-oid="${oid}"]`)?.value?.trim() || "1";
+          const visitsCount = daysVal.split(",").map((x) => x.trim()).filter(Boolean).length || 1;
+          return { outletId: oid, sequenceOrder: Number(seqInput?.value || 1), frequencyType: freqVal, visitsPerPeriod: visitsCount, preferredDays: daysVal };
         });
         try {
           await api(`/api/dms/routes/${encodeURIComponent(id)}/outlets`, { method: "PUT", body: { outlets } });
-          closeModal(); toast("Đã cập nhật điểm bán trên tuyến.", "success");
+          closeModal(); toast("Đã cập nhật điểm bán & tần suất trên tuyến.", "success");
         } catch (e) { $("#modal-error").textContent = e.message; }
       });
     }
@@ -798,13 +916,23 @@ async function renderOutlets(content) {
       const res = await api(endpoint);
       state.pageData = normalizeArray(res);
       state.total = Number(res?.total ?? state.pageData.length);
+      const OUTLET_TYPE_OPTIONS = [
+        { value: "Retail", label: "Cửa hàng bán lẻ" },
+        { value: "ModernTrade", label: "Siêu thị / chuỗi hiện đại" },
+        { value: "Wholesale", label: "Đại lý bán buôn" },
+        { value: "Pharmacy", label: "Nhà thuốc" },
+        { value: "Restaurant", label: "Nhà hàng / quán ăn" },
+        { value: "Other", label: "Khác" }
+      ];
+      const outletTypeLabels = Object.fromEntries(OUTLET_TYPE_OPTIONS.map((x) => [x.value, x.label]));
       const draw = () => renderDataTable(region, {
         rows: state.pageData, search: state.search, paginated: true, pageNumber: state.pageNumber, pageSize: state.pageSize, total: state.total,
+        onPageChange: (p) => { state.pageNumber = p; load(); },
         onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; load(); },
         onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
         onSortChange: () => { state.pageNumber = 1; load(); },
         toolbarHtml: `${state.tab === "official" ? `<select id="out-ch" class="filter-control"><option value="">Tất cả kênh</option><option value="GT" ${ch === "GT" ? "selected" : ""}>GT</option><option value="MT" ${ch === "MT" ? "selected" : ""}>MT</option></select>` : ""}${dataTransferButtonsHtml("outlets")}`,
-        columns: [["code", "Mã"], ["name", "Tên điểm bán"], ["channel", "Kênh"], ["outletType", "Loại"], ["approvalStatus", "Duyệt"], ["status", "Trạng thái"], ["phone", "Điện thoại"]],
+        columns: [["code", "Mã"], ["name", "Tên điểm bán"], ["channel", "Kênh"], ["outletType", "Loại", (r) => escapeHtml(t(outletTypeLabels[r.outletType] || r.outletType || "—"))], ["approvalStatus", "Duyệt"], ["status", "Trạng thái"], ["phone", "Điện thoại"]],
         actions: (r) => state.tab === "drafts"
           ? [{ id: "detail", label: "Chi tiết" }, ...(r.approvalStatus === "Draft" || r.approvalStatus === "Rejected" ? [{ id: "submit-doa", label: "Gửi duyệt DOA" }] : []), { id: "delete", label: "Xóa", danger: true }]
           : [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
@@ -840,13 +968,21 @@ async function renderOutlets(content) {
       <label class="field">Mã điểm bán *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"}></label>
       <label class="field">Tên điểm bán *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
       <label class="field">Kênh *<select name="channel" id="of-ch" ${isEdit ? "disabled" : ""}><option value="GT" ${chVal === "GT" ? "selected" : ""}>GT</option><option value="MT" ${chVal === "MT" ? "selected" : ""}>MT</option></select></label>
-      <label class="field">Loại điểm bán<select name="outletType">${staticOptionsHtml(["Retail", "ModernTrade", "Wholesale", "Pharmacy", "Restaurant", "Other"], row?.outletType || "Retail")}</select></label>
+      <label class="field">Loại điểm bán<select name="outletType">${staticOptionsHtml([
+        { value: "Retail", label: "Cửa hàng bán lẻ" },
+        { value: "ModernTrade", label: "Siêu thị / chuỗi hiện đại" },
+        { value: "Wholesale", label: "Đại lý bán buôn" },
+        { value: "Pharmacy", label: "Nhà thuốc" },
+        { value: "Restaurant", label: "Nhà hàng / quán ăn" },
+        { value: "Other", label: "Khác" }
+      ], row?.outletType || "Retail")}</select></label>
       <label class="field" id="of-dist-wrap">Nhà phân phối (GT)<select name="distributorId" id="of-dist">${selectOptionsHtml(normalizeArray(dists), row?.distributorId || "", "Chọn NPP")}</select></label>
       <label class="field" id="of-chain-wrap">Hệ thống chuỗi (MT)<select name="chainId" id="of-chain">${selectOptionsHtml(normalizeArray(chains), row?.chainId || "", "Chọn chuỗi")}</select></label>
       <label class="field">Địa bàn<select name="territoryId" id="of-terr">${selectOptionsHtml(terrsFor(chVal, row?.distributorId || ""), row?.territoryId || "", "Chọn địa bàn", "id", (t) => `${t.name} (${t.channel})`)}</select></label>
       <label class="field">Tuyến bán hàng<select name="routeId" id="of-route">${selectOptionsHtml(routesFor(chVal), row?.routeId || "", "Chọn tuyến", "id", (r) => `${r.name} (${r.channel})`)}</select></label>
-      <label class="field">Nhân sự phụ trách<select name="salesRepresentativeId" id="of-sr">${selectOptionsHtml(empsFor(chVal), row?.salesRepresentativeId || "", "Chọn nhân sự", "id", (e) => `${e.fullName} (${e.dmsRole || ""})`)}</select></label>
-      <label class="field">Tần suất viếng thăm<select name="visitFrequencyType" id="of-freq"><option value="" ${!existingPlan ? "selected" : ""}>Chưa thiết lập</option><option value="Weekly" ${existingPlan?.frequencyType === "Weekly" ? "selected" : ""}>Weekly (Hàng tuần)</option><option value="Biweekly" ${existingPlan?.frequencyType === "Biweekly" ? "selected" : ""}>Biweekly (2 tuần/lần)</option><option value="Monthly" ${existingPlan?.frequencyType === "Monthly" ? "selected" : ""}>Monthly (Hàng tháng)</option></select></label>
+      <label class="field">Nhân sự phụ trách<select name="salesRepresentativeId" id="of-sr">${selectOptionsHtml(empsFor(chVal), row?.salesRepresentativeId || "", "Tự gán theo phường hoặc chọn nhân sự", "id", (e) => `${e.fullName} (${e.dmsRole || ""})`)}</select></label>
+      <div class="field full" id="of-sr-auto-hint" style="margin-top:-6px;font-size:12px;color:var(--muted)" hidden></div>
+      <label class="field">Tần suất viếng thăm<select name="visitFrequencyType" id="of-freq"><option value="" ${!existingPlan ? "selected" : ""}>Chưa thiết lập</option><option value="Weekly" ${existingPlan?.frequencyType === "Weekly" ? "selected" : ""}>Hàng tuần</option><option value="Biweekly" ${existingPlan?.frequencyType === "Biweekly" ? "selected" : ""}>2 tuần/lần</option><option value="Monthly" ${existingPlan?.frequencyType === "Monthly" ? "selected" : ""}>Hàng tháng</option></select></label>
       <div class="field full" id="of-visit-days-wrap" ${!existingPlan ? "hidden" : ""}><span>Ngày ưu tiên viếng thăm</span><div id="of-visit-days" class="variant-chip-group"></div></div>
       <label class="field">Số điện thoại<input name="phone" value="${escapeHtml(row?.phone || "")}"></label>
       <label class="field">Ngày sinh đại diện<input name="representativeBirthDate" type="date" value="${escapeHtml((row?.representativeBirthDate || "").slice(0, 10))}"></label>
@@ -855,8 +991,8 @@ async function renderOutlets(content) {
       <label class="field">Phường/xã (mới)<select name="wardCode" id="of-ward"><option value="">Chọn phường/xã</option></select></label>
       <label class="field full">Địa chỉ hiện tại<input name="address" value="${escapeHtml(row?.address || "")}"></label>
       <label class="field full">Địa chỉ cũ (đối chiếu)<input name="oldAddress" value="${escapeHtml(row?.oldAddress || "")}"></label>
-      <label class="field">Vĩ độ (latitude)<input name="latitude" type="number" step="any" value="${escapeHtml(row?.latitude ?? "")}"></label>
-      <label class="field">Kinh độ (longitude)<input name="longitude" type="number" step="any" value="${escapeHtml(row?.longitude ?? "")}"></label>
+      <label class="field">Vĩ độ<input name="latitude" type="number" step="any" value="${escapeHtml(row?.latitude ?? "")}"></label>
+      <label class="field">Kinh độ<input name="longitude" type="number" step="any" value="${escapeHtml(row?.longitude ?? "")}"></label>
     </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`, true);
 
     bindChannelTargets($("#of-ch"), {
@@ -880,8 +1016,43 @@ async function renderOutlets(content) {
       if ($("#of-route")) $("#of-route").innerHTML = selectOptionsHtml(rList, rList.some((x) => String(x.id) === curRoute) ? curRoute : "", "Chọn tuyến", "id", (r) => `${r.name} (${r.channel})`);
       if ($("#of-sr")) $("#of-sr").innerHTML = selectOptionsHtml(eList, eList.some((x) => String(x.id) === curSr) ? curSr : "", "Chọn nhân sự", "id", (e) => `${e.fullName} (${e.dmsRole || ""})`);
     };
-    $("#of-ch")?.addEventListener("change", syncOutletChannelRefs);
-    $("#of-dist")?.addEventListener("change", syncOutletChannelRefs);
+    const resolveSrByWardPreview = async () => {
+      const hintEl = $("#of-sr-auto-hint");
+      const srEl = $("#of-sr");
+      const ch = $("#of-ch")?.value || chVal;
+      const distId = $("#of-dist")?.value || "";
+      const wardCode = $("#of-ward")?.value || "";
+      if (isEdit || ch !== "GT" || !distId || !wardCode) {
+        if (hintEl) hintEl.hidden = true;
+        return;
+      }
+      try {
+        const res = await api(`/api/dms/employees/resolve-by-ward?distributorId=${encodeURIComponent(distId)}&wardCode=${encodeURIComponent(wardCode)}`);
+        if (res?.assigned && res.employeeId && srEl) {
+          srEl.value = res.employeeId;
+          srEl.dataset.autoAssigned = "1";
+          if (hintEl) {
+            hintEl.hidden = false;
+            hintEl.textContent = `✓ Tự động gán phụ trách theo phường: ${res.employeeName || ""}${res.salesAreaName ? ` (${res.salesAreaName})` : ""}.`;
+          }
+        } else {
+          if (srEl && srEl.dataset.autoAssigned === "1") {
+            srEl.value = "";
+            srEl.dataset.autoAssigned = "0";
+          }
+          if (hintEl) {
+            hintEl.hidden = false;
+            hintEl.textContent = "ℹ Phường này chưa phân công nhân viên — địa bàn trống (có thể để trống hoặc tự chọn nhân viên).";
+          }
+        }
+      } catch {
+        if (hintEl) hintEl.hidden = true;
+      }
+    };
+    $("#of-sr")?.addEventListener("change", (ev) => { ev.target.dataset.autoAssigned = "0"; });
+    $("#of-ch")?.addEventListener("change", () => { syncOutletChannelRefs(); resolveSrByWardPreview(); });
+    $("#of-dist")?.addEventListener("change", () => { syncOutletChannelRefs(); resolveSrByWardPreview(); });
+    $("#of-ward")?.addEventListener("change", resolveSrByWardPreview);
     bindProvinceWardSelect($("#of-prov"), $("#of-ward"), row?.provinceCode || "", row?.wardCode || "");
 
     const parseExistingDays = () => {
@@ -1050,14 +1221,14 @@ async function renderEmployeesAndKpi(content) {
       showModal(isEdit ? "Cập nhật nhân sự" : "Thêm nhân sự DMS", "Gắn vai trò động (hoặc mã vai trò), kênh GT/MT/Shared và quản lý trực tiếp (kế thừa cha–con).", `<form id="emp-form"><div class="form-grid">
         <label class="field">Mã nhân viên *<input name="employeeNumber" value="${escapeHtml(row?.employeeNumber || "")}" ${isEdit ? "readonly" : "required"}></label>
         <label class="field">Họ và tên *<input name="fullName" value="${escapeHtml(row?.fullName || "")}" required></label>
-        <label class="field">Kênh *<select name="businessChannel" id="ef-ch" required><option value="GT" ${chVal === "GT" ? "selected" : ""}>GT</option><option value="MT" ${chVal === "MT" ? "selected" : ""}>MT</option><option value="Shared" ${chVal === "Shared" ? "selected" : ""}>Shared</option></select></label>
-        <label class="field">Vai trò động (UI role)<select name="roleId">${selectOptionsHtml(normalizeArray(roles), row?.roleId || "", "Chọn vai trò động", "id", (r) => `${r.name} (${r.code} · ${r.channel})`)}</select></label>
-        <label class="field">Mã vai trò DMS (nếu chưa dùng role động)<select name="dmsRole">${staticOptionsHtml(DMS_ROLE_OPTIONS, row?.dmsRole || "", "Tự lấy từ role động")}</select></label>
+        <label class="field">Kênh *<select name="businessChannel" id="ef-ch" required><option value="GT" ${chVal === "GT" ? "selected" : ""}>GT</option><option value="MT" ${chVal === "MT" ? "selected" : ""}>MT</option><option value="Shared" ${chVal === "Shared" ? "selected" : ""}>Dùng chung (GT &amp; MT)</option></select></label>
+        <label class="field">Vai trò phân quyền<select name="roleId">${selectOptionsHtml(normalizeArray(roles), row?.roleId || "", "Chọn vai trò", "id", (r) => `${r.name} (${r.code} · ${r.channel})`)}</select></label>
+        <label class="field">Cấp bậc DMS (nếu chưa gắn vai trò)<select name="dmsRole">${staticOptionsHtml(DMS_ROLE_OPTIONS, row?.dmsRole || "", "Tự lấy theo vai trò")}</select></label>
         <label class="field">Quản lý trực tiếp (cấp cha)<select name="managerId">${selectOptionsHtml(normalizeArray(emps).filter((e) => !isEdit || String(e.id) !== String(row.id)), row?.managerId || "", "Không có", "id", (e) => `${e.fullName} (${e.dmsRole || "NV"})`)}</select></label>
         <label class="field" id="ef-dist-wrap">NPP mặc định (GT)<select name="distributorId" id="ef-dist">${selectOptionsHtml(normalizeArray(dists), row?.distributorId || "", "Chọn NPP")}</select></label>
         <label class="field" id="ef-chain-wrap">Chuỗi mặc định (MT)<select name="chainId" id="ef-chain">${selectOptionsHtml(normalizeArray(chains), row?.chainId || "", "Chọn chuỗi")}</select></label>
         <label class="field">Địa bàn<select name="territoryId">${selectOptionsHtml(normalizeArray(terrs), row?.territoryId || "", "Chọn địa bàn", "id", (t) => `${t.level}: ${t.name}`)}</select></label>
-        <label class="field">Team / nhóm<input name="team" value="${escapeHtml(row?.team || "")}"></label>
+        <label class="field">Nhóm công tác<input name="team" value="${escapeHtml(row?.team || "")}"></label>
         ${!isEdit ? `<label class="field">Mật khẩu tạo user (tùy chọn, >=12 ký tự)<input name="password" type="password" minlength="12"></label>` : `<label class="field">Chức danh<input name="jobTitle" value="${escapeHtml(row?.jobTitle || "")}"></label>`}
       </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`, true);
 
@@ -1164,7 +1335,7 @@ async function renderEmployeesAndKpi(content) {
         ["version", "Phiên bản"], ["effectiveFrom", "Từ ngày"], ["effectiveTo", "Đến ngày"],
         ["items", "Số chỉ tiêu", (r) => `${(r.items || []).length} chỉ tiêu`]
       ],
-      actions: [{ id: "detail", label: "Chi tiết" }, { id: "version", label: "Tạo Version +1" }]
+      actions: [{ id: "detail", label: "Chi tiết" }, { id: "version", label: "Tạo phiên bản +1" }]
     });
     const loadConfigs = async () => {
       try {
@@ -1193,11 +1364,11 @@ async function renderEmployeesAndKpi(content) {
       }
       const seedItems = prevRow?.items?.length ? prevRow.items : [{ metricKey: "DS_DA_XAC_NHAN", displayName: "Doanh số xác nhận", formulaExpression: "DS_DA_XAC_NHAN", targetValue: 100000000, weightPercent: 100 }];
 
-      showModal(prevRow ? `Tạo version ${prevRow.version + 1} cho ${prevRow.name}` : "KPI formula builder", "Ghép công thức từ biến hệ thống + toán tử (), +, -, *, /. Tổng trọng số bắt buộc = 100%.", `<form id="kpi-form"><div class="form-grid">
+      showModal(prevRow ? `Tạo phiên bản ${prevRow.version + 1} cho ${prevRow.name}` : "Thiết kế công thức KPI", "Ghép công thức từ biến hệ thống + toán tử (), +, -, *, /. Tổng trọng số bắt buộc = 100%.", `<form id="kpi-form"><div class="form-grid">
         <label class="field">Tên bộ KPI *<input name="name" value="${escapeHtml(prevRow?.name || "")}" required></label>
         <label class="field">Kênh *<select name="channel" ${prevRow ? "disabled" : ""}><option value="GT" ${(prevRow?.channel || "GT") === "GT" ? "selected" : ""}>GT</option><option value="MT" ${prevRow?.channel === "MT" ? "selected" : ""}>MT</option></select></label>
-        <label class="field">Vai trò động<select name="roleId" ${prevRow ? "disabled" : ""}>${selectOptionsHtml(normalizeArray(roles), prevRow?.roleId, "Chọn role động", "id", (r) => `${r.name} (${r.code})`)}</select></label>
-        <label class="field">Mã vai trò (DmsRole) *<select name="dmsRole" ${prevRow ? "disabled" : "required"}>${staticOptionsHtml(DMS_ROLE_OPTIONS, prevRow?.dmsRole || "SR")}</select></label>
+        <label class="field">Vai trò phân quyền<select name="roleId" ${prevRow ? "disabled" : ""}>${selectOptionsHtml(normalizeArray(roles), prevRow?.roleId, "Chọn vai trò", "id", (r) => `${r.name} (${r.code})`)}</select></label>
+        <label class="field">Cấp bậc DMS *<select name="dmsRole" ${prevRow ? "disabled" : "required"}>${staticOptionsHtml(DMS_ROLE_OPTIONS, prevRow?.dmsRole || "SR")}</select></label>
         <label class="field">NPP (tùy chọn)<select name="distributorId" ${prevRow ? "disabled" : ""}>${selectOptionsHtml(normalizeArray(dists), prevRow?.distributorId, "Toàn kênh")}</select></label>
         <label class="field">Chuỗi MT (tùy chọn)<select name="chainId" ${prevRow ? "disabled" : ""}>${selectOptionsHtml(normalizeArray(chains), prevRow?.chainId, "Không")}</select></label>
         <label class="field">Địa bàn (tùy chọn)<select name="territoryId" ${prevRow ? "disabled" : ""}>${selectOptionsHtml(normalizeArray(terrs), prevRow?.territoryId, "Tất cả địa bàn")}</select></label>
@@ -1228,12 +1399,19 @@ async function renderEmployeesAndKpi(content) {
         div.className = "line-item-row cols-4";
         div.innerHTML = `<select class="k-key" required>${staticOptionsHtml(metricOptions, item.metricKey || metricOptions[0]?.value || "")}</select>
           <input class="k-formula" placeholder="Công thức (vd: DS_DA_XAC_NHAN / AO)" value="${escapeHtml(item.formulaExpression || "")}">
-          <input class="k-target" type="number" step="any" min="0.01" placeholder="Target" value="${escapeHtml(item.targetValue ?? 100)}" required>
+          <input class="k-target" type="number" step="any" min="0.01" placeholder="Mục tiêu" value="${escapeHtml(item.targetValue ?? 100)}" required>
           <input class="k-weight" type="number" step="any" min="1" max="100" placeholder="%" value="${escapeHtml(item.weightPercent ?? 100)}" required>
           <button type="button" class="button button-small button-danger k-del">×</button>`;
         div.querySelector(".k-formula").addEventListener("focus", (e) => { activeFormulaInput = e.target; });
         div.querySelector(".k-weight").addEventListener("input", updateWeightSum);
-        div.querySelector(".k-del").addEventListener("click", () => { if (box.children.length > 1) { div.remove(); updateWeightSum(); } });
+        div.querySelector(".k-del").addEventListener("click", () => {
+          if (box.children.length <= 1) {
+            toast("Cần giữ ít nhất một chỉ tiêu KPI.", "warning");
+            return;
+          }
+          div.remove();
+          updateWeightSum();
+        });
         box.appendChild(div);
         activeFormulaInput = div.querySelector(".k-formula");
         updateWeightSum();
@@ -1284,7 +1462,7 @@ async function renderEmployeesAndKpi(content) {
       if (!btn) return;
       const row = state.pageData.find((x) => String(x.id) === String(btn.dataset.id));
       if (!row) return;
-      if (btn.dataset.rowAction === "detail") showRecordDetailsModal(row, "Chi tiết Bộ KPI", "KpiConfiguration");
+      if (btn.dataset.rowAction === "detail") showRecordDetailsModal(row, "Chi tiết bộ KPI", "KpiConfiguration");
       if (btn.dataset.rowAction === "version") openKpiBuilder(row);
     });
     await loadConfigs();
@@ -1337,12 +1515,18 @@ async function renderAttendanceAndWorkPlans(content) {
   if (state.tab === "attendance") {
     const from = state.filters?.from || formatDateInput(new Date(Date.now() - 30 * 86400000));
     const to = state.filters?.to || formatDateInput(new Date());
+    const ATTENDANCE_EVENT_LABELS = {
+      OfficeCheckIn: "Chấm công vào (tại văn phòng)",
+      OfficeCheckOut: "Chấm công ra (tại văn phòng)",
+      OfflineCheckIn: "Chấm công vào (ngoại tuyến)",
+      OfflineCheckOut: "Chấm công ra (ngoại tuyến)"
+    };
     const drawAtt = () => {
       renderDataTable(region, {
         rows: state.pageData, search: state.search,
         onSearch: (v, cb) => { state.search = v; drawAtt(); cb(); },
         toolbarHtml: `<label class="field">Từ<input id="att-from" class="filter-control" type="date" value="${escapeHtml(from)}"></label><label class="field">Đến<input id="att-to" class="filter-control" type="date" value="${escapeHtml(to)}"></label><button class="button button-small" id="btn-att-filter" type="button">Lọc</button>`,
-        columns: [["eventType", "Sự kiện"], ["occurredAt", "Thời điểm"], ["isOffline", "Ngoại tuyến"], ["addressText", "Địa chỉ"], ["latitude", "Vĩ độ"], ["longitude", "Kinh độ"], ["note", "Ghi chú"]]
+        columns: [["eventType", "Sự kiện", (r) => escapeHtml(t(ATTENDANCE_EVENT_LABELS[r.eventType] || r.eventType || "—"))], ["occurredAt", "Thời điểm"], ["isOffline", "Ngoại tuyến"], ["addressText", "Địa chỉ"], ["latitude", "Vĩ độ"], ["longitude", "Kinh độ"], ["note", "Ghi chú"]]
       });
       $("#btn-att-filter")?.addEventListener("click", () => {
         state.filters = { from: $("#att-from").value, to: $("#att-to").value };
@@ -1364,9 +1548,9 @@ async function renderAttendanceAndWorkPlans(content) {
     $("#btn-create-att")?.addEventListener("click", async () => {
       const emps = normalizeArray(await api("/api/dms/employees").catch(() => []));
       const allowOffline = state.companySettings?.allowOfflineCheckIn !== false;
-      showModal("Ghi nhận chấm công", allowOffline ? "Hỗ trợ nội tuyến (office) và ngoại tuyến (offline)." : "Chế độ ngoại tuyến đang tắt trong cấu hình công ty.", `<form id="att-form"><div class="form-grid">
+      showModal("Ghi nhận chấm công", allowOffline ? "Hỗ trợ chấm công tại văn phòng và ngoại tuyến." : "Chế độ ngoại tuyến đang tắt trong cấu hình công ty.", `<form id="att-form"><div class="form-grid">
         <label class="field">Nhân viên *<select name="employeeId" required>${selectOptionsHtml(emps, state.user?.employeeId || "", "Chọn nhân viên", "id", (e) => `${e.fullName} (${e.employeeNumber})`)}</select></label>
-        <label class="field">Loại sự kiện *<select name="eventType" required><option value="OfficeCheckIn">OfficeCheckIn</option><option value="OfficeCheckOut">OfficeCheckOut</option>${allowOffline ? `<option value="OfflineCheckIn">OfflineCheckIn</option><option value="OfflineCheckOut">OfflineCheckOut</option>` : ""}</select></label>
+        <label class="field">Loại sự kiện *<select name="eventType" required><option value="OfficeCheckIn">Chấm công vào (tại văn phòng)</option><option value="OfficeCheckOut">Chấm công ra (tại văn phòng)</option>${allowOffline ? `<option value="OfflineCheckIn">Chấm công vào (ngoại tuyến)</option><option value="OfflineCheckOut">Chấm công ra (ngoại tuyến)</option>` : ""}</select></label>
         <label class="field">Vĩ độ<input name="latitude" type="number" step="any"></label>
         <label class="field">Kinh độ<input name="longitude" type="number" step="any"></label>
         <label class="field full">Địa chỉ<input name="addressText"></label>
@@ -1391,11 +1575,16 @@ async function renderAttendanceAndWorkPlans(content) {
     });
     await loadAtt();
   } else {
+    const WORK_TYPE_LABELS = {
+      BusinessTrip: "Đi công tác",
+      MarketWork: "Đi thị trường",
+      Office: "Làm việc tại văn phòng"
+    };
     const drawWp = () => renderDataTable(region, {
       rows: state.pageData, search: state.search,
       onSearch: (v, cb) => { state.search = v; drawWp(); cb(); },
-      columns: [["workType", "Loại lịch"], ["startDate", "Từ ngày"], ["endDate", "Đến ngày"], ["status", "Trạng thái duyệt"], ["note", "Ghi chú"], ["reports", "Báo cáo tiến độ", (r) => `${(r.reports || []).length} báo cáo`]],
-      actions: (r) => [{ id: "detail", label: "Chi tiết / Lịch sử" }, ...(r.status === "Approved" ? [{ id: "report", label: "Thêm báo cáo" }] : [])]
+      columns: [["workType", "Loại lịch", (r) => escapeHtml(t(WORK_TYPE_LABELS[r.workType] || r.workType || "—"))], ["startDate", "Từ ngày"], ["endDate", "Đến ngày"], ["status", "Trạng thái duyệt"], ["note", "Ghi chú"], ["reports", "Báo cáo tiến độ", (r) => `${(r.reports || []).length} báo cáo`]],
+      actions: (r) => [{ id: "detail", label: "Chi tiết / lịch sử" }, ...(r.status === "Approved" ? [{ id: "report", label: "Thêm báo cáo" }] : [])]
     });
     const loadWp = async () => {
       try {
@@ -1411,7 +1600,7 @@ async function renderAttendanceAndWorkPlans(content) {
       const lockDay = state.companySettings?.workPlanLockDayOfMonth ?? 8;
       showModal("Đăng ký lịch làm việc / công tác", `Giới hạn công tác: ${maxTrip} ngày/tháng · Khóa sửa sau ngày ${lockDay} hàng tháng.`, `<form id="wp-form"><div class="form-grid">
         <label class="field">Nhân sự<select name="employeeId">${selectOptionsHtml(normalizeArray(emps), state.user?.employeeId || "", "Mặc định bản thân", "id", (e) => e.fullName)}</select></label>
-        <label class="field">Loại lịch *<select name="workType"><option value="BusinessTrip">BusinessTrip (Công tác)</option><option value="MarketWork">MarketWork (Đi thị trường)</option><option value="Office">Office (Văn phòng)</option></select></label>
+        <label class="field">Loại lịch *<select name="workType"><option value="BusinessTrip">Đi công tác</option><option value="MarketWork">Đi thị trường</option><option value="Office">Làm việc tại văn phòng</option></select></label>
         <label class="field">Từ ngày *<input name="startDate" type="date" value="${today}" required></label>
         <label class="field">Đến ngày *<input name="endDate" type="date" value="${today}" required></label>
         <label class="field full">NPP liên quan<select name="distributorId">${selectOptionsHtml(normalizeArray(dists), "", "Không chọn")}</select></label>
@@ -1433,12 +1622,12 @@ async function renderAttendanceAndWorkPlans(content) {
       if (!row) return;
       if (btn.dataset.rowAction === "detail") {
         const timeline = (row.reports || []).length
-          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Lịch sử báo cáo tiến độ (Read-only)</h2></div>${row.reports.map((rep) => `<div class="detail-item" style="margin-bottom:8px"><strong>${escapeHtml(rep.reportedBy)} · ${escapeHtml(formatValue(rep.reportedAt, "reportedAt"))}</strong><div style="margin-top:4px;font-size:11px">${escapeHtml(rep.content)}</div></div>`).join("")}`
+          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Lịch sử báo cáo tiến độ (chỉ xem)</h2></div>${row.reports.map((rep) => `<div class="detail-item" style="margin-bottom:8px"><strong>${escapeHtml(rep.reportedBy)} · ${escapeHtml(formatValue(rep.reportedAt, "reportedAt"))}</strong><div style="margin-top:4px;font-size:11px">${escapeHtml(rep.content)}</div></div>`).join("")}`
           : "";
         return showRecordDetailsModal(row, "Chi tiết lịch công tác", "WorkPlanRequest", timeline);
       }
       if (btn.dataset.rowAction === "report") {
-        showModal("Cập nhật báo cáo công tác (append-only)", "Báo cáo đã lưu không thể chỉnh sửa hoặc xóa.", `<form id="wpr-form"><label class="field full">Nội dung tiến độ *<textarea name="content" required></textarea></label><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Ghi nhận báo cáo</button></div></form>`);
+        showModal("Cập nhật báo cáo công tác", "Báo cáo đã lưu không thể chỉnh sửa hoặc xóa.", `<form id="wpr-form"><label class="field full">Nội dung tiến độ *<textarea name="content" required></textarea></label><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Ghi nhận báo cáo</button></div></form>`);
         $("#wpr-form").addEventListener("submit", async (ev2) => {
           ev2.preventDefault();
           const contentText = new FormData(ev2.currentTarget).get("content");

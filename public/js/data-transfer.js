@@ -31,8 +31,8 @@ export function dataTransferButtonsHtml(entity, { allowImport = true, allowTempl
   return `
     <span class="dt-transfer-group" data-dt-entity="${escapeHtml(entity)}" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center">
       ${allowTemplate ? `<button class="button button-xs" type="button" data-dt-action="template" data-dt-entity="${escapeHtml(entity)}">⬇ ${escapeHtml(t("Template mẫu"))}</button>` : ""}
-      ${allowImport ? `<button class="button button-xs" type="button" data-dt-action="import" data-dt-entity="${escapeHtml(entity)}">⬆ ${escapeHtml(t("Import file"))}</button>` : ""}
-      ${allowExport ? `<button class="button button-xs" type="button" data-dt-action="export" data-dt-entity="${escapeHtml(entity)}">⬇ ${escapeHtml(t("Export file"))}</button>` : ""}
+      ${allowImport ? `<button class="button button-xs" type="button" data-dt-action="import" data-dt-entity="${escapeHtml(entity)}">⬆ ${escapeHtml(t("Nhập tệp"))}</button>` : ""}
+      ${allowExport ? `<button class="button button-xs" type="button" data-dt-action="export" data-dt-entity="${escapeHtml(entity)}">⬇ ${escapeHtml(t("Xuất tệp"))}</button>` : ""}
     </span>
   `;
 }
@@ -95,16 +95,16 @@ export function openImportModal(entity, onImported) {
     `<form id="import-csv-form">
       <div class="form-grid">
         <div class="field full field-no-tooltip">
-          <button class="button button-xs" type="button" id="btn-dl-tpl-inside">⬇ Tải Template mẫu có data & ghi chú</button>
+          <button class="button button-xs" type="button" id="btn-dl-tpl-inside">⬇ Tải template mẫu có dữ liệu &amp; ghi chú</button>
         </div>
-        <label class="field full">Chọn file CSV (.csv) *<input type="file" id="import-csv-file" accept=".csv,text/csv"></label>
-        <label class="field full">Hoặc dán nội dung CSV<textarea name="csvContent" id="import-csv-text" rows="7" placeholder="Dán nội dung từ file CSV mẫu..."></textarea></label>
+        <label class="field full">Chọn tệp CSV (.csv) *<input type="file" id="import-csv-file" accept=".csv,text/csv"></label>
+        <label class="field full">Hoặc dán nội dung CSV<textarea name="csvContent" id="import-csv-text" rows="7" placeholder="Dán nội dung từ tệp CSV mẫu..."></textarea></label>
         <div class="field full field-no-tooltip"><div id="import-csv-result" style="font-size:13px;color:var(--muted)"></div></div>
       </div>
       <div class="form-error" id="modal-error"></div>
       <div class="modal-actions">
         <button class="button" type="button" data-action="close-modal">Đóng</button>
-        <button class="button button-primary" type="submit">Thực hiện Import</button>
+        <button class="button button-primary" type="submit">Thực hiện nhập dữ liệu</button>
       </div>
     </form>`,
     true
@@ -113,6 +113,7 @@ export function openImportModal(entity, onImported) {
   $("#btn-dl-tpl-inside")?.addEventListener("click", async () => {
     try {
       await downloadAuthorizedCsv(`/api/dms/data-transfer/${encodeURIComponent(entity)}/template`, `${entity}-template.csv`);
+      toast("Đã tải tệp template mẫu (kèm dữ liệu mẫu & ghi chú).", "success");
     } catch (e) { toast(e.message, "error"); }
   });
 

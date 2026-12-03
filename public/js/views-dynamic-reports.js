@@ -172,11 +172,11 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     REPORT_STATE.tab = "viewer";
   }
 
-  setBreadcrumbs(isSingleReportView && navContext?.label ? `Báo cáo động / ${navContext.label}` : "Thiết kế & Xuất Báo cáo Động (.xlsx)");
+  setBreadcrumbs(isSingleReportView && navContext?.label ? `Báo cáo động / ${navContext.label}` : "Thiết kế & xuất báo cáo động (.xlsx)");
   content.innerHTML = `
     ${pageHeading(
-      isSingleReportView && navContext?.label ? navContext.label : "Báo cáo Động theo Template Excel (.xlsx)",
-      "Mỗi công ty tự tải Template mẫu, chỉnh công thức & nhập ngược lên hệ thống (không sửa code). Mặc định xem Listview 50/100/200 dòng và xuất Excel qua hàng đợi bất đồng bộ."
+      isSingleReportView && navContext?.label ? navContext.label : "Báo cáo động theo mẫu Excel (.xlsx)",
+      "Mỗi công ty tự tải tệp mẫu, chỉnh công thức & nhập ngược lên hệ thống. Mặc định xem dạng bảng 50/100/200 dòng và xuất Excel qua hàng đợi bất đồng bộ."
     )}
     <div id="dynamic-reports-tabs"></div>
     <div id="dynamic-reports-body">${loadingPanel()}</div>
@@ -198,7 +198,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     }
   }
 
-  async function refreshJobsOnly() {
+  async function refreshJobsOnly(showFeedback = false) {
     try {
       const jobs = normalizeArray(await api("/api/dms/report-templates/export-jobs"));
       REPORT_STATE.jobs = jobs;
@@ -209,7 +209,10 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       }
       const hasActive = jobs.some((j) => j.status === "Queued" || j.status === "Processing");
       if (!hasActive) stopExportPolling();
-    } catch { /* keep silent during poll */ }
+      if (showFeedback) toast(t("Đã cập nhật trạng thái hàng đợi xuất Excel."), "success");
+    } catch (err) {
+      if (showFeedback) toast(err.message || t("Không thể cập nhật trạng thái hàng đợi."), "error");
+    }
   }
 
   function ensurePollingIfActive() {
@@ -285,11 +288,11 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     if (!tabsHost) return;
     const activeCount = REPORT_STATE.jobs.filter((j) => j.status === "Queued" || j.status === "Processing").length;
     const tabs = [
-      { value: "viewer", label: "Xem báo cáo (Listview)" },
-      { value: "queue", label: `Hàng đợi Xuất Excel${activeCount ? ` (${activeCount} đang chạy)` : ""}` }
+      { value: "viewer", label: "Xem báo cáo" },
+      { value: "queue", label: `Hàng đợi xuất Excel${activeCount ? ` (${activeCount} đang chạy)` : ""}` }
     ];
     if (isAdminRole()) {
-      tabs.splice(1, 0, { value: "templates", label: `Quản lý Template Excel (${REPORT_STATE.templates.length})` });
+      tabs.splice(1, 0, { value: "templates", label: `Quản lý mẫu báo cáo (${REPORT_STATE.templates.length})` });
     }
     tabsHost.innerHTML = renderTabs(tabs, REPORT_STATE.tab);
     $$("[data-tab]", tabsHost).forEach((btn) => {
@@ -307,8 +310,8 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     if (!REPORT_STATE.templates.length) {
       host.innerHTML = `
         <div class="panel">
-          <h3>Chưa có Template báo cáo nào cho công ty hiện tại</h3>
-          <p class="muted-note">Admin công ty hãy chuyển sang tab <strong>Quản lý Template Excel</strong> để tải file mẫu <code>.xlsx</code>, sửa công thức rồi nhập ngược vào hệ thống.</p>
+          <h3>Chưa có mẫu báo cáo nào cho công ty hiện tại</h3>
+          <p class="muted-note">Quản trị viên công ty hãy chuyển sang tab <strong>Quản lý mẫu báo cáo</strong> để tải tệp mẫu <code>.xlsx</code>, sửa công thức rồi nhập ngược vào hệ thống.</p>
         </div>
       `;
       return;
@@ -357,7 +360,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
           </label>
           <div style="display:flex;gap:8px;align-items:center;">
             <button id="btn-run-report" type="button" class="button button-primary">↻ Chạy báo cáo</button>
-            <button id="btn-queue-export" type="button" class="button" style="border-color:var(--accent);color:var(--accent);">📥 Tải Excel (Hàng đợi 3 Sheet)</button>
+            <button id="btn-queue-export" type="button" class="button" style="border-color:var(--accent);color:var(--accent);">📥 Tải Excel (hàng đợi 3 sheet)</button>
           </div>
         </div>
       </div>
@@ -367,7 +370,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
             <div>
               <strong>${escapeHtml(exec?.name || "")}</strong>
-              <span class="badge" style="margin-left:6px;">Dataset: ${escapeHtml(exec?.datasetKey || "")}</span>
+              <span class="badge" style="margin-left:6px;">${escapeHtml(REPORT_STATE.datasets.find((d) => d.key === exec?.datasetKey)?.name || exec?.datasetKey || "")}</span>
               <span class="muted-note" style="margin-left:8px;">Tổng cộng: <strong>${total}</strong> dòng</span>
             </div>
             <div style="font-size:12px;color:var(--muted);">
@@ -381,7 +384,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
                 <tr>
                   <th>#</th>
                   ${columns.map((c) => `
-                    <th class="sortable-th ${REPORT_STATE.sortBy === c.columnKey ? "is-sorted" : ""}" data-sort-col="${escapeHtml(c.columnKey)}" title="${escapeHtml(c.formulaExpression || c.sourceFieldKey || "")}">
+                    <th class="sortable-th ${REPORT_STATE.sortBy === c.columnKey ? "is-sorted" : ""}" data-sort-col="${escapeHtml(c.columnKey)}" title="${escapeHtml(c.formulaExpression || "")}">
                       ${escapeHtml(c.headerTitle)}
                       ${c.sourceType === "Formula" ? `<span class="badge badge-info" style="margin-left:4px;font-size:10px;">ƒx</span>` : ""}
                     </th>
@@ -408,7 +411,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
                       <td style="${["money", "number", "percent"].includes(c.dataType) ? "text-align:right;" : ""}">
                         ${summaryRow[c.columnKey] !== undefined && summaryRow[c.columnKey] !== null
                           ? formatCellByType(summaryRow[c.columnKey], c.dataType)
-                          : (c.columnIndex === 1 ? "Tổng / Tóm tắt" : "")}
+                          : (c.columnIndex === 1 ? "Tổng / tóm tắt" : "")}
                       </td>
                     `).join("")}
                   </tr>
@@ -429,7 +432,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
 
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <h4 style="margin:0;">Trạng thái Hàng đợi Xuất Excel (.xlsx)</h4>
+          <h4 style="margin:0;">Trạng thái hàng đợi xuất Excel (.xlsx)</h4>
           <button id="btn-refresh-jobs" type="button" class="button button-sm">↻ Làm mới trạng thái</button>
         </div>
         <div id="export-queue-panel-body">${renderExportQueueHtml(REPORT_STATE.jobs.slice(0, 5))}</div>
@@ -475,7 +478,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       });
     });
 
-    $("#btn-refresh-jobs")?.addEventListener("click", refreshJobsOnly);
+    $("#btn-refresh-jobs")?.addEventListener("click", () => refreshJobsOnly(true));
 
     $("#btn-queue-export")?.addEventListener("click", async () => {
       const btn = $("#btn-queue-export");
@@ -508,26 +511,26 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
 
     host.innerHTML = `
       <div class="panel" style="margin-bottom:14px;">
-        <h3 style="margin-top:0;">Bước 1 & 2: Tải Template Excel mẫu (.xlsx) & Import lại kèm công thức</h3>
-        <p class="muted-note">Tải file Excel mẫu của Dataset bên dưới -> sửa tên cột hiển thị, điền công thức tính toán vào dòng <code>MAPPING / FORMULA</code> -> tải lên lại. Nếu công thức sai biến hoặc vòng lặp, hệ thống báo lỗi chi tiết từng ô.</p>
+        <h3 style="margin-top:0;">Bước 1 &amp; 2: tải mẫu Excel (.xlsx) &amp; nhập lại kèm công thức</h3>
+        <p class="muted-note">Tải tệp Excel mẫu bên dưới -> sửa tên cột hiển thị, điền công thức tính toán vào dòng mẫu -> tải lên lại. Nếu công thức sai biến hoặc vòng lặp, hệ thống báo lỗi chi tiết từng ô.</p>
 
         <form id="frm-import-template" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));align-items:end;">
           <label class="field">
-            <span>Nguồn dữ liệu (Dataset)</span>
+            <span>Nguồn dữ liệu</span>
             <select id="tpl-dataset" name="datasetKey" class="select-control">
-              ${REPORT_STATE.datasets.map((d) => `<option value="${escapeHtml(d.key)}">${escapeHtml(d.name)} (${escapeHtml(d.key)})</option>`).join("")}
+              ${REPORT_STATE.datasets.map((d) => `<option value="${escapeHtml(d.key)}">${escapeHtml(d.name)}</option>`).join("")}
             </select>
           </label>
           <label class="field">
             <span>Mã báo cáo (duy nhất theo công ty)</span>
-            <input name="code" class="input-control" required placeholder="VD: DOANH-THU-RONG-Q2">
+            <input name="code" class="input-control" required placeholder="Ví dụ: DOANH-THU-RONG-Q2">
           </label>
           <label class="field">
             <span>Tên báo cáo hiển thị</span>
-            <input name="name" class="input-control" required placeholder="VD: Báo cáo Doanh thu Ròng Quý 2">
+            <input name="name" class="input-control" required placeholder="Ví dụ: Báo cáo doanh thu ròng quý 2">
           </label>
           <label class="field">
-            <span>Phân trang Listview mặc định</span>
+            <span>Phân trang mặc định</span>
             <select name="defaultPageSize" class="select-control">
               <option value="50">50 dòng / trang</option>
               <option value="100">100 dòng / trang</option>
@@ -537,48 +540,51 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
           <label class="field">
             <span>Chế độ xuất Excel</span>
             <select name="outputMode" class="select-control">
-              <option value="FormulaWithCachedValue">Số đã tính sẵn + Sheet Diễn giải công thức</option>
+              <option value="FormulaWithCachedValue">Số đã tính sẵn + sheet diễn giải công thức</option>
               <option value="ValuesOnly">Chỉ xuất giá trị đã tính</option>
             </select>
           </label>
           <label class="field">
-            <span>File Template đã chỉnh công thức (.xlsx)</span>
+            <span>Tệp mẫu đã chỉnh công thức (.xlsx)</span>
             <input id="tpl-file-input" type="file" accept=".xlsx" class="input-control">
           </label>
           <div style="display:flex;gap:8px;grid-column:1/-1;flex-wrap:wrap;">
-            <button id="btn-download-sample" type="button" class="button">⬇ Tải Template mẫu (.xlsx) của Dataset</button>
-            <button id="btn-submit-template" type="submit" class="button button-primary">⬆ Import & Lưu Template cho công ty này</button>
+            <button id="btn-download-sample" type="button" class="button">⬇ Tải mẫu Excel (.xlsx) theo nguồn dữ liệu</button>
+            <button id="btn-submit-template" type="submit" class="button button-primary">⬆ Nhập &amp; lưu mẫu báo cáo cho công ty</button>
           </div>
         </form>
         <div id="tpl-dataset-fields" style="margin-top:12px;font-size:12px;color:var(--muted);">
-          ${selectedDsObj ? `<strong>Các cột dữ liệu cho phép trong Dataset:</strong> ${(selectedDsObj.fields || []).map((f) => `<code style="margin-right:6px;">${escapeHtml(f.key)}</code>`).join("")}` : ""}
+          ${selectedDsObj ? `<strong>Các trường dữ liệu hỗ trợ công thức:</strong> ${(selectedDsObj.fields || []).map((f) => `<code style="margin-right:6px;">${escapeHtml(f.label || f.name || f.key)}</code>`).join("")}` : ""}
         </div>
         <div id="tpl-import-error-box">${REPORT_STATE.lastImportError ? renderTemplateCellErrorsHtml(REPORT_STATE.lastImportError) : ""}</div>
       </div>
 
       <div class="panel">
-        <h3 style="margin-top:0;">Danh sách Template báo cáo của công ty hiện tại</h3>
+        <h3 style="margin-top:0;">Danh sách mẫu báo cáo của công ty hiện tại</h3>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>Mã</th><th>Tên báo cáo</th><th>Dataset</th><th>Phân trang</th><th>Số cột (Công thức)</th><th>Phiên bản</th><th>Thao tác</th></tr>
+              <tr><th>Mã</th><th>Tên báo cáo</th><th>Nguồn dữ liệu</th><th>Phân trang</th><th>Số cột (công thức)</th><th>Phiên bản</th><th>Thao tác</th></tr>
             </thead>
             <tbody>
-              ${REPORT_STATE.templates.length ? REPORT_STATE.templates.map((tpl) => `
+              ${REPORT_STATE.templates.length ? REPORT_STATE.templates.map((tpl) => {
+                const dsName = REPORT_STATE.datasets.find((d) => d.key === tpl.datasetKey)?.name || tpl.datasetKey;
+                return `
                 <tr>
                   <td><code>${escapeHtml(tpl.code)}</code></td>
                   <td><strong>${escapeHtml(tpl.name)}</strong><br><small class="text-muted">${escapeHtml(tpl.description || "")}</small></td>
-                  <td><code>${escapeHtml(tpl.datasetKey)}</code></td>
+                  <td>${escapeHtml(dsName)}</td>
                   <td>${tpl.defaultPageSize} dòng</td>
                   <td>${(tpl.columns || []).length} (${(tpl.columns || []).filter((c) => c.sourceType === "Formula").length} ƒx)</td>
                   <td>v${tpl.version || 1}</td>
                   <td style="display:flex;gap:6px;flex-wrap:wrap;">
                     <button type="button" class="button button-sm" data-open-tpl="${escapeHtml(tpl.id)}">👁 Xem</button>
-                    <button type="button" class="button button-sm" data-clone-tpl="${escapeHtml(tpl.id)}" data-clone-name="${escapeHtml(tpl.name)}">⧉ Clone công ty</button>
+                    <button type="button" class="button button-sm" data-clone-tpl="${escapeHtml(tpl.id)}" data-clone-name="${escapeHtml(tpl.name)}">⧉ Sao chép sang công ty khác</button>
                     <button type="button" class="button button-sm" data-del-tpl="${escapeHtml(tpl.id)}">🗑 Xóa</button>
                   </td>
                 </tr>
-              `).join("") : `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">Chưa có Template nào. Hãy tải mẫu và Import ở trên.</td></tr>`}
+              `;
+              }).join("") : `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">Chưa có mẫu báo cáo nào. Hãy tải mẫu và nhập lên ở trên.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -589,7 +595,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       const ds = REPORT_STATE.datasets.find((d) => d.key === ev.target.value);
       const box = $("#tpl-dataset-fields");
       if (box && ds) {
-        box.innerHTML = `<strong>Các cột dữ liệu cho phép trong Dataset:</strong> ${(ds.fields || []).map((f) => `<code style="margin-right:6px;">${escapeHtml(f.key)}</code>`).join("")}`;
+        box.innerHTML = `<strong>Các trường dữ liệu hỗ trợ công thức:</strong> ${(ds.fields || []).map((f) => `<code style="margin-right:6px;">${escapeHtml(f.label || f.name || f.key)}</code>`).join("")}`;
       }
     });
 
@@ -700,7 +706,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
           return;
         }
         showModal(
-          `Clone Template "${b.dataset.cloneName || ""}"`,
+          `Sao chép mẫu "${b.dataset.cloneName || ""}"`,
           "Sao chép mẫu báo cáo này sang một công ty khác trong tập đoàn.",
           `<form id="frm-clone-tpl">
             <div class="form-grid">
@@ -716,7 +722,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
             <div class="form-error" id="modal-error"></div>
             <div class="modal-actions">
               <button type="button" class="button" data-action="close-modal">Hủy</button>
-              <button type="submit" class="button button-primary">Xác nhận Clone</button>
+              <button type="submit" class="button button-primary">Xác nhận sao chép</button>
             </div>
           </form>`,
           false
@@ -735,7 +741,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
               }
             });
             closeModal();
-            toast(t("Đã clone Template báo cáo sang công ty đích."), "success");
+            toast(t("Đã sao chép mẫu báo cáo sang công ty đích."), "success");
           } catch (err) {
             if (errEl) errEl.textContent = err.message;
             toast(err.message, "error");
@@ -751,8 +757,8 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
           <div>
-            <h3 style="margin:0;">Hàng đợi Xuất Báo cáo Excel Bất đồng bộ</h3>
-            <p class="muted-note" style="margin:4px 0 0;">Hệ thống giới hạn luồng xử lý nền để bảo vệ server và cập nhật tiến độ liên tục (0% → 100%) kèm sheet diễn giải công thức.</p>
+            <h3 style="margin:0;">Hàng đợi xuất báo cáo Excel bất đồng bộ</h3>
+            <p class="muted-note" style="margin:4px 0 0;">Hệ thống giới hạn luồng xử lý nền để đảm bảo hiệu năng máy chủ và cập nhật tiến độ liên tục (0% → 100%) kèm trang diễn giải công thức.</p>
           </div>
           <button id="btn-queue-tab-refresh" type="button" class="button">↻ Cập nhật</button>
         </div>
@@ -761,7 +767,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     `;
     bindQueueActions($("#export-queue-panel-body"));
     ensurePollingIfActive();
-    $("#btn-queue-tab-refresh")?.addEventListener("click", refreshJobsOnly);
+    $("#btn-queue-tab-refresh")?.addEventListener("click", () => refreshJobsOnly(true));
   }
 
   async function drawCurrentTab() {
