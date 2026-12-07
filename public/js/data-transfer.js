@@ -1,8 +1,8 @@
-import { $, api, closeModal, escapeHtml, showModal, state, toast } from "./core.js";
+import { $, api, closeModal, escapeHtml, hasPermission, showModal, state, toast } from "./core.js";
 import { t } from "./i18n.js";
 
 async function downloadAuthorizedCsv(url, fallbackFileName) {
-  const headers = {};
+  const headers = { "X-Client-App": "web" };
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   if (state.groupId) headers["X-Company-Group-Id"] = state.groupId;
   else if (state.companyId) headers["X-Company-Id"] = state.companyId;
@@ -28,11 +28,16 @@ async function downloadAuthorizedCsv(url, fallbackFileName) {
 }
 
 export function dataTransferButtonsHtml(entity, { allowImport = true, allowTemplate = true, allowExport = true } = {}) {
+  const permRes = entity === "attendance-overview" ? "reports" : entity;
+  const canImport = allowImport && hasPermission(permRes, "create");
+  const canExport = allowExport && (hasPermission(permRes, "export") || hasPermission(permRes, "view"));
+  const canTemplate = allowTemplate && canImport;
+  if (!canTemplate && !canImport && !canExport) return "";
   return `
     <span class="dt-transfer-group" data-dt-entity="${escapeHtml(entity)}" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center">
-      ${allowTemplate ? `<button class="button button-xs" type="button" data-dt-action="template" data-dt-entity="${escapeHtml(entity)}">⬇ ${escapeHtml(t("Template mẫu"))}</button>` : ""}
-      ${allowImport ? `<button class="button button-xs" type="button" data-dt-action="import" data-dt-entity="${escapeHtml(entity)}">⬆ ${escapeHtml(t("Nhập tệp"))}</button>` : ""}
-      ${allowExport ? `<button class="button button-xs" type="button" data-dt-action="export" data-dt-entity="${escapeHtml(entity)}">⬇ ${escapeHtml(t("Xuất tệp"))}</button>` : ""}
+      ${canTemplate ? `<button class="button button-xs" type="button" data-dt-action="template" data-dt-entity="${escapeHtml(entity)}">⬇ ${escapeHtml(t("Template mẫu"))}</button>` : ""}
+      ${canImport ? `<button class="button button-xs" type="button" data-dt-action="import" data-dt-entity="${escapeHtml(entity)}">⬆ ${escapeHtml(t("Nhập tệp"))}</button>` : ""}
+      ${canExport ? `<button class="button button-xs" type="button" data-dt-action="export" data-dt-entity="${escapeHtml(entity)}">⬇ ${escapeHtml(t("Xuất tệp"))}</button>` : ""}
     </span>
   `;
 }
@@ -78,7 +83,7 @@ export function renderImportValidationResultHtml(resOrErrData, entity) {
       <div style="margin-top:4px">Vui lòng tải <strong>Template mẫu</strong>, sửa lại đúng định dạng các dòng báo lỗi dưới đây rồi thực hiện Import lại.</div>
       ${sample}
       <div class="table-wrap" style="margin-top:8px;max-height:220px;overflow:auto">
-        <table class="perm-table" style="font-size:12px">
+        <table class="perm-table">
           <thead><tr><th>Dòng file</th><th>Cột</th><th>Giá trị lỗi</th><th>Chi tiết lỗi</th><th>Hướng dẫn sửa (${escapeHtml(entity)})</th></tr></thead>
           <tbody>${rowsHtml}</tbody>
         </table>

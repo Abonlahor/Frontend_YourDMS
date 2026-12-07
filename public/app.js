@@ -1,9 +1,9 @@
 import {
-  $, api, closeModal, escapeHtml, initFieldTooltipObserver, isAdminUser, isGroupContext, isMtEmployee, loadCompaniesAndSettings, normalizeArray, state, toast
+  $, api, closeModal, escapeHtml, hasPermission, initFieldTooltipObserver, isAdminUser, isGroupContext, isMtEmployee, loadCompaniesAndSettings, normalizeArray, state, toast
 } from "./js/core.js";
 import { applyDomTranslations, getLang, getLocale, installDomTranslator, setLang, t } from "./js/i18n.js";
 import { applyCachedCompanyTheme, applyCompanyThemeFromSettings, openThemeStudioModal } from "./js/theme.js";
-import { isNavItemVisible, navigationGroups } from "./js/pages-config.js";
+import { getPagePermissionResource, isNavItemVisible, navigationGroups } from "./js/pages-config.js";
 import { renderDashboard, renderSalesReport, renderAttendanceOverviewDashboard } from "./js/views-dashboard-reports.js";
 import { renderDistributionPage } from "./js/views-distribution.js";
 import { renderCommercePage } from "./js/views-commerce.js";
@@ -37,6 +37,7 @@ function findGroupIdByPage(pageId) {
 function renderNavigation() {
   const admin = isAdminUser();
   const query = String(state.navSearch || "").trim().toLocaleLowerCase("vi");
+  const canSeeRes = (res) => hasPermission(res, "see");
   if (shouldUseCustomDynamicNav(state.navigationTree)) {
     $("#navigation").innerHTML = renderDynamicNavHtml(state.navigationTree.items, {
       activePage: state.page,
@@ -45,13 +46,15 @@ function renderNavigation() {
       openSubmenus: state.openSubmenus,
       query,
       isAdmin: admin,
-      enabledModules: state.enabledModules
+      enabledModules: state.enabledModules,
+      canSeeResource: canSeeRes
     });
     return;
   }
 
-  const groups = navigationGroups.filter((group) => !group.adminOnly || admin);
-  const dynamicReportItems = getUniqueDynamicReportNavItems(state.navigationTree, state.enabledModules);
+  const dynamicReportItems = canSeeRes("reports")
+    ? getUniqueDynamicReportNavItems(state.navigationTree, state.enabledModules)
+    : [];
 
   const renderNavBtn = (item) => {
     const isDynReport = Boolean(item.reportId);
@@ -61,8 +64,14 @@ function renderNavigation() {
     return `<button class="nav-item ${isActive ? "active" : ""}" data-page="${escapeHtml(item.id)}" ${isDynReport ? `data-report-id="${escapeHtml(item.reportId)}" data-report-label="${escapeHtml(item.label)}"` : ""} type="button" title="${escapeHtml(item.label)}"><span class="nav-icon" aria-hidden="true">${item.icon}</span><span class="nav-item-label">${escapeHtml(item.label)}</span></button>`;
   };
 
-  $("#navigation").innerHTML = groups.map((group) => {
-    const baseItems = group.items.filter((item) => isNavItemVisible(item, state.enabledModules));
+  $("#navigation").innerHTML = navigationGroups.map((group) => {
+    const baseItems = group.items.filter((item) => {
+      if ((group.adminOnly || item.adminOnly) && !admin) {
+        const res = getPagePermissionResource(item.id);
+        if (!res || !canSeeRes(res)) return false;
+      }
+      return isNavItemVisible(item, state.enabledModules, canSeeRes);
+    });
     const enabledItems = group.id === "reports" ? [...baseItems, ...dynamicReportItems] : baseItems;
     if (!enabledItems.length) return "";
     const visibleItems = query
@@ -98,11 +107,18 @@ function renderNavigation() {
 function getQuickCommands() {
   const admin = isAdminUser();
   const mt = isMtEmployee();
+  const canSeeRes = (res) => hasPermission(res, "see");
   const pageCmds = shouldUseCustomDynamicNav(state.navigationTree)
-    ? collectDynamicPageCommands(state.navigationTree.items, { isAdmin: admin, enabledModules: state.enabledModules })
+    ? collectDynamicPageCommands(state.navigationTree.items, { isAdmin: admin, enabledModules: state.enabledModules, canSeeResource: canSeeRes })
     : navigationGroups.flatMap((group) =>
       group.items
-        .filter((item) => (!item.adminOnly || admin) && (!mt || item.mtAllowed) && isNavItemVisible(item, state.enabledModules))
+        .filter((item) => {
+          if ((group.adminOnly || item.adminOnly) && !admin) {
+            const res = getPagePermissionResource(item.id);
+            if (!res || !canSeeRes(res)) return false;
+          }
+          return (!mt || item.mtAllowed) && isNavItemVisible(item, state.enabledModules, canSeeRes);
+        })
         .map((item) => ({
           kind: "page",
           id: item.id,
@@ -111,7 +127,7 @@ function getQuickCommands() {
           hint: group.label
         }))
     );
-  const dynReportCmds = state.navigationTree?.items
+  const dynReportCmds = (canSeeRes("reports") && state.navigationTree?.items)
     ? collectDynamicReportCommands(state.navigationTree.items)
     : [];
   return [
@@ -157,12 +173,23 @@ function closeMobileMenu() {
 }
 
 function setPage(id) {
-  if (["users", "audit", "company-settings", "roles", "companies", "dynamic-menu", "automation"].includes(id) && !isAdminUser()) {
+  const permRes = getPagePermissionResource(id);
+  if (["users", "companies", "company-settings", "dynamic-menu"].includes(id) && !isAdminUser()) {
     return toast("Chỉ admin mới có quyền truy cập mục này.", "error");
+  }
+  if (!isAdminUser() && permRes && (!hasPermission(permRes, "see") || !hasPermission(permRes, "view"))) {
+    toast("Bạn không có quyền truy cập chức năng này.", "error");
+    id = "overview";
   }
   const hasDynTree = shouldUseCustomDynamicNav(state.navigationTree);
   if (!isPageAllowedInCompany(id, { enabledModules: state.enabledModules, navigationTree: state.navigationTree })) {
-    toast("Công ty hiện tại chưa kích hoạt phân hệ này. Vui lòng bật trong Cấu hình công ty -> Phân hệ module.", "error");
+    const blockedByRoleMenu = !isAdminUser() && Array.isArray(state.navigationTree?.items);
+    toast(
+      blockedByRoleMenu
+        ? "Tài khoản của bạn không được phân quyền truy cập mục này."
+        : "Công ty hiện tại chưa kích hoạt phân hệ này. Vui lòng bật trong Cấu hình công ty -> Phân hệ module.",
+      "error"
+    );
     id = "overview";
   }
   if (id !== "dynamic-report") {
@@ -242,7 +269,13 @@ function renderTodayLabel() {
 }
 
 async function showApp(user) {
+  if (user?.canAccessWebPortal === false) {
+    state.token = null;
+    localStorage.removeItem("yourdms_access_token");
+    return showLogin("Tài khoản này chưa được cấp quyền đăng nhập vào Web Portal.");
+  }
   state.user = user || {};
+  state.permissions = state.user.permissions || {};
   $("#login-screen").hidden = true;
   $("#app-shell").hidden = false;
   const name = state.user.userName || state.user.name || t("Người dùng");
@@ -253,6 +286,7 @@ async function showApp(user) {
   renderTodayLabel();
 
   await Promise.all([loadCompaniesAndSettings(), enrichEmployeeChannel()]);
+  ensureActivePageAllowed();
   renderNavigation();
   renderPage();
   applyDomTranslations(document.body);
@@ -309,6 +343,7 @@ document.addEventListener("click", (event) => {
     else state.tab = tab.dataset.tab;
     state.status = "";
     state.search = "";
+    state.filters = { ...state.filters, showDeleted: false };
     state.pageNumber = 1;
     renderPage();
     return;
@@ -346,6 +381,12 @@ document.addEventListener("click", (event) => {
   if (event.target.closest("#logout-button")) {
     state.token = null;
     state.user = null;
+    state.permissions = null;
+    state.page = "overview";
+    state.tab = "";
+    state.filters = {};
+    state.search = "";
+    state.navSearch = "";
     state.companyId = "";
     state.groupId = "";
     state.enabledModules = null;
@@ -353,7 +394,10 @@ document.addEventListener("click", (event) => {
     state.modulePresets = [];
     state.navigationTree = null;
     state.activeNavContext = null;
+    state.openNavGroup = "";
     state.openSubmenus = new Set();
+    if ($("#topbar-cmd-search")) $("#topbar-cmd-search").value = "";
+    if ($("#nav-search")) $("#nav-search").value = "";
     localStorage.removeItem("yourdms_access_token");
     localStorage.removeItem("yourdms_company_id");
     localStorage.removeItem("yourdms_group_id");
@@ -363,7 +407,10 @@ document.addEventListener("click", (event) => {
 
 /** Kiểm tra trang hiện tại còn hợp lệ sau khi đổi công ty hoặc bật/tắt module; nếu không sẽ quay về Tổng quan. */
 function ensureActivePageAllowed() {
-  if (isPageAllowedInCompany(state.page, { enabledModules: state.enabledModules, navigationTree: state.navigationTree })) {
+  const permRes = getPagePermissionResource(state.page);
+  const permOk = isAdminUser() || !permRes || (hasPermission(permRes, "see") && hasPermission(permRes, "view"));
+  const adminOnlyOk = isAdminUser() || !["users", "companies", "company-settings", "dynamic-menu"].includes(state.page);
+  if (permOk && adminOnlyOk && isPageAllowedInCompany(state.page, { enabledModules: state.enabledModules, navigationTree: state.navigationTree })) {
     return true;
   }
   state.page = "overview";
@@ -448,9 +495,12 @@ $("#login-form").addEventListener("submit", async (event) => {
   try {
     const result = await api("/api/auth/login", {
       method: "POST",
-      body: { userName: values.get("userName"), password: values.get("password") }
+      body: { userName: values.get("userName"), password: values.get("password"), clientType: "web" }
     });
     if (!result?.accessToken) throw new Error(t("API đăng nhập không trả về accessToken."));
+    if (result.user?.canAccessWebPortal === false) {
+      throw new Error(t("Tài khoản này chưa được cấp quyền đăng nhập vào Web Portal."));
+    }
     state.token = result.accessToken;
     localStorage.setItem("yourdms_access_token", result.accessToken);
     if (result.user?.companyId && !state.companyId) {
@@ -459,6 +509,11 @@ $("#login-form").addEventListener("submit", async (event) => {
     }
     let user = result.user;
     try { user = await api("/api/auth/me"); } catch (meError) { if (!user) throw meError; }
+    if (user?.canAccessWebPortal === false) {
+      state.token = null;
+      localStorage.removeItem("yourdms_access_token");
+      throw new Error(t("Tài khoản này chưa được cấp quyền đăng nhập vào Web Portal."));
+    }
     await showApp(user);
   } catch (loginError) {
     error.textContent = loginError.message === t("API trả về lỗi 401.")

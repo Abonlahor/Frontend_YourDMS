@@ -15,7 +15,30 @@ function createMockContainer() {
   let lastHtml = "";
   const makeNode = (id = "") => {
     let html = "";
-    return {
+    const listeners = new Map();
+    const subNodes = new Map();
+    const mkSub = (initHtml = "", rawAttr = "") => {
+      let sHtml = initHtml;
+      const sListeners = new Map();
+      const d = {};
+      const rs = rawAttr.match(/data-row-select="([^"]*)"/i);
+      const rid = rawAttr.match(/data-row-id="([^"]*)"/i);
+      if (rs) d.rowSelect = rs[1];
+      if (rid) d.rowId = rid[1];
+      return {
+        checked: /\bchecked\b/i.test(rawAttr),
+        indeterminate: false,
+        dataset: d,
+        classList: { toggle() {} },
+        get innerHTML() { return sHtml; },
+        set innerHTML(v) { sHtml = String(v || ""); },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        addEventListener(t, fn) { if (!sListeners.has(t)) sListeners.set(t, []); sListeners.get(t).push(fn); },
+        async trigger(t, ev = {}) { for (const fn of sListeners.get(t) || []) await fn({ target: this, currentTarget: this, preventDefault() {}, ...ev }); }
+      };
+    };
+    const node = {
       id,
       value: "",
       hidden: false,
@@ -27,15 +50,39 @@ function createMockContainer() {
       get innerHTML() { return html; },
       set innerHTML(v) {
         html = String(v || "");
+        subNodes.clear();
         for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
           if (!byId.has(`#${m[1]}`)) byId.set(`#${m[1]}`, makeNode(m[1]));
         }
+        const barIdx = html.indexOf("data-action-bar>");
+        const wrapIdx = html.indexOf('<div class="table-wrap', barIdx);
+        if (barIdx >= 0 && wrapIdx > barIdx) {
+          subNodes.set("[data-action-bar]", mkSub(html.slice(barIdx + "data-action-bar>".length, wrapIdx).replace(/<\/div>\s*$/i, "")));
+        }
+        const saM = html.match(/<input\b[^>]*data-select-all[^>]*>/i);
+        if (saM) subNodes.set("[data-select-all]", mkSub("", saM[0]));
       },
-      addEventListener() {},
-      querySelectorAll() { return []; },
-      querySelector(sel) { return byId.get(sel) || null; },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      querySelectorAll(sel) {
+        if (sel === "[data-row-select]") {
+          return [...html.matchAll(/<input\b[^>]*data-row-select="([^"]*)"[^>]*>/gi)].map((m) => {
+            const k = `cb:${m[1]}`;
+            if (!subNodes.has(k)) subNodes.set(k, mkSub("", m[0]));
+            return subNodes.get(k);
+          });
+        }
+        return [];
+      },
+      querySelector(sel) {
+        if (subNodes.has(sel)) return subNodes.get(sel);
+        return byId.get(sel) || null;
+      },
       closest() { return null; }
     };
+    return node;
   };
   const container = {
     get innerHTML() { return lastHtml; },
@@ -114,15 +161,37 @@ test("Màn hình Đơn sell-out tải bảng trạng thái có thứ tự và re
   try {
     // Act
     await renderCommercePage("sellout", container);
-    const html = container.querySelector("#order-region").innerHTML;
+    const orderRegion = container.querySelector("#order-region");
+    const html = orderRegion.innerHTML;
 
     // Assert
     assert.match(html, /SO-001/);
     assert.match(html, /10\. Nháp/);
-    assert.match(html, /Tính CTKM/);
-    assert.match(html, /Xuất kho NPP/);
-    assert.match(html, /Giao bù đơn/);
     assert.match(html, /Người tạo &amp; KPI|Người tạo & KPI/);
+    assert.doesNotMatch(html, /<th>Thao tác<\/th>/, "Không được chèn cột nút thao tác lên từng dòng đơn hàng");
+
+    // Chọn từng dòng đơn hàng để xác nhận thanh thao tác tập trung hiển thị đúng nút theo trạng thái
+    const cbs = orderRegion.querySelectorAll("[data-row-select]");
+    const bar = orderRegion.querySelector("[data-action-bar]");
+    const selectOnly = async (targetId) => {
+      for (const c of cbs) {
+        c.checked = c.dataset.rowSelect === targetId;
+        await c.trigger("change");
+      }
+    };
+    await selectOnly("o1");
+    assert.match(bar.innerHTML, /Tính CTKM/);
+    await selectOnly("o2");
+    assert.match(bar.innerHTML, /Xuất kho NPP/);
+    await selectOnly("o3");
+    assert.match(bar.innerHTML, /Giao bù đơn/);
+
+    // Chọn nhiều dòng qua ô Chọn tất cả
+    const selectAll = orderRegion.querySelector("[data-select-all]");
+    selectAll.checked = true;
+    await selectAll.trigger("change");
+    assert.match(bar.innerHTML, /Đã chọn 3 dòng/);
+    assert.match(bar.innerHTML, /Xuất CSV \(3\)/);
   } finally {
     globalThis.fetch = originalFetch;
   }

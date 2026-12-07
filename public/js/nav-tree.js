@@ -1,6 +1,6 @@
 import { escapeHtml } from "./core.js";
 import { t } from "./i18n.js";
-import { isModuleEnabled, isNavItemVisible, navigationGroups } from "./pages-config.js";
+import { isModuleEnabled, isNavItemVisible, navigationGroups, getPagePermissionResource } from "./pages-config.js";
 
 const DEFAULT_GROUP_ICON = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
 const SUBMENU_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
@@ -147,12 +147,22 @@ function renderNavChildren(children, ctx) {
   }).join("");
 }
 
-/** Lọc cây menu động theo quyền admin và danh sách module đã bật của công ty (tự ẩn nhánh rỗng). */
-export function filterNodesForCompanyScope(nodes, { isAdmin = true, enabledModules = null } = {}) {
+/** Lọc cây menu động theo quyền admin, phân quyền thấy menu và danh sách module đã bật của công ty (tự ẩn nhánh rỗng). */
+export function filterNodesForCompanyScope(nodes, { isAdmin = true, enabledModules = null, canSeeResource = null } = {}) {
   const filterOne = (node) => {
     if (!node || node.isVisible === false) return null;
-    if (node.adminOnly && !isAdmin) return null;
+    if (node.adminOnly && !isAdmin) {
+      const res = node.permissionResource || getPagePermissionResource(node.pageKey);
+      if (!res || typeof canSeeResource !== "function" || !canSeeResource(res)) return null;
+    }
     if (node.requiredModuleKey && !isModuleEnabled(enabledModules, node.requiredModuleKey)) return null;
+    if (node.itemType === "SystemPage" && typeof canSeeResource === "function") {
+      const res = node.permissionResource || getPagePermissionResource(node.pageKey);
+      if (res && !canSeeResource(res)) return null;
+    }
+    if (node.itemType === "DynamicReport" && typeof canSeeResource === "function") {
+      if (!canSeeResource("reports")) return null;
+    }
     if (node.itemType === "Group" || node.itemType === "Submenu") {
       const keptChildren = (node.children || []).map(filterOne).filter(Boolean);
       if (!keptChildren.length) return null;
@@ -170,9 +180,10 @@ export function renderDynamicNavHtml(treeItems, {
   openSubmenus = new Set(),
   query = "",
   isAdmin = true,
-  enabledModules = null
+  enabledModules = null,
+  canSeeResource = null
 } = {}) {
-  const scoped = filterNodesForCompanyScope(treeItems, { isAdmin, enabledModules });
+  const scoped = filterNodesForCompanyScope(treeItems, { isAdmin, enabledModules, canSeeResource });
   const filtered = filterNodesByQuery(scoped, query);
   if (!filtered.length) {
     return `<div class="nav-empty">${escapeHtml(t("Không có mục phù hợp."))}</div>`;
@@ -226,8 +237,8 @@ export function shouldUseCustomDynamicNav(navigationTree) {
 }
 
 /** Thu thập danh sách lệnh mở trang (Ctrl+K) đúng theo cây menu BE của công ty hiện tại. */
-export function collectDynamicPageCommands(treeItems, { isAdmin = true, enabledModules = null } = {}) {
-  const scoped = filterNodesForCompanyScope(treeItems, { isAdmin, enabledModules });
+export function collectDynamicPageCommands(treeItems, { isAdmin = true, enabledModules = null, canSeeResource = null } = {}) {
+  const scoped = filterNodesForCompanyScope(treeItems, { isAdmin, enabledModules, canSeeResource });
   const commands = [];
   const walk = (nodes, groupHint = "") => {
     for (const node of Array.isArray(nodes) ? nodes : []) {

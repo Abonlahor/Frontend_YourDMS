@@ -71,3 +71,11 @@ Tổ chức nội dung theo các giai đoạn nối tiếp của vòng đời s�
 2. **Định dạng:** Dùng Markdown gọn gàng với hệ thống tiêu đề rõ ràng, bảng so sánh khi cần thiết và hộp kiểm tương tác (`- [ ]`) cho toàn bộ mục kiểm thử QA.
 3. **Xuất tệp:** Khi người dùng yêu cầu tệp `.md` (hoặc tài liệu tải về), tạo trực tiếp tệp Markdown bằng công cụ tạo tài liệu phù hợp thay vì chỉ dán văn bản thô trong khung chat.
 4. **Mở rộng phân hệ:** Nếu người dùng chỉ định thêm phân hệ (ví dụ: Ứng dụng giao vận, Quản lý tài sản tủ mát/POSM, Ứng dụng đặt hàng B2B cho điểm bán), tích hợp đầu việc và điểm kiểm thử QA riêng cho phân hệ đó vào từng giai đoạn.
+
+### Quy tắc khi màn hình dạng list
+- Phải có tùy chọn từng dòng.
+- Khi double click vào dòng nào sẽ dẫn đến màn hình chi tiết của dòng đó.
+- Phải có tùy chọn tất cả các dòng trong màn hình hiện tại.
+- Phải có tùy chọn tất cả các dòng trong module và khi đã chọn tất cả các dòng trong module thì chỉ có thể xuất dữ liệu ra dạng excel.
+- Tất cả các nút action liên quan nằm ở ngoài listview, phía trên bên tay phải.
+- Có chế độ phân trang , số lượng dữ liệu hiển thị 50/100/200 dòng.

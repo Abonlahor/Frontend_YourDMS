@@ -37,24 +37,68 @@ test("products and inventory screens render Combo (Phantom BOM) products and dyn
   let lastHtml = "";
   const makeNode = (id = "") => {
     let html = "";
-    return {
+    const listeners = new Map();
+    const matchNode = (nodeHtml) => ({
+      checked: /\bchecked\b/i.test(nodeHtml),
+      indeterminate: false,
+      dataset: (() => {
+        const d = {};
+        const rs = nodeHtml.match(/data-row-select="([^"]*)"/i);
+        const rid = nodeHtml.match(/data-row-id="([^"]*)"/i);
+        if (rs) d.rowSelect = rs[1];
+        if (rid) d.rowId = rid[1];
+        return d;
+      })(),
+      classList: { toggle() {} },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      async trigger(type, ev = {}) {
+        for (const fn of listeners.get(type) || []) await fn({ target: this, currentTarget: this, preventDefault() {}, ...ev });
+      }
+    });
+    const node = {
       id,
       value: "all",
       hidden: false,
       disabled: false,
       style: {},
       children: [],
+      _subNodes: new Map(),
       get innerHTML() { return html; },
       set innerHTML(v) {
         html = String(v || "");
+        node._subNodes.clear();
         for (const m of html.matchAll(/\bid="([^"]+)"/g)) {
           if (!byId.has(`#${m[1]}`)) byId.set(`#${m[1]}`, makeNode(m[1]));
         }
+        const barIdx = html.indexOf("data-action-bar>");
+        const wrapIdx = html.indexOf('<div class="table-wrap', barIdx);
+        if (barIdx >= 0 && wrapIdx > barIdx) {
+          const barNode = makeNode("__action_bar__");
+          barNode.innerHTML = html.slice(barIdx + "data-action-bar>".length, wrapIdx).replace(/<\/div>\s*$/i, "");
+          barNode.classList = { toggle() {} };
+          node._subNodes.set("[data-action-bar]", barNode);
+        }
       },
       addEventListener() {},
-      querySelectorAll() { return []; },
-      querySelector(sel) { return byId.get(sel) || null; }
+      querySelectorAll(sel) {
+        if (sel === "[data-row-select]") {
+          return [...html.matchAll(/<input\b[^>]*data-row-select="([^"]*)"[^>]*>/gi)].map((m) => {
+            const k = `cb:${m[1]}`;
+            if (!node._subNodes.has(k)) node._subNodes.set(k, matchNode(m[0]));
+            return node._subNodes.get(k);
+          });
+        }
+        return [];
+      },
+      querySelector(sel) {
+        if (node._subNodes.has(sel)) return node._subNodes.get(sel);
+        return byId.get(sel) || null;
+      }
     };
+    return node;
   };
   const content = {
     get innerHTML() { return lastHtml; },
@@ -134,10 +178,16 @@ test("products and inventory screens render Combo (Phantom BOM) products and dyn
     state.tab = "products";
     state.filters = {};
     await renderCommercePage("products", content);
-    const prodHtml = byId.get("#prod-region").innerHTML;
+    const prodRegion = byId.get("#prod-region");
+    const prodHtml = prodRegion.innerHTML;
     assert.match(prodHtml, /CB-SANG-TAO/);
     assert.match(prodHtml, /SKU-CAFE × 2/);
-    assert.match(prodHtml, /Định mức combo/);
+    assert.doesNotMatch(prodHtml, /<th>Thao tác<\/th>/);
+    const comboCb = prodRegion.querySelectorAll("[data-row-select]").find((c) => c.dataset.rowSelect === "combo-1");
+    assert.ok(comboCb, "Phải có checkbox chọn dòng combo-1");
+    comboCb.checked = true;
+    await comboCb.trigger("change");
+    assert.match(prodRegion.querySelector("[data-action-bar]").innerHTML, /Định mức combo/);
 
     state.tab = "stock";
     state.selectedDistributorId = "d1";

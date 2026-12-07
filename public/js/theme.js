@@ -145,7 +145,8 @@ export function renderCompanyLogoBox(entity, size = "md", extraClass = "", isGro
   const title = entity?.name || entity?.companyName || "Công ty";
   const sizeClass = `company-logo-${size}`;
   if (isGroup && !isSafeLogoUrl(logoUrl)) {
-    return `<div class="company-logo-box ${sizeClass} company-logo-group ${extraClass}" title="${escapeHtml(title)}"><svg width="60%" height="60%" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1"/><path d="M14 9h1"/><path d="M9 13h1"/><path d="M14 13h1"/><path d="M10 21v-4h4v4"/></svg></div>`;
+    const svgPx = size === "xs" ? 12 : size === "sm" ? 16 : size === "lg" ? 26 : 20;
+    return `<div class="company-logo-box ${sizeClass} company-logo-group ${extraClass}" title="${escapeHtml(title)}"><svg width="${svgPx}" height="${svgPx}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1"/><path d="M14 9h1"/><path d="M9 13h1"/><path d="M14 13h1"/><path d="M10 21v-4h4v4"/></svg></div>`;
   }
   if (isSafeLogoUrl(logoUrl)) {
     return `<div class="company-logo-box ${sizeClass} has-img ${extraClass}" title="${escapeHtml(title)}"><img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(title)}"></div>`;

@@ -1,10 +1,10 @@
 import {
   $, $$, api, escapeHtml, formatDateInput, formatValue, getValue,
-  isAdminUser, normalizeArray, showModal, closeModal, state, statusBadge, toast
+  hasPermission, isAdminUser, normalizeArray, showModal, closeModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import { DMS_ROLE_OPTIONS, pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
-import { bindChannelTargets, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml } from "./ui-table.js";
+import { bindChannelTargets, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions } from "./ui-table.js";
 import { bindDataTransferToolbar, dataTransferButtonsHtml } from "./data-transfer.js";
 
 export async function renderDistributionPage(pageId, content) {
@@ -144,7 +144,7 @@ export function bindProvinceWardSelect(provEl, wardEl, initialProvinceCode = "",
 // 1. DISTRIBUTORS & COVERAGE
 async function renderDistributors(content) {
   setBreadcrumbs("Nhà phân phối");
-  content.innerHTML = `${pageHeading("Nhà phân phối (kênh GT)", "Quản lý NPP và vùng phủ địa bàn GT (1 địa bàn = 1 NPP).", `<button class="button button-primary" id="btn-create-dist" type="button">＋ Thêm NPP</button>`)}<div id="dist-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Nhà phân phối (kênh GT)", "Quản lý NPP và vùng phủ địa bàn GT (1 địa bàn = 1 NPP).", hasPermission("distributors", "create") ? `<button class="button button-primary" id="btn-create-dist" type="button">＋ Thêm NPP</button>` : "")}<div id="dist-region">${loadingPanel()}</div>`;
   const region = $("#dist-region");
 
   // Chỉ dùng bảng (không có Card Grid switcher)
@@ -169,7 +169,9 @@ async function renderDistributors(content) {
         { id: "edit", label: "Sửa" },
         { id: "coverage", label: "Vùng phủ GT" },
         { id: "delete", label: "Xóa", danger: true }
-      ]
+      ],
+      bulkDeleteUrl: "/api/dms/distributors",
+      ...trashFilterOptions("distributors", load)
     });
   }
 
@@ -178,7 +180,7 @@ async function renderDistributors(content) {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(`/api/dms/distributors?${params}`);
+      const res = await api(withDeletedQuery(`/api/dms/distributors?${params}`));
       // Hỗ trợ cả dạng paginated { total, items } lẫn mảng thẳng
       if (res && Array.isArray(res.items)) {
         state.pageData = res.items;
@@ -230,7 +232,7 @@ async function renderDistributors(content) {
     });
   }
 
-  $("#btn-create-dist").addEventListener("click", () => openDistForm());
+  $("#btn-create-dist")?.addEventListener("click", () => openDistForm());
 
   region.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("[data-row-action]");
@@ -272,7 +274,7 @@ async function renderDistributors(content) {
 // 2. MT CHAINS
 async function renderChains(content) {
   setBreadcrumbs("Hệ thống chuỗi");
-  content.innerHTML = `${pageHeading("Hệ thống chuỗi (MT chain)", "Chuỗi bán lẻ hiện đại thuộc kênh MT (siêu thị, CVS, chuỗi bách hóa). Không dùng cho kênh GT.", `<button class="button button-primary" id="btn-create-chain" type="button">＋ Thêm chuỗi</button>`)}<div id="chain-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Hệ thống chuỗi (MT chain)", "Chuỗi bán lẻ hiện đại thuộc kênh MT (siêu thị, CVS, chuỗi bách hóa). Không dùng cho kênh GT.", hasPermission("chains", "create") ? `<button class="button button-primary" id="btn-create-chain" type="button">＋ Thêm chuỗi</button>` : "")}<div id="chain-region">${loadingPanel()}</div>`;
   const region = $("#chain-region");
 
   async function load() {
@@ -280,7 +282,7 @@ async function renderChains(content) {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(`/api/dms/chains?${params}`);
+      const res = await api(withDeletedQuery(`/api/dms/chains?${params}`));
       state.pageData = normalizeArray(res);
       state.totalCount = Number(res?.total ?? state.pageData.length);
       const draw = () => renderDataTable(region, {
@@ -291,7 +293,9 @@ async function renderChains(content) {
         onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
         onSortChange: () => { state.pageNumber = 1; load(); },
         columns: [["code", "Mã chuỗi"], ["name", "Tên chuỗi"], ["channel", "Kênh"], ["isActive", "Trạng thái"]],
-        actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
+        actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
+        bulkDeleteUrl: "/api/dms/chains",
+        ...trashFilterOptions("chains", load)
       });
       draw();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -315,7 +319,7 @@ async function renderChains(content) {
     });
   }
 
-  $("#btn-create-chain").addEventListener("click", () => openChainForm());
+  $("#btn-create-chain")?.addEventListener("click", () => openChainForm());
   region.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
@@ -343,7 +347,7 @@ async function renderTerritories(content) {
   if (!["Vùng", "Miền", "Địa bàn", "ward-assignments"].includes(state.territoryTab)) state.territoryTab = "Vùng";
   const isWardAssignTab = state.territoryTab === "ward-assignments";
   const addBtnText = isWardAssignTab ? "＋ Phân công phường cho nhân viên" : `＋ Thêm ${state.territoryTab.toLowerCase()}`;
-  content.innerHTML = `${pageHeading("Cây địa bàn 3 cấp & phân công phường", "Vùng → Miền → Địa bàn. GT: 1 địa bàn = 1 NPP; MT: gắn chuỗi. Phân công phường cho nhân viên chỉ chọn từ các phường của NPP.", `<button class="button button-primary" id="btn-create-terr" type="button">${escapeHtml(addBtnText)}</button>`)}${renderTabs(tabs, state.territoryTab)}<div id="terr-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Cây địa bàn 3 cấp & phân công phường", "Vùng → Miền → Địa bàn. GT: 1 địa bàn = 1 NPP; MT: gắn chuỗi. Phân công phường cho nhân viên chỉ chọn từ các phường của NPP.", hasPermission("territories", "create") || (isWardAssignTab && hasPermission("territories", "update")) ? `<button class="button button-primary" id="btn-create-terr" type="button">${escapeHtml(addBtnText)}</button>` : "")}${renderTabs(tabs, state.territoryTab)}<div id="terr-region">${loadingPanel()}</div>`;
   const region = $("#terr-region");
 
   async function load() {
@@ -351,7 +355,7 @@ async function renderTerritories(content) {
       const all = normalizeArray(await api("/api/dms/territories"));
       state.allTerritories = all;
       if (isWardAssignTab) {
-        const waRows = normalizeArray(await api("/api/dms/ward-assignments"));
+        const waRows = normalizeArray(await api(withDeletedQuery("/api/dms/ward-assignments")));
         state.pageData = waRows;
         const drawWa = () => renderDataTable(region, {
           rows: state.pageData, search: state.search,
@@ -365,12 +369,17 @@ async function renderTerritories(content) {
             ["salesAreaName", "Địa bàn bán hàng"],
             ["isActive", "Trạng thái"]
           ],
-          actions: [{ id: "delete-wa", label: "Gỡ phân công", danger: true }]
+          actions: [{ id: "delete-wa", label: "Gỡ phân công", danger: true }],
+          bulkDeleteUrl: "/api/dms/ward-assignments",
+          ...trashFilterOptions("ward-assignments", load)
         });
         drawWa();
         return;
       }
-      const rows = all.filter((x) => x.level === state.territoryTab);
+      const terrList = state.filters?.showDeleted
+        ? normalizeArray(await api("/api/dms/territories?onlyDeleted=true"))
+        : all;
+      const rows = terrList.filter((x) => x.level === state.territoryTab);
       state.pageData = rows;
       const cols = state.territoryTab === "Địa bàn"
         ? [["code", "Mã"], ["name", "Tên địa bàn"], ["channel", "Kênh"], ["province", "Tỉnh/thành"], ["ward", "Phường/xã"], ["isActive", "Trạng thái"], ["effectiveFrom", "Từ ngày"]]
@@ -379,7 +388,9 @@ async function renderTerritories(content) {
         rows: state.pageData, search: state.search,
         onSearch: (v, cb) => { state.search = v; draw(); cb(); },
         columns: cols,
-        actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
+        actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
+        bulkDeleteUrl: "/api/dms/territories",
+        ...trashFilterOptions("territories", load)
       });
       draw();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -595,7 +606,7 @@ async function renderTerritories(content) {
     });
   }
 
-  $("#btn-create-terr").addEventListener("click", () => isWardAssignTab ? openWardAssignForm() : openTerrForm());
+  $("#btn-create-terr")?.addEventListener("click", () => isWardAssignTab ? openWardAssignForm() : openTerrForm());
   region.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
@@ -636,7 +647,7 @@ export function computeNextRouteCode(routes = []) {
 // 4. ROUTES (Tuyến bán hàng GT & MT + Gán Outlet + Điều chuyển tuyến DOA)
 async function renderRoutes(content) {
   setBreadcrumbs("Tuyến bán hàng");
-  content.innerHTML = `${pageHeading("Tuyến bán hàng (route)", "Tuyến tách riêng khỏi địa bàn; đồng bộ kênh GT/MT và hỗ trợ điều chuyển tuyến qua DOA.", `<button class="button" id="btn-transfer-route" type="button">⇄ Điều chuyển tuyến</button><button class="button button-primary" id="btn-create-route" type="button">＋ Thêm tuyến</button>`)}<div id="route-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Tuyến bán hàng (route)", "Tuyến tách riêng khỏi địa bàn; đồng bộ kênh GT/MT và hỗ trợ điều chuyển tuyến qua DOA.", `${hasPermission("routes", "update") ? `<button class="button" id="btn-transfer-route" type="button">⇄ Điều chuyển tuyến</button>` : ""}${hasPermission("routes", "create") ? `<button class="button button-primary" id="btn-create-route" type="button">＋ Thêm tuyến</button>` : ""}`)}<div id="route-region">${loadingPanel()}</div>`;
   const region = $("#route-region");
 
   async function load() {
@@ -646,7 +657,7 @@ async function renderRoutes(content) {
       if (ch) params.set("channel", ch);
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(`/api/dms/routes?${params}`);
+      const res = await api(withDeletedQuery(`/api/dms/routes?${params}`));
       state.pageData = normalizeArray(res);
       state.totalCount = Number(res?.total ?? state.pageData.length);
       const draw = () => renderDataTable(region, {
@@ -658,7 +669,9 @@ async function renderRoutes(content) {
         onSortChange: () => { state.pageNumber = 1; load(); },
         toolbarHtml: `<select id="route-ch-filter" class="filter-control"><option value="">Tất cả kênh</option><option value="GT" ${ch === "GT" ? "selected" : ""}>GT</option><option value="MT" ${ch === "MT" ? "selected" : ""}>MT</option></select>`,
         columns: [["name", "Tên tuyến"], ["channel", "Kênh"], ["colorHex", "Màu"], ["effectiveFrom", "Từ ngày"], ["isActive", "Trạng thái"]],
-        actions: [{ id: "detail", label: "Chi tiết" }, { id: "outlets", label: "Gán điểm bán" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
+        actions: [{ id: "detail", label: "Chi tiết" }, { id: "outlets", label: "Gán điểm bán" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
+        bulkDeleteUrl: "/api/dms/routes",
+        ...trashFilterOptions("routes", load)
       });
       draw();
       $("#route-ch-filter")?.addEventListener("change", (e) => { state.filters = { ...state.filters, channel: e.target.value }; load(); });
@@ -779,8 +792,8 @@ async function renderRoutes(content) {
     });
   }
 
-  $("#btn-create-route").addEventListener("click", () => openRouteForm());
-  $("#btn-transfer-route").addEventListener("click", async () => {
+  $("#btn-create-route")?.addEventListener("click", () => openRouteForm());
+  $("#btn-transfer-route")?.addEventListener("click", async () => {
     const [outlets, routes] = await Promise.all([
       api("/api/dms/outlets?page=1&pageSize=200").catch(() => []),
       api("/api/dms/routes").catch(() => [])
@@ -902,17 +915,18 @@ async function renderOutlets(content) {
   setBreadcrumbs("Điểm bán (outlet)");
   if (!["official", "drafts"].includes(state.tab)) state.tab = "official";
   const tabs = [{ label: "Điểm bán chính thức", value: "official" }, { label: "Nháp & chờ duyệt DOA", value: "drafts" }];
-  content.innerHTML = `${pageHeading("Điểm bán (outlet GT & MT)", "Quản lý hồ sơ điểm bán 2 cấp hành chính, nháp mở mới và phê duyệt DOA.", `<button class="button" id="btn-create-draft" type="button">＋ Lưu nháp mở mới</button><button class="button button-primary" id="btn-create-outlet" type="button">＋ Tạo điểm bán</button>`)}${renderTabs(tabs, state.tab)}<div id="outlet-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Điểm bán (outlet GT & MT)", "Quản lý hồ sơ điểm bán 2 cấp hành chính, nháp mở mới và phê duyệt DOA.", hasPermission("outlets", "create") ? `<button class="button" id="btn-create-draft" type="button">＋ Lưu nháp mở mới</button><button class="button button-primary" id="btn-create-outlet" type="button">＋ Tạo điểm bán</button>` : "")}${renderTabs(tabs, state.tab)}<div id="outlet-region">${loadingPanel()}</div>`;
   const region = $("#outlet-region");
 
   async function load() {
     try {
       const ch = state.filters?.channel || "";
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
+      if (state.tab === "official") params.set("approvalStatus", "Approved");
       if (ch && state.tab === "official") params.set("channel", ch);
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const endpoint = state.tab === "drafts" ? `/api/dms/outlets/drafts?${params}` : `/api/dms/outlets?${params}`;
+      const endpoint = withDeletedQuery(state.tab === "drafts" ? `/api/dms/outlets/drafts?${params}` : `/api/dms/outlets?${params}`);
       const res = await api(endpoint);
       state.pageData = normalizeArray(res);
       state.total = Number(res?.total ?? state.pageData.length);
@@ -922,6 +936,10 @@ async function renderOutlets(content) {
         { value: "Wholesale", label: "Đại lý bán buôn" },
         { value: "Pharmacy", label: "Nhà thuốc" },
         { value: "Restaurant", label: "Nhà hàng / quán ăn" },
+        { value: "MiniMart", label: "Cửa hàng tiện lợi (MiniMart)" },
+        { value: "Cafe", label: "Quán cà phê" },
+        { value: "Grocery", label: "Tạp hóa" },
+        { value: "Supermarket", label: "Siêu thị" },
         { value: "Other", label: "Khác" }
       ];
       const outletTypeLabels = Object.fromEntries(OUTLET_TYPE_OPTIONS.map((x) => [x.value, x.label]));
@@ -935,7 +953,9 @@ async function renderOutlets(content) {
         columns: [["code", "Mã"], ["name", "Tên điểm bán"], ["channel", "Kênh"], ["outletType", "Loại", (r) => escapeHtml(t(outletTypeLabels[r.outletType] || r.outletType || "—"))], ["approvalStatus", "Duyệt"], ["status", "Trạng thái"], ["phone", "Điện thoại"]],
         actions: (r) => state.tab === "drafts"
           ? [{ id: "detail", label: "Chi tiết" }, ...(r.approvalStatus === "Draft" || r.approvalStatus === "Rejected" ? [{ id: "submit-doa", label: "Gửi duyệt DOA" }] : []), { id: "delete", label: "Xóa", danger: true }]
-          : [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
+          : [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
+        bulkDeleteUrl: "/api/dms/outlets",
+        ...trashFilterOptions(state.tab === "drafts" ? "outlet-drafts" : "outlets", load)
       });
       draw();
       bindDataTransferToolbar(region, "outlets", { onImported: load });
@@ -1140,8 +1160,8 @@ async function renderOutlets(content) {
     });
   }
 
-  $("#btn-create-outlet").addEventListener("click", () => openOutletForm(false));
-  $("#btn-create-draft").addEventListener("click", () => openOutletForm(true));
+  $("#btn-create-outlet")?.addEventListener("click", () => openOutletForm(false));
+  $("#btn-create-draft")?.addEventListener("click", () => openOutletForm(true));
   region.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
@@ -1179,9 +1199,9 @@ async function renderEmployeesAndKpi(content) {
     { label: "Bảng điểm KPI đội ngũ", value: "kpis" }
   ];
   const topBtn = state.tab === "employees"
-    ? `<button class="button button-primary" id="btn-create-emp" type="button">＋ Thêm nhân sự</button>`
+    ? (hasPermission("employees", "create") ? `<button class="button button-primary" id="btn-create-emp" type="button">＋ Thêm nhân sự</button>` : "")
     : state.tab === "kpi-config"
-      ? `<button class="button button-primary" id="btn-create-kpi" type="button">＋ Tạo bộ KPI</button>` : "";
+      ? (hasPermission("kpi", "create") ? `<button class="button button-primary" id="btn-create-kpi" type="button">＋ Tạo bộ KPI</button>` : "") : "";
   content.innerHTML = `${pageHeading("Đội ngũ thị trường & KPI động", "Quản lý cây nhân sự kế thừa cha–con, phân công NPP/địa bàn và công thức KPI tùy biến.", topBtn)}${renderTabs(tabs, state.tab)}<div id="emp-region">${loadingPanel()}</div>`;
   const region = $("#emp-region");
 
@@ -1191,7 +1211,7 @@ async function renderEmployeesAndKpi(content) {
         const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
         if (state.search) params.set("search", state.search);
         if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-        const res = await api(`/api/dms/employees?${params}`);
+        const res = await api(withDeletedQuery(`/api/dms/employees?${params}`));
         state.pageData = normalizeArray(res);
         state.totalCount = Number(res?.total ?? state.pageData.length);
         const draw = () => renderDataTable(region, {
@@ -1202,7 +1222,9 @@ async function renderEmployeesAndKpi(content) {
           onServerSearch: (v) => { state.search = v; state.pageNumber = 1; loadEmp(); },
           onSortChange: () => { state.pageNumber = 1; loadEmp(); },
           columns: [["employeeNumber", "Mã NV"], ["fullName", "Họ tên"], ["dmsRole", "Vai trò"], ["businessChannel", "Kênh"], ["team", "Nhóm"], ["jobTitle", "Chức danh"]],
-          actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "assign", label: "Phân công NPP/Địa bàn" }, { id: "delete", label: "Xóa", danger: true }]
+          actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "assign", label: "Phân công NPP/Địa bàn" }, { id: "delete", label: "Xóa", danger: true }],
+          bulkDeleteUrl: "/api/dms/employees",
+          ...trashFilterOptions("employees", loadEmp)
         });
         draw();
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -1493,7 +1515,7 @@ async function renderEmployeesAndKpi(content) {
         const row = state.pageData.find((x) => String(x.id) === String(btn.dataset.id));
         if (!row) return;
         const extra = (row.metrics || []).length
-          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Chi tiết chỉ tiêu KPI</h2></div>${row.metrics.map((m) => `<div class="detail-item" style="margin-bottom:8px"><strong>${escapeHtml(m.name)} (${escapeHtml(m.metricKey)})</strong><small>Công thức: ${escapeHtml(m.formulaExpression || m.metricKey)}</small><div style="margin-top:4px;font-size:11px">Thực đạt: <b>${m.actual}</b> / Mục tiêu: <b>${m.targetValue}</b> · Đạt: <b>${m.achievementPercent}%</b> · Trọng số: ${m.weightPercent}% → Điểm: <b>${m.weightedScore}%</b></div></div>`).join("")}`
+          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Chi tiết chỉ tiêu KPI</h2></div>${row.metrics.map((m) => `<div class="detail-item" style="margin-bottom:8px"><strong>${escapeHtml(m.name)} (${escapeHtml(m.metricKey)})</strong><small>Công thức: ${escapeHtml(m.formulaExpression || m.metricKey)}</small><div style="margin-top:4px;font-size:13px">Thực đạt: <b>${m.actual}</b> / Mục tiêu: <b>${m.targetValue}</b> · Đạt: <b>${m.achievementPercent}%</b> · Trọng số: ${m.weightPercent}% → Điểm: <b>${m.weightedScore}%</b></div></div>`).join("")}`
           : "";
         showRecordDetailsModal(row, `KPI: ${row.fullName}`, "", extra);
       });
@@ -1507,8 +1529,8 @@ async function renderAttendanceAndWorkPlans(content) {
   if (!["attendance", "work-plans"].includes(state.tab)) state.tab = "attendance";
   const tabs = [{ label: "Chấm công GPS", value: "attendance" }, { label: "Đăng ký & báo cáo công tác", value: "work-plans" }];
   const btnHtml = state.tab === "attendance"
-    ? `<button class="button button-primary" id="btn-create-att" type="button">＋ Ghi nhận chấm công</button>`
-    : `<button class="button button-primary" id="btn-create-wp" type="button">＋ Đăng ký lịch công tác</button>`;
+    ? (hasPermission("attendance", "create") ? `<button class="button button-primary" id="btn-create-att" type="button">＋ Ghi nhận chấm công</button>` : "")
+    : (hasPermission("work-plans", "create") ? `<button class="button button-primary" id="btn-create-wp" type="button">＋ Đăng ký lịch công tác</button>` : "");
   content.innerHTML = `${pageHeading("Chấm công & lịch làm việc / công tác", "Chấm công nội/ngoại tuyến và đăng ký lịch công tác theo cấu hình công ty (phê duyệt DOA).", btnHtml)}${renderTabs(tabs, state.tab)}<div id="att-region">${loadingPanel()}</div>`;
   const region = $("#att-region");
 
@@ -1622,7 +1644,7 @@ async function renderAttendanceAndWorkPlans(content) {
       if (!row) return;
       if (btn.dataset.rowAction === "detail") {
         const timeline = (row.reports || []).length
-          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Lịch sử báo cáo tiến độ (chỉ xem)</h2></div>${row.reports.map((rep) => `<div class="detail-item" style="margin-bottom:8px"><strong>${escapeHtml(rep.reportedBy)} · ${escapeHtml(formatValue(rep.reportedAt, "reportedAt"))}</strong><div style="margin-top:4px;font-size:11px">${escapeHtml(rep.content)}</div></div>`).join("")}`
+          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Lịch sử báo cáo tiến độ (chỉ xem)</h2></div>${row.reports.map((rep) => `<div class="detail-item" style="margin-bottom:8px"><strong>${escapeHtml(rep.reportedBy)} · ${escapeHtml(formatValue(rep.reportedAt, "reportedAt"))}</strong><div style="margin-top:4px;font-size:13px">${escapeHtml(rep.content)}</div></div>`).join("")}`
           : "";
         return showRecordDetailsModal(row, "Chi tiết lịch công tác", "WorkPlanRequest", timeline);
       }

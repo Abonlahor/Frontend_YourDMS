@@ -1,6 +1,6 @@
 import {
-  $, $$, api, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, isAdminUser, isGroupContext,
-  loadCompaniesAndSettings, normalizeArray, showModal, closeModal, state, toast
+  $, $$, api, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, hasPermission, isAdminUser, isGroupContext,
+  loadCompaniesAndSettings, normalizeArray, showModal, closeModal, state, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import {
@@ -13,7 +13,7 @@ import {
   SOURCE_DEPARTMENT_OPTIONS, TIMEZONE_OPTIONS,
   getVisiblePermissionResources, pageHeading, setBreadcrumbs, renderTabs, loadingPanel
 } from "./pages-config.js";
-import { bindChannelTargets, currencyOptionsHtml, formatAuditSideSummary, renderAuditHistoryTable, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml } from "./ui-table.js";
+import { bindChannelTargets, currencyOptionsHtml, formatAuditSideSummary, renderAuditHistoryTable, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions } from "./ui-table.js";
 
 export async function renderCrmOrAdminPage(pageId, content) {
   if (pageId === "contacts") return renderContacts(content);
@@ -31,7 +31,7 @@ export async function renderCrmOrAdminPage(pageId, content) {
 // 1. CONTACTS
 async function renderContacts(content) {
   setBreadcrumbs("Liên hệ CRM");
-  content.innerHTML = `${pageHeading("Liên hệ CRM", "Quản lý danh bạ khách hàng/đối tác và ngày sinh người đại diện.", `<button class="button button-primary" id="btn-create-contact" type="button">＋ Thêm liên hệ</button>`)}<div id="crm-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Liên hệ CRM", "Quản lý danh bạ khách hàng/đối tác và ngày sinh người đại diện.", hasPermission("contacts", "create") ? `<button class="button button-primary" id="btn-create-contact" type="button">＋ Thêm liên hệ</button>` : "")}<div id="crm-region">${loadingPanel()}</div>`;
   const region = $("#crm-region");
 
   async function load() {
@@ -39,7 +39,7 @@ async function renderContacts(content) {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(`/api/crm/contacts?${params}`);
+      const res = await api(withDeletedQuery(`/api/crm/contacts?${params}`));
       const rows = normalizeArray(res);
       state.pageData = rows;
       const contactTypeLabels = Object.fromEntries(CONTACT_TYPE_OPTIONS.map((x) => [x.value, x.label]));
@@ -49,7 +49,9 @@ async function renderContacts(content) {
         onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
         onSortChange: () => { state.pageNumber = 1; load(); },
         columns: [["name", "Tên liên hệ"], ["contactType", "Loại", (r) => escapeHtml(t(contactTypeLabels[r.contactType] || r.contactType || "—"))], ["phone", "Điện thoại"], ["email", "Email"], ["taxNumber", "Mã số thuế"], ["channel", "Kênh"], ["birthDate", "Ngày sinh"]],
-        actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
+        actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
+        bulkDeleteUrl: "/api/crm/contacts",
+        ...trashFilterOptions("contacts", load)
       });
       draw();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -87,7 +89,7 @@ async function renderContacts(content) {
     });
   }
 
-  $("#btn-create-contact").addEventListener("click", () => openForm());
+  $("#btn-create-contact")?.addEventListener("click", () => openForm());
   region.addEventListener("click", async (ev) => {
     const step = ev.target.closest("[data-page-step]");
     if (step) { state.pageNumber = Math.max(1, state.pageNumber + Number(step.dataset.pageStep)); return load(); }
@@ -108,13 +110,13 @@ async function renderContacts(content) {
 // 2. LEADS (Visit without task, Mark Lost, Convert to Outlet via DOA)
 async function renderLeads(content) {
   setBreadcrumbs("Điểm bán tiềm năng");
-  content.innerHTML = `${pageHeading("CRM điểm bán tiềm năng", "Khai thác điểm bán tiềm năng, viếng thăm không cần lịch trước, đánh dấu thất bại và chuyển đổi thành điểm bán qua DOA.", `<button class="button button-primary" id="btn-create-lead" type="button">＋ Tạo điểm bán tiềm năng</button>`)}<div id="lead-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("CRM điểm bán tiềm năng", "Khai thác điểm bán tiềm năng, viếng thăm không cần lịch trước, đánh dấu thất bại và chuyển đổi thành điểm bán qua DOA.", hasPermission("leads", "create") ? `<button class="button button-primary" id="btn-create-lead" type="button">＋ Tạo điểm bán tiềm năng</button>` : "")}<div id="lead-region">${loadingPanel()}</div>`;
   const region = $("#lead-region");
 
   async function load() {
     try {
       const ch = state.filters?.channel || "";
-      const rows = normalizeArray(await api(ch ? `/api/crm/leads?channel=${encodeURIComponent(ch)}` : "/api/crm/leads"));
+      const rows = normalizeArray(await api(withDeletedQuery(ch ? `/api/crm/leads?channel=${encodeURIComponent(ch)}` : "/api/crm/leads")));
       state.pageData = rows;
       const sourceDeptLabels = Object.fromEntries(SOURCE_DEPARTMENT_OPTIONS.map((x) => [x.value, x.label]));
       const draw = () => renderDataTable(region, {
@@ -126,7 +128,9 @@ async function renderLeads(content) {
           { id: "detail", label: "Chi tiết" },
           ...(r.stage !== "Converted" ? [{ id: "visit", label: "Viếng thăm" }, { id: "convert", label: "Chuyển điểm bán" }, { id: "lost", label: "Đánh dấu thất bại", danger: true }] : []),
           { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }
-        ]
+        ],
+        bulkDeleteUrl: "/api/crm/leads",
+        ...trashFilterOptions("leads", load)
       });
       draw();
       $("#lead-ch")?.addEventListener("change", (e) => { state.filters = { ...state.filters, channel: e.target.value }; load(); });
@@ -187,7 +191,7 @@ async function renderLeads(content) {
     });
   }
 
-  $("#btn-create-lead").addEventListener("click", () => openLeadForm());
+  $("#btn-create-lead")?.addEventListener("click", () => openLeadForm());
   region.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
@@ -271,8 +275,8 @@ async function renderApprovals(content) {
   if (!["requests", "workflows"].includes(state.tab)) state.tab = "requests";
   const tabs = [{ label: "Yêu cầu phê duyệt", value: "requests" }, { label: "Cấu hình luồng duyệt (DOA)", value: "workflows" }];
   const btn = state.tab === "requests"
-    ? `<button class="button button-primary" id="btn-create-apr" type="button">＋ Tạo yêu cầu duyệt</button>`
-    : `<button class="button button-primary" id="btn-create-wf" type="button">＋ Tạo luồng DOA</button>`;
+    ? (hasPermission("approvals", "create") ? `<button class="button button-primary" id="btn-create-apr" type="button">＋ Tạo yêu cầu duyệt</button>` : "")
+    : (hasPermission("approvals", "create") ? `<button class="button button-primary" id="btn-create-wf" type="button">＋ Tạo luồng DOA</button>` : "");
   content.innerHTML = `${pageHeading("Phê duyệt đa cấp động (DOA)", "Quản lý phiếu duyệt nhiều cấp và cấu hình quy trình duyệt trên UI.", btn)}${renderTabs(tabs, state.tab)}<div id="apr-region">${loadingPanel()}</div>`;
   const region = $("#apr-region");
 
@@ -354,12 +358,14 @@ async function renderApprovals(content) {
   } else {
     const loadWf = async () => {
       try {
-        const rows = normalizeArray(await api("/api/approvals/workflows"));
+        const rows = normalizeArray(await api(withDeletedQuery("/api/approvals/workflows")));
         state.pageData = rows;
         renderDataTable(region, {
           rows,
           columns: [["name", "Tên quy trình"], ["documentType", "Loại phiếu", (r) => escapeHtml(t(DOA_DOCUMENT_TYPE_LABELS[r.documentType] || r.documentType || "—"))], ["channel", "Kênh"], ["steps", "Số cấp duyệt", (r) => `${(r.steps || []).length} cấp`], ["isActive", "Trạng thái"]],
-          actions: [{ id: "detail", label: "Chi tiết" }, { id: "delete", label: "Xóa", danger: true }]
+          actions: [{ id: "detail", label: "Chi tiết" }, { id: "delete", label: "Xóa", danger: true }],
+          bulkDeleteUrl: "/api/approvals/workflows",
+          ...trashFilterOptions("approval-workflows", loadWf)
         });
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
     };
@@ -370,7 +376,7 @@ async function renderApprovals(content) {
         <label class="field">Loại phiếu *<select name="documentType">${staticOptionsHtml(DOA_DOCUMENT_TYPE_OPTIONS)}</select></label>
         <label class="field">Kênh áp dụng<select name="channel"><option value="All">Tất cả kênh</option><option value="GT">GT</option><option value="MT">MT</option></select></label>
       </div>
-      <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:11px">Các cấp duyệt</strong><button type="button" class="button button-small" id="btn-add-step">＋ Thêm cấp duyệt</button></div>
+      <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">Các cấp duyệt</strong><button type="button" class="button button-small" id="btn-add-step">＋ Thêm cấp duyệt</button></div>
       <div id="wf-steps" class="line-items-box"></div>
       <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu quy trình</button></div></form>`, true);
       const box = $("#wf-steps");
@@ -420,7 +426,7 @@ async function renderApprovals(content) {
 // 4. INVOICES (Fixed field names + honest 501 disabled issue)
 async function renderInvoices(content) {
   setBreadcrumbs("Hóa đơn điện tử");
-  content.innerHTML = `${pageHeading("Hóa đơn điện tử", "Bản nháp hóa đơn lưu trong hệ thống; phát hành qua provider trả HTTP 501 khi chưa cấu hình.", `<button class="button button-primary" id="btn-create-inv" type="button">＋ Tạo hóa đơn nháp</button>`)}<div id="inv-el-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Hóa đơn điện tử", "Bản nháp hóa đơn lưu trong hệ thống; phát hành qua provider trả HTTP 501 khi chưa cấu hình.", hasPermission("invoices", "create") ? `<button class="button button-primary" id="btn-create-inv" type="button">＋ Tạo hóa đơn nháp</button>` : "")}<div id="inv-el-region">${loadingPanel()}</div>`;
   const region = $("#inv-el-region");
   const drawInvoices = () => renderDataTable(region, {
     rows: state.pageData, search: state.search,
@@ -435,7 +441,7 @@ async function renderInvoices(content) {
       drawInvoices();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
   };
-  $("#btn-create-inv").addEventListener("click", async () => {
+  $("#btn-create-inv")?.addEventListener("click", async () => {
     const orders = normalizeArray(await api("/api/dms/orders?page=1&pageSize=100").catch(() => []));
     showModal("Tạo hóa đơn điện tử nháp", "Phát hành hóa đơn điện tử cần cấu hình provider adapter.", `<form id="einv-form"><div class="form-grid">
       <label class="field">Đơn hàng GT liên kết<select name="dmsOrderId" id="einv-order">${selectOptionsHtml(orders, "", "Không liên kết", "id", (o) => `${o.orderNumber} (${formatValue(o.total, "total", o.currency)})`)}</select></label>
@@ -474,7 +480,7 @@ async function renderCommunications(content) {
   setBreadcrumbs("Tin nhắn & tích hợp");
   if (!["messages", "logs"].includes(state.tab)) state.tab = "messages";
   const tabs = [{ label: "Hàng đợi tin nhắn", value: "messages" }, { label: "Nhật ký tích hợp", value: "logs" }];
-  const btn = state.tab === "messages" ? `<button class="button button-primary" id="btn-create-msg" type="button">＋ Tạo bản ghi tin nhắn</button>` : "";
+  const btn = state.tab === "messages" && hasPermission("communications", "create") ? `<button class="button button-primary" id="btn-create-msg" type="button">＋ Tạo bản ghi tin nhắn</button>` : "";
   content.innerHTML = `${pageHeading("Truyền thông & nhật ký tích hợp", "Ghi nhận tin nhắn SMS, Zalo, Email hoặc thông báo đẩy vào hàng đợi và theo dõi nhật ký tích hợp.", btn)}${renderTabs(tabs, state.tab)}<div id="comm-region">${loadingPanel()}</div>`;
   const region = $("#comm-region");
 
@@ -835,7 +841,7 @@ async function renderCompanySettings(content) {
         <tbody>${steps.map((st) => `<tr data-step-code="${escapeHtml(st.stepCode)}" data-from-status="${escapeHtml(st.fromStatusCode || "")}" data-to-status="${escapeHtml(st.toStatusCode || "")}">
           <td>${st.sequenceOrder}</td>
           <td><input class="wf-name" value="${escapeHtml(st.stepName || "")}" style="min-width:190px"></td>
-          <td><small>${escapeHtml(t(wfStatusLabels[st.fromStatusCode] || st.fromStatusCode || "Mới"))} → <strong>${escapeHtml(t(wfStatusLabels[st.toStatusCode] || st.toStatusCode))}</strong></small></td>
+          <td>${escapeHtml(t(wfStatusLabels[st.fromStatusCode] || st.fromStatusCode || "Mới"))} → <strong>${escapeHtml(t(wfStatusLabels[st.toStatusCode] || st.toStatusCode))}</strong></td>
           <td><select class="wf-res">${permResOptions.map((r) => `<option value="${r}" ${st.permissionResource === r ? "selected" : ""}>${escapeHtml(t(permResLabelMap.get(r) || r))}</option>`).join("")}</select></td>
           <td><select class="wf-act">${permActOptions.map((a) => `<option value="${a}" ${st.permissionAction === a ? "selected" : ""}>${escapeHtml(t(permActLabels[a] || a))}</option>`).join("")}</select></td>
           <td><select class="wf-scope">${scopeOptions.map(([v, lbl]) => `<option value="${v}" ${st.scopeMode === v ? "selected" : ""}>${escapeHtml(lbl)}</option>`).join("")}</select></td>
@@ -886,19 +892,80 @@ async function renderCompanySettings(content) {
 }
 
 // 7. DYNAMIC ROLES & PERMISSION MATRIX
+function renderPermissionMatrixTable(permMap, idPrefix = "perm-matrix", { defaultSeeFromView = true } = {}) {
+  const resources = getVisiblePermissionResources(state.enabledModules);
+  const actions = ["canSee", "canView", "canCreate", "canUpdate", "canDelete", "canRestore", "canApprove", "canExport"];
+  return `<div class="table-wrap" style="margin-top:14px;max-height:340px;overflow:auto"><table class="perm-table" id="${escapeHtml(idPrefix)}">
+    <thead><tr><th>Chức năng / phân hệ</th><th>Thấy menu</th><th>Xem</th><th>Tạo</th><th>Sửa</th><th>Xóa</th><th>Khôi phục</th><th>Duyệt</th><th>Xuất</th></tr>
+    <tr><th><small style="color:var(--muted);font-weight:500">Chọn tất cả theo cột</small></th>
+      ${actions.map((act) => `<th><input type="checkbox" data-col-toggle="${act}" title="Chọn hoặc bỏ chọn tất cả cột này"></th>`).join("")}
+    </tr></thead>
+    <tbody>
+      ${resources.map((res) => {
+        const p = permMap.get(res.key) || {};
+        const checked = {
+          canSee: defaultSeeFromView ? Boolean(p.canSee ?? p.canView) : Boolean(p.canSee),
+          canView: Boolean(p.canView),
+          canCreate: Boolean(p.canCreate),
+          canUpdate: Boolean(p.canUpdate),
+          canDelete: Boolean(p.canDelete),
+          canRestore: Boolean(p.canRestore),
+          canApprove: Boolean(p.canApprove),
+          canExport: Boolean(p.canExport)
+        };
+        return `<tr data-res="${res.key}"><td><strong>${escapeHtml(res.label)}</strong></td>
+          <td><input type="checkbox" data-act="canSee" ${checked.canSee ? "checked" : ""}></td>
+          <td><input type="checkbox" data-act="canView" ${checked.canView ? "checked" : ""}></td>
+          <td><input type="checkbox" data-act="canCreate" ${checked.canCreate ? "checked" : ""}></td>
+          <td><input type="checkbox" data-act="canUpdate" ${checked.canUpdate ? "checked" : ""}></td>
+          <td><input type="checkbox" data-act="canDelete" ${checked.canDelete ? "checked" : ""}></td>
+          <td><input type="checkbox" data-act="canRestore" ${checked.canRestore ? "checked" : ""}></td>
+          <td><input type="checkbox" data-act="canApprove" ${checked.canApprove ? "checked" : ""}></td>
+          <td><input type="checkbox" data-act="canExport" ${checked.canExport ? "checked" : ""}></td>
+        </tr>`;
+      }).join("")}
+    </tbody></table></div>`;
+}
+
+function bindPermissionMatrixHelpers(container) {
+  if (!container) return;
+  container.querySelectorAll("[data-col-toggle]").forEach((hdrCb) => {
+    hdrCb.addEventListener("change", () => {
+      const act = hdrCb.dataset.colToggle;
+      container.querySelectorAll(`tbody input[data-act="${act}"]`).forEach((cb) => {
+        cb.checked = hdrCb.checked;
+      });
+    });
+  });
+}
+
+function collectPermissionMatrixRows(container, { includeEmpty = false } = {}) {
+  const actions = ["canSee", "canView", "canCreate", "canUpdate", "canDelete", "canRestore", "canApprove", "canExport"];
+  const rows = Array.from(container?.querySelectorAll("tbody tr[data-res]") || []).map((tr) => {
+    const obj = { resource: tr.dataset.res };
+    for (const k of actions) {
+      obj[k] = Boolean(tr.querySelector(`[data-act='${k}']`)?.checked);
+    }
+    return obj;
+  });
+  return includeEmpty ? rows : rows.filter((p) => actions.some((k) => p[k]));
+}
+
 async function renderDynamicRoles(content) {
   setBreadcrumbs("Vai trò & phân quyền");
-  content.innerHTML = `${pageHeading("Vai trò & phân quyền động", "Tạo vai trò theo kênh (GT/MT/dùng chung), cây cha–con và chọn quyền chi tiết xem/tạo/sửa/xóa/duyệt/xuất.", `<button class="button" id="btn-assign-role" type="button">Gán vai trò cho người dùng</button><button class="button button-primary" id="btn-create-role" type="button">＋ Tạo vai trò</button>`)}<div id="role-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Vai trò & phân quyền động", "Tạo vai trò theo kênh (GT/MT/dùng chung), cây cha–con và chọn quyền thấy menu / xem / tạo / sửa / xóa / khôi phục / duyệt / xuất.", `${hasPermission("roles", "update") ? `<button class="button" id="btn-assign-role" type="button">Gán vai trò cho người dùng</button>` : ""}${hasPermission("roles", "create") ? `<button class="button button-primary" id="btn-create-role" type="button">＋ Tạo vai trò</button>` : ""}`)}<div id="role-region">${loadingPanel()}</div>`;
   const region = $("#role-region");
 
   const drawRoles = () => renderDataTable(region, {
     rows: state.pageData, search: state.search, onSearch: (v, cb) => { state.search = v; drawRoles(); cb(); },
     columns: [["code", "Mã vai trò"], ["name", "Tên vai trò"], ["channel", "Kênh"], ["hierarchyLevel", "Cấp"], ["permissions", "Số quyền chức năng", (r) => `${(r.permissions || []).length} phân hệ`]],
-    actions: [{ id: "edit", label: "Sửa & phân quyền" }, { id: "delete", label: "Xóa", danger: true }]
+    actions: [{ id: "edit", label: "Sửa & phân quyền" }, { id: "delete", label: "Xóa", danger: true }],
+    bulkDeleteUrl: "/api/dms/roles",
+    ...trashFilterOptions("roles", load)
   });
   async function load() {
     try {
-      const rows = normalizeArray(await api("/api/dms/roles"));
+      const rows = normalizeArray(await api(withDeletedQuery("/api/dms/roles")));
       state.pageData = rows;
       drawRoles();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -907,36 +974,20 @@ async function renderDynamicRoles(content) {
   function openRoleForm(row = null) {
     const isEdit = Boolean(row);
     const permMap = new Map((row?.permissions || []).map((p) => [p.resource, p]));
-    showModal(isEdit ? `Sửa vai trò: ${row.name}` : "Tạo vai trò động", "Chọn quyền thao tác theo từng chức năng và phân hệ.", `<form id="role-form"><div class="form-grid">
+    showModal(isEdit ? `Sửa vai trò: ${row.name}` : "Tạo vai trò động", "Chọn quyền hiển thị menu và thao tác (bao gồm xem thùng rác & khôi phục dữ liệu đã xóa) theo từng chức năng.", `<form id="role-form"><div class="form-grid">
       <label class="field">Mã vai trò *<input name="code" value="${escapeHtml(row?.code || "")}" required></label>
       <label class="field">Tên vai trò *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
       <label class="field">Kênh áp dụng *<select name="channel"><option value="GT" ${row?.channel === "GT" ? "selected" : ""}>GT</option><option value="MT" ${row?.channel === "MT" ? "selected" : ""}>MT</option><option value="Shared" ${(!row || row.channel === "Shared") ? "selected" : ""}>Dùng chung (GT &amp; MT)</option></select></label>
       <label class="field">Vai trò cấp cha<select name="parentRoleId">${selectOptionsHtml(state.pageData.filter((r) => r.id !== row?.id), row?.parentRoleId, "Không có (cấp cao nhất)")}</select></label>
     </div>
-    <div class="table-wrap" style="margin-top:14px;max-height:320px;overflow:auto"><table class="perm-table"><thead><tr><th>Chức năng / phân hệ</th><th>Xem</th><th>Tạo</th><th>Sửa</th><th>Xóa</th><th>Duyệt</th><th>Xuất</th></tr></thead><tbody>
-      ${getVisiblePermissionResources(state.enabledModules).map((res) => {
-        const p = permMap.get(res.key) || {};
-        return `<tr data-res="${res.key}"><td><strong>${escapeHtml(res.label)}</strong></td>
-          <td><input type="checkbox" data-act="canView" ${p.canView ? "checked" : ""}></td>
-          <td><input type="checkbox" data-act="canCreate" ${p.canCreate ? "checked" : ""}></td>
-          <td><input type="checkbox" data-act="canUpdate" ${p.canUpdate ? "checked" : ""}></td>
-          <td><input type="checkbox" data-act="canDelete" ${p.canDelete ? "checked" : ""}></td>
-          <td><input type="checkbox" data-act="canApprove" ${p.canApprove ? "checked" : ""}></td>
-          <td><input type="checkbox" data-act="canExport" ${p.canExport ? "checked" : ""}></td></tr>`;
-      }).join("")}
-    </tbody></table></div>
+    ${renderPermissionMatrixTable(permMap, "role-perm-matrix", { defaultSeeFromView: true })}
     <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu vai trò</button></div></form>`, true);
 
+    bindPermissionMatrixHelpers($("#role-perm-matrix"));
     $("#role-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.currentTarget);
-      const permissions = $$("#role-form tbody tr").map((tr) => {
-        const obj = { resource: tr.dataset.res };
-        for (const k of ["canView", "canCreate", "canUpdate", "canDelete", "canApprove", "canExport"]) {
-          obj[k] = tr.querySelector(`[data-act='${k}']`).checked;
-        }
-        return obj;
-      }).filter((p) => p.canView || p.canCreate || p.canUpdate || p.canDelete || p.canApprove || p.canExport);
+      const permissions = collectPermissionMatrixRows($("#role-perm-matrix"), { includeEmpty: false });
       const body = { code: fd.get("code"), name: fd.get("name"), channel: fd.get("channel"), parentRoleId: fd.get("parentRoleId") || null, permissions };
       try {
         await api(isEdit ? `/api/dms/roles/${encodeURIComponent(row.id)}` : "/api/dms/roles", { method: isEdit ? "PUT" : "POST", body });
@@ -945,8 +996,8 @@ async function renderDynamicRoles(content) {
     });
   }
 
-  $("#btn-create-role").addEventListener("click", () => openRoleForm());
-  $("#btn-assign-role").addEventListener("click", () => {
+  $("#btn-create-role")?.addEventListener("click", () => openRoleForm());
+  $("#btn-assign-role")?.addEventListener("click", () => {
     showModal("Gán vai trò động cho người dùng", "Nhập mã tài khoản người dùng và chọn vai trò trong công ty.", `<form id="ar-form"><div class="form-grid">
       <label class="field full">Mã tài khoản người dùng *<input name="userId" required placeholder="Nhập mã tài khoản người dùng"></label>
       <label class="field full">Vai trò *<select name="roleId" required>${selectOptionsHtml(state.pageData, "", "Chọn vai trò", "id", (r) => `${r.name} (${r.code} · ${r.channel})`)}</select></label>
@@ -990,7 +1041,7 @@ async function renderCompaniesAndGroups(content) {
   if (state.tab === "companies") {
     state.filters.compViewMode = state.filters.compViewMode || "grid";
     const [rows, groups] = await Promise.all([
-      api("/api/platform/companies").then(normalizeArray).catch(() => []),
+      api(withDeletedQuery("/api/platform/companies")).then(normalizeArray).catch(() => []),
       api("/api/platform/company-groups").then(normalizeArray).catch(() => [])
     ]);
     state.pageData = rows;
@@ -1012,7 +1063,9 @@ async function renderCompaniesAndGroups(content) {
           { id: "modules-company", label: "Phân hệ chức năng" },
           { id: "edit-company", label: "Sửa & logo" },
           ...(isPlat ? [{ id: "delete", label: "Xóa", danger: true }] : [])
-        ]
+        ],
+        bulkDeleteUrl: isPlat ? "/api/platform/companies" : null,
+        ...trashFilterOptions("companies", async () => { await loadCompaniesAndSettings(); renderCompaniesAndGroups(content); })
       });
     };
     drawCompanies();
@@ -1211,39 +1264,228 @@ async function renderCompaniesAndGroups(content) {
   }
 }
 
-// 9. USERS
+// 9. USERS & QUYỀN TRUY CẬP WEB FE
 async function renderUsersPage(content) {
   if (!isAdminUser()) return;
   setBreadcrumbs("Người dùng");
-  content.innerHTML = `${pageHeading("Người dùng", "Tạo tài khoản mới gắn công ty & nhân sự DMS.", `<button class="button button-primary" id="btn-create-user" type="button">＋ Tạo người dùng</button>`)}
-    <div class="panel"><div class="empty-state"><div class="empty-icon">♧</div><strong>Tạo tài khoản người dùng</strong>Hệ thống hỗ trợ tạo mới tài khoản người dùng gắn với công ty và nhân sự DMS.<div style="margin-top:14px"><button class="button button-primary" id="btn-create-user-2" type="button">＋ Tạo người dùng</button></div></div></div>`;
+  content.innerHTML = `${pageHeading("Người dùng & phân quyền Web FE", "Cấu hình quyền truy cập giao diện Web (FE), gán vai trò và phân quyền thấy menu / thao tác theo từng phân hệ.", `<button class="button button-primary" id="btn-create-user" type="button">＋ Tạo người dùng</button>`)}<div id="user-region">${loadingPanel()}</div>`;
+  const region = $("#user-region");
+  let cachedEmps = [];
+  let cachedRoles = [];
+  let cachedGroups = [];
 
-  const openUserModal = async () => {
-    const [emps, groups] = await Promise.all([
-      api("/api/dms/employees").then(normalizeArray).catch(() => []),
-      api("/api/platform/company-groups").then(normalizeArray).catch(() => [])
-    ]);
+  function mergeRolePermsIntoMatrix(selectedRoleIds, matrixEl) {
+    if (!matrixEl) return;
+    const roleMap = new Map(cachedRoles.map((r) => [String(r.id), r]));
+    const combined = new Map();
+    const actions = ["canSee", "canView", "canCreate", "canUpdate", "canDelete", "canRestore", "canApprove", "canExport"];
+    for (const rid of selectedRoleIds) {
+      const roleObj = roleMap.get(String(rid));
+      for (const p of roleObj?.permissions || []) {
+        const key = String(p.resource || "").toLowerCase();
+        const cur = combined.get(key) || { canSee: false, canView: false, canCreate: false, canUpdate: false, canDelete: false, canRestore: false, canApprove: false, canExport: false };
+        for (const act of actions) {
+          const val = act === "canSee" ? (p.canSee ?? p.canView) : p[act];
+          cur[act] = Boolean(cur[act] || val);
+        }
+        combined.set(key, cur);
+      }
+    }
+    const wildcard = combined.get("*");
+    matrixEl.querySelectorAll("tbody tr[data-res]").forEach((tr) => {
+      const rowPerm = combined.get(tr.dataset.res) || wildcard || {};
+      for (const act of actions) {
+        const cb = tr.querySelector(`[data-act='${act}']`);
+        if (cb) cb.checked = Boolean(rowPerm[act]);
+      }
+    });
+  }
+
+  function buildRoleMultiSelectHtml(selectedIds = []) {
+    const selSet = new Set((selectedIds || []).map(String));
+    if (!cachedRoles.length) return `<div style="color:var(--muted);font-size:13px">Chưa có vai trò nào trong công ty.</div>`;
+    return `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px" id="usr-roles-box">${cachedRoles.map((r) => `
+      <label class="badge badge-neutral" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:6px 10px">
+        <input type="checkbox" name="roleIds" value="${escapeHtml(r.id)}" ${selSet.has(String(r.id)) ? "checked" : ""}>
+        <span>${escapeHtml(r.name)} (${escapeHtml(r.code)})</span>
+      </label>`).join("")}</div>`;
+  }
+
+  function openUserModal(existingUser = null) {
+    const isEdit = Boolean(existingUser);
     const isPlat = Boolean(state.user?.isPlatformAdmin);
     const canAssignGroup = isPlat || Boolean(state.user?.userCompanyGroupId);
-    showModal("Tạo tài khoản người dùng", "Mật khẩu tối thiểu 12 ký tự.", `<form id="usr-form"><div class="form-grid">
-      <label class="field">Tên đăng nhập (3-100 ký tự) *<input name="userName" minlength="3" maxlength="100" required></label>
-      <label class="field">Mật khẩu (>=12 ký tự) *<input name="password" type="password" minlength="12" maxlength="256" required></label>
-      <label class="field">Vai trò hệ thống *<select name="role" required><option value="User">Người dùng</option><option value="DmsManager">Quản lý DMS</option>${isPlat ? `<option value="Admin">Quản trị viên</option>` : ""}</select></label>
-      <label class="field">Liên kết nhân sự DMS<select name="employeeId">${selectOptionsHtml(emps, "", "Không liên kết", "id", (e) => `${e.fullName} (${e.employeeNumber})`)}</select></label>
-      ${(isPlat || state.companies.length > 1) ? `<label class="field">Công ty<select name="companyId">${selectOptionsHtml(state.companies, state.companyId, "Công ty hiện tại")}</select></label>` : ""}
-      ${canAssignGroup ? `<label class="field">Quyền cấp tập đoàn (tùy chọn)<select name="companyGroupId">${selectOptionsHtml(groups, "", "Chỉ thuộc 1 công ty")}</select></label>` : ""}
-    </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Tạo tài khoản</button></div></form>`);
+    const isBuiltInAdmin = existingUser && (existingUser.isPlatformAdmin || existingUser.role === "Admin");
+    const permMap = new Map((existingUser?.permissions || []).map((p) => [String(p.resource || "").toLowerCase(), p]));
+    const showMatrixNotice = !isEdit || !(existingUser?.permissions?.length);
+
+    showModal(
+      isEdit ? `Phân quyền tài khoản: ${existingUser.userName}` : "Tạo tài khoản & phân quyền Web FE",
+      isEdit
+        ? "Cấu hình quyền đăng nhập Web FE, vai trò và quyền chi tiết theo từng menu / chức năng."
+        : "Tài khoản chỉ được vào Web FE khi bật 'Cho phép vào Web FE' và chỉ thấy các menu/chức năng được tick quyền.",
+      `<form id="usr-form"><div class="form-grid">
+        ${isEdit ? `
+          <label class="field">Tên đăng nhập<input value="${escapeHtml(existingUser.userName)}" disabled></label>
+          <label class="field">Vai trò hệ thống<select name="role" ${isBuiltInAdmin ? "disabled" : ""}>
+            <option value="User" ${existingUser.role === "User" ? "selected" : ""}>Người dùng</option>
+            <option value="DmsManager" ${existingUser.role === "DmsManager" ? "selected" : ""}>Quản lý DMS</option>
+            ${(isPlat || existingUser.role === "Admin") ? `<option value="Admin" ${existingUser.role === "Admin" ? "selected" : ""}>Quản trị viên</option>` : ""}
+          </select></label>
+        ` : `
+          <label class="field">Tên đăng nhập (3-100 ký tự) *<input name="userName" minlength="3" maxlength="100" required></label>
+          <label class="field">Mật khẩu (>=12 ký tự) *<input name="password" type="password" minlength="12" maxlength="256" required></label>
+          <label class="field">Vai trò hệ thống *<select name="role" required><option value="User">Người dùng</option><option value="DmsManager">Quản lý DMS</option>${isPlat ? `<option value="Admin">Quản trị viên</option>` : ""}</select></label>
+          <label class="field">Liên kết nhân sự DMS<select name="employeeId">${selectOptionsHtml(cachedEmps, "", "Không liên kết", "id", (e) => `${e.fullName} (${e.employeeNumber})`)}</select></label>
+          ${(isPlat || state.companies.length > 1) ? `<label class="field">Công ty<select name="companyId">${selectOptionsHtml(state.companies, state.companyId, "Công ty hiện tại")}</select></label>` : ""}
+          ${canAssignGroup ? `<label class="field">Quyền cấp tập đoàn (tùy chọn)<select name="companyGroupId">${selectOptionsHtml(cachedGroups, "", "Chỉ thuộc 1 công ty")}</select></label>` : ""}
+        `}
+        <div class="field full" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;padding:10px 12px;background:var(--surface-2);border-radius:10px">
+          <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600">
+            <input type="checkbox" name="canAccessWebPortal" ${(isEdit ? existingUser.canAccessWebPortal : true) ? "checked" : ""} ${isBuiltInAdmin ? "disabled" : ""}>
+            <span>Cho phép đăng nhập vào giao diện Web (FE)</span>
+          </label>
+          ${isEdit ? `<label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer">
+            <input type="checkbox" name="isActive" ${existingUser.isActive !== false ? "checked" : ""}>
+            <span>Tài khoản đang hoạt động</span>
+          </label>` : ""}
+        </div>
+        <div class="field full">Gán vai trò động (tích chọn để nạp quyền mặc định vào bảng bên dưới)
+          ${buildRoleMultiSelectHtml(existingUser?.roleIds || [])}
+        </div>
+      </div>
+      <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <strong style="font-size:13px">Quyền truy cập menu &amp; thao tác chi tiết theo user</strong>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+          <input type="checkbox" id="usr-enable-custom-perms" ${(!showMatrixNotice || !isEdit) ? "checked" : ""}>
+          <span>Áp dụng ma trận quyền chi tiết cho tài khoản này</span>
+        </label>
+      </div>
+      <div id="usr-matrix-wrap">
+        ${renderPermissionMatrixTable(permMap, "usr-perm-matrix", { defaultSeeFromView: false })}
+      </div>
+      <div class="form-error" id="modal-error"></div>
+      <div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">${isEdit ? "Lưu phân quyền" : "Tạo tài khoản"}</button></div></form>`, true);
+
+    const matrixEl = $("#usr-perm-matrix");
+    const customToggle = $("#usr-enable-custom-perms");
+    bindPermissionMatrixHelpers(matrixEl);
+
+    if (showMatrixNotice && (existingUser?.roleIds?.length)) {
+      mergeRolePermsIntoMatrix(existingUser.roleIds, matrixEl);
+    }
+
+    const syncMatrixDisabled = () => {
+      if (!matrixEl || !customToggle) return;
+      matrixEl.style.opacity = customToggle.checked ? "1" : "0.5";
+    };
+    customToggle?.addEventListener("change", syncMatrixDisabled);
+    syncMatrixDisabled();
+
+    $$("#usr-roles-box input[name='roleIds']").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const picked = $$("#usr-roles-box input[name='roleIds']:checked").map((x) => x.value);
+        mergeRolePermsIntoMatrix(picked, matrixEl);
+      });
+    });
+
     $("#usr-form").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.currentTarget);
+      const roleIds = $$("#usr-roles-box input[name='roleIds']:checked").map((x) => x.value);
+      const useCustomPerms = Boolean(customToggle?.checked);
+      const permissions = useCustomPerms
+        ? collectPermissionMatrixRows(matrixEl, { includeEmpty: true })
+        : (isEdit ? [] : undefined);
+
       try {
-        await api("/api/auth/users", { method: "POST", body: { userName: fd.get("userName"), password: fd.get("password"), role: fd.get("role"), employeeId: fd.get("employeeId") || null, companyId: fd.get("companyId") || null, companyGroupId: fd.get("companyGroupId") || null } });
-        closeModal(); toast("Đã tạo tài khoản người dùng.", "success");
-      } catch (e) { $("#modal-error").textContent = e.message; }
+        if (isEdit) {
+          await api(`/api/auth/users/${encodeURIComponent(existingUser.id)}/permissions`, {
+            method: "PUT",
+            body: {
+              role: fd.get("role") || existingUser.role,
+              isActive: Boolean(ev.currentTarget.querySelector("[name='isActive']")?.checked),
+              canAccessWebPortal: Boolean(ev.currentTarget.querySelector("[name='canAccessWebPortal']")?.checked),
+              roleIds,
+              permissions
+            }
+          });
+          toast("Đã cập nhật phân quyền người dùng.", "success");
+        } else {
+          await api("/api/auth/users", {
+            method: "POST",
+            body: {
+              userName: fd.get("userName"),
+              password: fd.get("password"),
+              role: fd.get("role"),
+              employeeId: fd.get("employeeId") || null,
+              companyId: fd.get("companyId") || null,
+              companyGroupId: fd.get("companyGroupId") || null,
+              canAccessWebPortal: Boolean(ev.currentTarget.querySelector("[name='canAccessWebPortal']")?.checked),
+              roleIds,
+              permissions: useCustomPerms ? collectPermissionMatrixRows(matrixEl, { includeEmpty: true }) : null
+            }
+          });
+          toast("Đã tạo tài khoản và lưu phân quyền.", "success");
+        }
+        closeModal();
+        await loadUsers();
+      } catch (e) {
+        $("#modal-error").textContent = e.message;
+      }
     });
-  };
-  $("#btn-create-user").addEventListener("click", openUserModal);
-  $("#btn-create-user-2").addEventListener("click", openUserModal);
+  }
+
+  function drawUsers() {
+    renderDataTable(region, {
+      rows: state.pageData,
+      search: state.search,
+      onSearch: (v, cb) => { state.search = v; drawUsers(); cb(); },
+      columns: [
+        ["userName", "Tên đăng nhập"],
+        ["role", "Vai trò hệ thống"],
+        ["employeeName", "Nhân sự DMS", (r) => r.employeeName ? `${r.employeeName} (${r.dmsRole || r.employeeNumber || ""})` : "Tài khoản độc lập"],
+        ["roleNames", "Vai trò phân quyền", (r) => (r.roleNames || []).length ? r.roleNames.join(", ") : "—"],
+        ["canAccessWebPortal", "Vào Web FE", (r) => `<span class="badge ${r.canAccessWebPortal ? "badge-success" : "badge-danger"}">${r.canAccessWebPortal ? "Được vào FE" : "Chỉ App / Bị chặn FE"}</span>`],
+        ["permissions", "Quyền chi tiết user", (r) => {
+          const activeMods = (r.permissions || []).filter((p) => p.canSee || p.canView || p.canCreate || p.canUpdate || p.canDelete || p.canApprove || p.canExport || p.canRestore);
+          return activeMods.length ? `${activeMods.length} phân hệ` : (r.roleNames?.length ? "Theo vai trò" : "Chưa cấu hình");
+        }],
+        ["isActive", "Trạng thái", (r) => `<span class="badge ${r.isActive !== false ? "badge-success" : "badge-neutral"}">${r.isActive !== false ? "Hoạt động" : "Ngưng hoạt động"}</span>`]
+      ],
+      actions: [{ id: "edit-perms", label: "Cấu hình quyền" }]
+    });
+  }
+
+  async function loadUsers() {
+    try {
+      const [usersRes, empsRes, rolesRes, groupsRes] = await Promise.all([
+        api("/api/auth/users"),
+        api("/api/dms/employees").then(normalizeArray).catch(() => []),
+        api("/api/dms/roles").then(normalizeArray).catch(() => []),
+        api("/api/platform/company-groups").then(normalizeArray).catch(() => [])
+      ]);
+      cachedEmps = empsRes;
+      cachedRoles = rolesRes;
+      cachedGroups = groupsRes;
+      state.pageData = normalizeArray(usersRes);
+      drawUsers();
+    } catch (e) {
+      region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`;
+    }
+  }
+
+  region.addEventListener("click", (ev) => {
+    const btnEl = ev.target.closest("[data-row-action]");
+    if (!btnEl) return;
+    const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
+    if (row && btnEl.dataset.rowAction === "edit-perms") {
+      openUserModal(row);
+    }
+  });
+
+  $("#btn-create-user").addEventListener("click", () => openUserModal(null));
+  await loadUsers();
 }
 
 // 10. AUDIT LOGS (Fixed occurredAt column)

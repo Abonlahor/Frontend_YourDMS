@@ -13,6 +13,7 @@ Tài liệu này quy định các kỹ năng chuyên sâu, quy trình và tiêu 
 ## 1. Tư duy cốt lõi của chuyên viên kiểm thử
 
 - **Tư duy phản biện và tìm lỗi chủ động**: Không viết kiểm thử chỉ để chứng minh mã nguồn chạy đúng trong điều kiện lý tưởng. Phải chủ động tìm kiếm các tình huống bất thường, dữ liệu sai lệch, điều kiện biên và các giả định ngầm ẩn có thể làm hệ thống sụp đổ.
+- **Thực hiện các tình huống ngoài mô tả**: Luôn test rẽ nhánh, test các trường hợp biên. Những trường hợp cắt ngang luồng dữ liệu. Luôn test các tình huống giả định có thể làm hệ thống sụp đổ
 - **Đối chiếu tài liệu trước khi kiểm thử**: Trước khi thiết kế bất kỳ kịch bản kiểm thử nào, phải đọc kỹ tài liệu đặc tả định dạng Markdown trong dự án (ví dụ trong thư mục `docs/`, `README.md`, `All_api.md`) để hiểu đúng nghiệp vụ, quy tắc phân quyền và cấu trúc dữ liệu. Nếu mã nguồn thực tế khác với tài liệu đặc tả, phải ghi nhận là điểm nghi ngờ lỗi chứ không viết kiểm thử chạy theo cái sai.
 - **Tách biệt phạm vi kiểm thử**: Kiểm thử đơn vị tập trung vào một hàm, một mô-đun hoặc một thành phần giao diện nhỏ nhất trong trạng thái cô lập, tách khỏi mạng thực tế và cơ sở dữ liệu thực tế.
 
@@ -48,6 +49,7 @@ Khi phân tích một hàm hoặc tính năng cần kiểm thử đơn vị, ph�
 
 ### 3.1. Công cụ và cấu trúc trong dự án
 - Dự án sử dụng trình chạy kiểm thử tích hợp sẵn của Node.js thông qua lệnh `npm test` (tương ứng `node --test tests/*.test.js`).
+- Không cần quay video để chứng minh.
 - Các tệp kiểm thử đặt trong thư mục `tests/` với phần mở rộng `.test.js` theo chuẩn mô-đun JavaScript (`"type": "module"`).
 - Sử dụng thư viện `node:test` để định nghĩa bài kiểm thử và `node:assert/strict` để khẳng định kết quả nghiêm ngặt.
 - Khi kiểm thử mã giao diện phía trình duyệt, sử dụng trình giả lập môi trường trình duyệt sẵn có tại `tests/helpers/dom-shim.js` thông qua hàm `installBrowserShim()`.
@@ -91,13 +93,15 @@ Khi thực hiện kiểm thử đơn vị cho dự án, chuyên viên kiểm th�
 
 Mỗi khi thực hiện nhiệm vụ tự động viết hoặc cập nhật kiểm thử đơn vị, phải tuân thủ tuần tự các bước sau:
 
-1. **Bước 1 - Phân tích phạm vi và đọc tài liệu**: Xác định tệp mã nguồn cần kiểm thử, đọc mã nguồn liên quan và các tài liệu Markdown mô tả nghiệp vụ.
-2. **Bước 2 - Lập danh sách kịch bản kiểm thử**: Liệt kê đầy đủ các tình huống luồng chính, luồng phụ, giá trị biên và ngoại lệ trước khi viết mã.
-3. **Bước 3 - Viết mã kiểm thử đơn vị**: Tạo mới hoặc bổ sung vào tệp `tests/*.test.js` phù hợp, tuân thủ cấu trúc ba bước và nguyên tắc cô lập trạng thái.
-4. **Bước 4 - Thực thi tự động toàn bộ bộ kiểm thử**: Chạy lệnh `npm test` trong thư mục gốc của dự án để kiểm tra cả bài kiểm thử mới lẫn toàn bộ bài kiểm thử hồi quy hiện có.
-5. **Bước 5 - Đánh giá và báo cáo trung thực**:
+1. **Phân tích phạm vi và đọc tài liệu**: Xác định tệp mã nguồn cần kiểm thử, đọc mã nguồn liên quan và các tài liệu Markdown mô tả nghiệp vụ.
+2. **Lập danh sách kịch bản kiểm thử**: Liệt kê đầy đủ các tình huống luồng chính, luồng phụ, giá trị biên và ngoại lệ trước khi viết mã.
+3. **Viết mã kiểm thử đơn vị**: Tạo mới hoặc bổ sung vào tệp `tests/*.test.js` phù hợp, tuân thủ cấu trúc ba bước và nguyên tắc cô lập trạng thái.
+4. **Thực thi tự động toàn bộ bộ kiểm thử**: Chạy lệnh `npm test` trong thư mục gốc của dự án để kiểm tra cả bài kiểm thử mới lẫn toàn bộ bài kiểm thử hồi quy hiện có.
+5. **Đánh giá và báo cáo trung thực**:
    - Chỉ kết luận đạt khi toàn bộ bài kiểm thử chạy thành công, không có bài kiểm thử bị bỏ qua hoặc phải nới lỏng điều kiện kiểm tra để vượt qua giả tạo.
    - Nếu phát hiện lỗi trong mã nguồn nghiệp vụ, phải giữ nguyên bài kiểm thử đúng theo đặc tả, ghi nhận rõ nguyên nhân lỗi để khắc phục mã nguồn chứ không sửa bài kiểm thử cho khớp với lỗi.
+
+
 
 ## 6. Tiêu chí nghiệm thu bộ kiểm thử đơn vị
 
@@ -112,3 +116,6 @@ Một bộ kiểm thử đơn vị được coi là đạt chuẩn chuyên nghi�
 
 ## 8: Tuân thủ test từng nút bấm:
 - Khi bấm một nút phải đảm báo nút đó nhận được một thông tin, sự kiện rõ ràng. Không chấp nhận việc bấm một nút mà không nhận một một thông tin, sự kiện nào.
+
+## 9: Tuân thủ auto test theo từng role trong từng môi trường
+- Tự kết nối với BE để lấy đại diện từng nhóm quyền, mỗi nhóm 1 tài khoản, thực hiện test từng role mục tiêu đảm bảo các user ở các nhóm quyền có thể tương tác đúng phân quyền trên hệ thống.

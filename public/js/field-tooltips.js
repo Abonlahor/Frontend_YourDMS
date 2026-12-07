@@ -694,10 +694,12 @@ export function enhanceFieldTooltips(root) {
     labelHost.appendChild(createHelpIcon(info));
   });
 
-  // 2. Detail modal items (.detail-item small)
+  // 2. Detail modal items (.detail-item small) - chỉ gắn khi thực sự là nhãn trường, bỏ qua chuỗi giá trị/thời gian/số lượng
   root.querySelectorAll(".detail-item small, .detail-route-stat small").forEach((smallEl) => {
     if (smallEl.dataset.tooltipBound === "1") return;
+    if (smallEl.closest(".detail-item")?.dataset?.noTooltip === "1") return;
     const labelText = smallEl.textContent?.trim() || "";
+    if (!labelText || labelText.length > 48 || /[×₫$]|:\d{2}|\d+\s*thg/i.test(labelText)) return;
     const info = resolveFieldTooltip("", labelText);
     if (!info) return;
     smallEl.dataset.tooltipBound = "1";

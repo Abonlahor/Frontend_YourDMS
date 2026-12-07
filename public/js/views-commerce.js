@@ -1,11 +1,11 @@
 import {
   $, $$, api, escapeHtml, formatDateInput, formatValue, getDefaultCurrencyCode, getValue,
-  isMtEmployee, makeIdempotencyKey, normalizeArray, showModal, closeModal, state, statusBadge, toast
+  hasPermission, hasSellOutStepPermission, isAdminUser, isMtEmployee, makeIdempotencyKey, normalizeArray, showModal, closeModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import { POSM_MATERIAL_OPTIONS, PRODUCT_CATEGORY_OPTIONS, PRODUCT_INDUSTRY_OPTIONS, PRODUCT_UNIT_OPTIONS, VISIT_PURPOSE_OPTIONS, pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
 import { bindLogoPicker, isSafeLogoUrl, renderCompanyLogoBox, renderLogoPickerHtml } from "./theme.js";
-import { currencyOptionsHtml, formatFieldLabel, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml } from "./ui-table.js";
+import { currencyOptionsHtml, formatFieldLabel, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions } from "./ui-table.js";
 
 export async function renderCommercePage(pageId, content) {
   if (["products", "product-attributes", "prices"].includes(pageId)) return renderProductsAndPrices(content, pageId);
@@ -97,12 +97,12 @@ async function renderProductsAndPrices(content, pageId = "products") {
     { label: "Bảng giá NPP (sell-in / sell-out)", value: "prices" }
   ];
   const btn = state.tab === "products"
-    ? `<button class="button button-primary" id="btn-create-prod" type="button">＋ Thêm sản phẩm</button>`
+    ? (hasPermission("products", "create") ? `<button class="button button-primary" id="btn-create-prod" type="button">＋ Thêm sản phẩm</button>` : "")
     : state.tab === "attributes"
-      ? `<button class="button button-primary" id="btn-create-attr" type="button">＋ Thêm thuộc tính</button>`
+      ? (hasPermission("products", "create") ? `<button class="button button-primary" id="btn-create-attr" type="button">＋ Thêm thuộc tính</button>` : "")
       : state.tab === "uom"
-        ? `<button class="button" id="btn-create-uom" type="button">＋ Thêm ĐVT</button><button class="button button-primary" id="btn-create-conv" type="button">＋ Khai báo quy đổi</button>`
-        : `<button class="button button-primary" id="btn-set-price" type="button">＋ Thiết lập bảng giá</button>`;
+        ? (hasPermission("products", "create") ? `<button class="button" id="btn-create-uom" type="button">＋ Thêm ĐVT</button><button class="button button-primary" id="btn-create-conv" type="button">＋ Khai báo quy đổi</button>` : "")
+        : (hasPermission("prices", "update") ? `<button class="button button-primary" id="btn-set-price" type="button">＋ Thiết lập bảng giá</button>` : "");
   const sharedNote = state.companySettings?.shareCatalogInGroup ? t(" Đang bật chia sẻ danh mục dùng chung trong tập đoàn.") : "";
   content.innerHTML = `${pageHeading("Sản phẩm, biến thể & bảng giá", `${t("Quản lý sản phẩm đa ngành nghề, bộ thuộc tính biến thể SKU và bảng giá NPP.")}${sharedNote}`, btn)}${renderTabs(tabs, state.tab)}<div id="prod-region">${loadingPanel()}</div>`;
   const region = $("#prod-region");
@@ -131,26 +131,32 @@ async function renderProductsAndPrices(content, pageId = "products") {
       : `<div class="empty-state"><strong>${escapeHtml(t("Chưa có thuộc tính đa ngành"))}</strong>${escapeHtml(t("Chuyển sang tab Thuộc tính đa ngành để khai báo Màu sắc, Kích cỡ, Dung tích, Hương vị..."))}</div>`;
 
     const existingHtml = existingVariants.length
-      ? `<div class="table-wrap" style="margin-bottom:14px"><table><thead><tr><th>SKU</th><th>${escapeHtml(t("Tên biến thể"))}</th><th>${escapeHtml(t("Thuộc tính"))}</th><th>${escapeHtml(t("Giá niêm yết"))}</th><th>${escapeHtml(t("Thao tác"))}</th></tr></thead><tbody>
-        ${existingVariants.map((v) => `<tr>
-          <td><span class="cell-primary">${escapeHtml(v.sku)}</span></td>
-          <td>${escapeHtml(v.name)}</td>
-          <td>${escapeHtml(Object.entries(parseVariantAttributes(v.variantAttributesJson)).map(([k, val]) => `${k}: ${val}`).join(" · ") || "—")}</td>
-          <td>${escapeHtml(formatValue(v.listPrice, "listPrice", v.currency))}</td>
-          <td><button type="button" class="text-button button-danger var-del-btn" data-id="${escapeHtml(v.id)}">${escapeHtml(t("Xóa"))}</button></td>
-        </tr>`).join("")}
-      </tbody></table></div>`
+      ? `<div class="table-panel" style="margin-bottom:14px">
+          <div id="var-action-bar" class="table-action-bar">
+            <div class="action-bar-info"><span class="action-bar-hint">${escapeHtml(t("Tích chọn 1 hoặc nhiều biến thể để xóa"))}</span></div>
+            <div class="action-bar-buttons"><button type="button" class="text-button button-danger" id="btn-var-del-selected" disabled>${escapeHtml(t("Xóa đã chọn"))}</button></div>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th class="col-select"><input type="checkbox" id="var-select-all" class="table-checkbox" aria-label="Chọn tất cả"></th><th>SKU</th><th>${escapeHtml(t("Tên biến thể"))}</th><th>${escapeHtml(t("Thuộc tính"))}</th><th>${escapeHtml(t("Giá niêm yết"))}</th></tr></thead><tbody>
+            ${existingVariants.map((v) => `<tr data-row-id="${escapeHtml(v.id)}">
+              <td class="col-select" data-label="Chọn"><input type="checkbox" class="table-checkbox var-row-cb" data-id="${escapeHtml(v.id)}" aria-label="Chọn biến thể"></td>
+              <td><span class="cell-primary">${escapeHtml(v.sku)}</span></td>
+              <td>${escapeHtml(v.name)}</td>
+              <td>${escapeHtml(Object.entries(parseVariantAttributes(v.variantAttributesJson)).map(([k, val]) => `${k}: ${val}`).join(" · ") || "—")}</td>
+              <td>${escapeHtml(formatValue(v.listPrice, "listPrice", v.currency))}</td>
+            </tr>`).join("")}
+          </tbody></table></div>
+        </div>`
       : `<p class="cell-secondary" style="margin:0 0 12px">${escapeHtml(t("Chưa có biến thể SKU nào cho sản phẩm này."))}</p>`;
 
     showModal(`Biến thể sản phẩm: ${parentRow.name}`, `SKU gốc: ${parentRow.sku} · Chọn thuộc tính để sinh tự động các biến thể SKU.`, `
       <div>
-        <strong style="display:block;font-size:12px;margin-bottom:8px">${escapeHtml(t("Biến thể SKU hiện có"))} (${existingVariants.length})</strong>
+        <strong style="display:block;font-size:13px;margin-bottom:8px">${escapeHtml(t("Biến thể SKU hiện có"))} (${existingVariants.length})</strong>
         ${existingHtml}
         <form id="variant-gen-form">
-          <strong style="display:block;font-size:12px;margin:12px 0 8px">${escapeHtml(t("Sinh biến thể từ thuộc tính đa ngành nghề"))}</strong>
+          <strong style="display:block;font-size:13px;margin:12px 0 8px">${escapeHtml(t("Sinh biến thể từ thuộc tính đa ngành nghề"))}</strong>
           <div style="display:grid;gap:10px">${attrHtml}</div>
           <div id="variant-preview-wrap" hidden style="margin-top:14px">
-            <strong style="display:block;font-size:12px;margin-bottom:6px">${escapeHtml(t("Xem trước tổ hợp biến thể sẽ tạo"))} (<span id="var-combo-count">0</span>)</strong>
+            <strong style="display:block;font-size:13px;margin-bottom:6px">${escapeHtml(t("Xem trước tổ hợp biến thể sẽ tạo"))} (<span id="var-combo-count">0</span>)</strong>
             <div id="variant-preview-list" class="variant-preview-list"></div>
           </div>
           <div class="form-error" id="modal-error"></div>
@@ -187,16 +193,43 @@ async function renderProductsAndPrices(content, pageId = "products") {
 
     $$(".var-val-cb").forEach((cb) => cb.addEventListener("change", refreshPreview));
 
-    $$(".var-del-btn").forEach((delBtn) => {
-      delBtn.addEventListener("click", async () => {
-        if (!confirm(t("Xóa biến thể này?"))) return;
+    const syncVariantSelection = () => {
+      const cbs = $$(".var-row-cb");
+      const checkedIds = cbs.filter((cb) => cb.checked).map((cb) => cb.dataset.id);
+      const selectAllEl = $("#var-select-all");
+      if (selectAllEl) {
+        selectAllEl.checked = cbs.length > 0 && checkedIds.length === cbs.length;
+        selectAllEl.indeterminate = checkedIds.length > 0 && checkedIds.length < cbs.length;
+      }
+      const delBtn = $("#btn-var-del-selected");
+      const bar = $("#var-action-bar");
+      if (bar) bar.classList?.toggle("has-selection", checkedIds.length > 0);
+      if (delBtn) {
+        delBtn.disabled = checkedIds.length === 0;
+        delBtn.textContent = checkedIds.length > 0 ? t(`Xóa đã chọn (${checkedIds.length})`) : t("Xóa đã chọn");
+      }
+    };
+    $("#var-select-all")?.addEventListener("change", (ev) => {
+      $$(".var-row-cb").forEach((cb) => { cb.checked = ev.target.checked; });
+      syncVariantSelection();
+    });
+    $$(".var-row-cb").forEach((cb) => cb.addEventListener("change", syncVariantSelection));
+    $("#btn-var-del-selected")?.addEventListener("click", async () => {
+      const ids = $$(".var-row-cb").filter((cb) => cb.checked).map((cb) => cb.dataset.id);
+      if (!ids.length) return;
+      if (!confirm(t(`Xóa ${ids.length} biến thể đã chọn?`))) return;
+      let ok = 0;
+      for (const id of ids) {
         try {
-          await api(`/api/dms/products/${encodeURIComponent(delBtn.dataset.id)}`, { method: "DELETE" });
-          toast("Đã xóa biến thể.", "success");
-          await openVariantsModal(parentRow, onSaved);
-          if (onSaved) onSaved();
+          await api(`/api/dms/products/${encodeURIComponent(id)}`, { method: "DELETE" });
+          ok += 1;
         } catch (e) { $("#modal-error").textContent = e.message; }
-      });
+      }
+      if (ok > 0) {
+        toast(t(`Đã xóa ${ok} biến thể.`), "success");
+        await openVariantsModal(parentRow, onSaved);
+        if (onSaved) onSaved();
+      }
     });
 
     $("#variant-gen-form")?.addEventListener("submit", async (ev) => {
@@ -227,7 +260,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
         const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
         if (state.search) params.set("search", state.search);
         if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-        const res = await api(`/api/dms/products?${params}`);
+        const res = await api(withDeletedQuery(`/api/dms/products?${params}`));
         if (res && Array.isArray(res.items)) {
           state.pageData = res.items;
           state.totalCount = res.total ?? res.items.length;
@@ -278,7 +311,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
               ...(r.isCombo ? [{ id: "combo-items", label: "Định mức combo" }] : []),
               { id: "edit", label: "Sửa" },
               { id: "delete", label: "Xóa", danger: true }
-            ]
+            ],
+            bulkDeleteUrl: "/api/dms/products",
+            ...trashFilterOptions("products", load)
           });
           $("#prod-kind")?.addEventListener("change", (e) => { state.filters.prodKind = e.target.value; draw(); });
         };
@@ -467,7 +502,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
   } else if (state.tab === "attributes") {
     const loadAttrs = async () => {
       try {
-        const rows = normalizeArray(await api("/api/dms/product-attributes"));
+        const rows = normalizeArray(await api(withDeletedQuery("/api/dms/product-attributes")));
         state.pageData = rows;
         const draw = () => renderDataTable(region, {
           rows: state.pageData, search: state.search,
@@ -480,7 +515,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
             }],
             ["displayOrder", "Thứ tự"]
           ],
-          actions: [{ id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
+          actions: [{ id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
+          bulkDeleteUrl: "/api/dms/product-attributes",
+          ...trashFilterOptions("product-attributes", loadAttrs)
         });
         draw();
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -496,7 +533,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
         <label class="field">Ngành nghề<select name="industry">${staticOptionsHtml(PRODUCT_INDUSTRY_OPTIONS, row?.industry || "Đa ngành")}</select></label>
         <label class="field">Thứ tự hiển thị<input name="displayOrder" type="number" min="1" value="${escapeHtml(row?.displayOrder ?? 1)}"></label>
       </div>
-      <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:12px">${escapeHtml(t("Danh sách giá trị"))}</strong><button type="button" class="button button-small" id="btn-add-aval">＋ Thêm giá trị</button></div>
+      <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">${escapeHtml(t("Danh sách giá trị"))}</strong><button type="button" class="button button-small" id="btn-add-aval">＋ Thêm giá trị</button></div>
       <div id="attr-values-box" class="line-items-box"></div>
       <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu thuộc tính</button></div></form>`, true);
 
@@ -598,14 +635,16 @@ async function renderProductsAndPrices(content, pageId = "products") {
           ["conversionFactor", "Tỷ lệ quy đổi", (r) => `1 ${escapeHtml(r.fromUnit)} = <strong>${escapeHtml(String(r.conversionFactor))}</strong> ${escapeHtml(r.baseUnit || r.toUnit)}`],
           ["baseUnit", "ĐVT gốc (lưu kho)"]
         ],
-        actions: [{ id: "del-conv", label: "Xóa" }]
+        actions: [{ id: "del-conv", label: "Xóa" }],
+        bulkDeleteUrl: "/api/dms/product-unit-conversions",
+        ...trashFilterOptions("unit-conversions", loadUomAndConversions)
       });
     };
 
     const loadUomAndConversions = async () => {
       const [uoms, convs, prods] = await Promise.all([
-        api("/api/dms/uoms").catch(() => []),
-        api("/api/dms/product-unit-conversions").catch(() => []),
+        api(withDeletedQuery("/api/dms/uoms")).catch(() => []),
+        api(withDeletedQuery("/api/dms/product-unit-conversions")).catch(() => []),
         api("/api/dms/products").catch(() => [])
       ]);
       uomList = normalizeArray(uoms);
@@ -620,7 +659,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
         rows: uomList,
         disableSearch: true,
         columns: [["code", "Mã ĐVT"], ["name", "Tên ĐVT"], ["description", "Mô tả"]],
-        actions: [{ id: "edit-uom", label: "Sửa" }, { id: "del-uom", label: "Xóa" }]
+        actions: [{ id: "edit-uom", label: "Sửa" }, { id: "del-uom", label: "Xóa" }],
+        bulkDeleteUrl: "/api/dms/uoms",
+        ...trashFilterOptions("uoms", loadUomAndConversions)
       });
       drawConversions();
 
@@ -765,13 +806,14 @@ async function renderOrdersPage(pageId, content) {
   const orderType = isSellIn ? "SellIn" : "SellOut";
   setBreadcrumbs(isSellIn ? "Đơn sell-in" : "Đơn sell-out");
   const mtBlocked = isMtEmployee();
+  const canCreateOrder = !mtBlocked && (hasPermission("orders", "create") || hasSellOutStepPermission("create_own", "create") || hasSellOutStepPermission("create_subordinate", "create"));
 
   content.innerHTML = `${pageHeading(
     isSellIn ? "Đơn sell-in (kênh GT)" : "Đơn sell-out (kênh GT · SO-xxx)",
     isSellIn
       ? "Đơn nhập hàng vào NPP. Kênh MT không phát sinh đơn hàng."
       : "Nháp (SO-xxx) → Tính CTKM theo ngày tạo → Chọn CTKM → Xác nhận (Chờ duyệt) → Duyệt → Xuất kho → Giao hàng / Giao bù → Hoàn thành (ghi nhận KPI người tạo).",
-    mtBlocked ? "" : `<button class="button button-primary" id="btn-create-order" type="button">＋ ${escapeHtml(t(isSellIn ? "Tạo đơn sell-in" : "Tạo đơn sell-out"))}</button>`
+    canCreateOrder ? `<button class="button button-primary" id="btn-create-order" type="button">＋ ${escapeHtml(t(isSellIn ? "Tạo đơn sell-in" : "Tạo đơn sell-out"))}</button>` : ""
   )}${mtBlocked ? `<div class="notice-inline" style="margin-bottom:14px">${escapeHtml(t("Tài khoản thuộc kênh MT: hệ thống không hỗ trợ tạo hoặc xử lý đơn sell-in / sell-out cho kênh MT."))}</div>` : ""}<div id="order-region">${loadingPanel()}</div>`;
   const region = $("#order-region");
   if (mtBlocked) {
@@ -786,12 +828,15 @@ async function renderOrdersPage(pageId, content) {
   }
   const statusMap = new Map(statusDefs.map((s) => [s.code, s]));
 
-  const isOrderCreatorOrAdmin = (ord) => {
-    if (state.user?.isPlatformAdmin || state.user?.isCompanyAdmin) return true;
+  const isOrderCreator = (ord) => {
     const ownerId = ord?.createdByEmployeeId || ord?.salesRepresentativeId;
-    if (!ownerId || !state.user?.employeeId) return true;
-    return String(ownerId) === String(state.user.employeeId);
+    if (ownerId && state.user?.employeeId) return String(ownerId) === String(state.user.employeeId);
+    if (ord?.createdBy && state.user?.userName) {
+      return String(ord.createdBy).toLowerCase() === String(state.user.userName).toLowerCase();
+    }
+    return false;
   };
+  const isOrderCreatorOrAdmin = (ord) => isAdminUser() || isOrderCreator(ord);
   const isUnapprovedSellOut = (ord) => ["Draft", "Returned", "ApplyingPromo", "PromoApplied", "PendingApproval"].includes(ord?.orderStatus);
   const formatSellOutStatus = (r) => {
     const def = statusMap.get(r.orderStatus);
@@ -840,33 +885,52 @@ async function renderOrdersPage(pageId, content) {
         actions: (r) => {
           const acts = [{ id: "detail", label: "Chi tiết" }];
           if (isSellIn) {
+            const canUpdIn = hasPermission("orders", "update");
+            const canAppIn = hasPermission("orders", "approve");
+            const canDelIn = hasPermission("orders", "delete") || canUpdIn;
             if (r.orderStatus === "Draft") {
-              acts.push({ id: "edit", label: "Sửa" }, { id: "submit", label: "Gửi duyệt" }, { id: "cancel", label: "Hủy", danger: true });
+              if (canUpdIn) acts.push({ id: "edit", label: "Sửa" }, { id: "submit", label: "Gửi duyệt" });
+              if (canDelIn) acts.push({ id: "cancel", label: "Hủy", danger: true });
             } else if (r.orderStatus === "Sent") {
-              if (r.reviewStatus === "PendingReview") acts.push({ id: "review", label: "Duyệt / từ chối" });
-              acts.push({ id: "cancel", label: "Hủy", danger: true });
+              if (r.reviewStatus === "PendingReview" && canAppIn) acts.push({ id: "review", label: "Duyệt / từ chối" });
+              if (canDelIn) acts.push({ id: "cancel", label: "Hủy", danger: true });
             }
             return acts;
           }
           const st = r.orderStatus;
-          const canCreatorEdit = isOrderCreatorOrAdmin(r) && isUnapprovedSellOut(r);
-          if (canCreatorEdit) acts.push({ id: "edit", label: "Sửa đơn" });
+          const isCreator = isOrderCreator(r);
+          const canCreatorAct = isOrderCreatorOrAdmin(r);
+          const canUpdOwn = hasPermission("orders", "update") || hasSellOutStepPermission("create_own", "update") || hasSellOutStepPermission("create_subordinate", "update") || hasSellOutStepPermission("create_own", "create");
+          const canSubmit = hasPermission("orders", "update") || hasSellOutStepPermission("submit", "approve") || hasSellOutStepPermission("create_own", "create");
+          const canApproveStep = hasPermission("orders", "approve") || hasSellOutStepPermission("approve", "approve");
+          const canReturnStep = hasPermission("orders", "approve") || hasSellOutStepPermission("return", "approve");
+          const canIssueWh = hasPermission("orders", "approve") || hasSellOutStepPermission("warehouse_issue", "approve");
+          const canStartDlv = hasPermission("orders", "approve") || hasSellOutStepPermission("delivery_start", "approve");
+          const canConfirmDlv = hasPermission("orders", "approve") || hasSellOutStepPermission("delivery_confirm", "approve");
+          const canCancelStep = hasPermission("orders", "delete") || hasSellOutStepPermission("cancel", "approve") || (canCreatorAct && canUpdOwn && st !== "PendingApproval");
+
+          if (canCreatorAct && isUnapprovedSellOut(r) && canUpdOwn) acts.push({ id: "edit", label: "Sửa đơn" });
           if (st === "Draft" || st === "Returned") {
-            acts.push({ id: "calc-promo", label: "Tính CTKM" });
+            if (canCreatorAct && canUpdOwn) acts.push({ id: "calc-promo", label: "Tính CTKM" });
           } else if (st === "ApplyingPromo") {
-            acts.push({ id: "apply-promo", label: "Chọn & áp CTKM" });
+            if (canCreatorAct && canUpdOwn) acts.push({ id: "apply-promo", label: "Chọn & áp CTKM" });
           } else if (st === "PromoApplied") {
-            acts.push({ id: "calc-promo", label: "Tính lại CTKM" }, { id: "submit", label: "Xác nhận gửi duyệt" });
+            if (canCreatorAct && canUpdOwn) acts.push({ id: "calc-promo", label: "Tính lại CTKM" });
+            if (canCreatorAct && canSubmit) acts.push({ id: "submit", label: "Xác nhận gửi duyệt" });
           } else if (st === "PendingApproval") {
-            acts.push({ id: "approve", label: "Duyệt đơn" }, { id: "return-ord", label: "Trả lại đơn" });
+            if (canApproveStep && (isAdminUser() || !isCreator)) acts.push({ id: "approve", label: "Duyệt đơn" });
+            if (canReturnStep && (isAdminUser() || !isCreator)) acts.push({ id: "return-ord", label: "Trả lại đơn" });
           } else if (st === "Approved") {
-            acts.push({ id: "issue-wh", label: "Xuất kho NPP" }, { id: "return-ord", label: "Trả lại đơn" });
+            if (canIssueWh) acts.push({ id: "issue-wh", label: "Xuất kho NPP" });
+            if (canReturnStep) acts.push({ id: "return-ord", label: "Trả lại đơn" });
           } else if (st === "WarehouseIssued") {
-            acts.push({ id: "start-dlv", label: "Bắt đầu giao" }, { id: "return-ord", label: "Trả lại đơn" });
+            if (canStartDlv) acts.push({ id: "start-dlv", label: "Bắt đầu giao" });
+            if (canReturnStep) acts.push({ id: "return-ord", label: "Trả lại đơn" });
           } else if (st === "Delivering" || st === "PartiallyDelivered") {
-            acts.push({ id: "deliver", label: st === "PartiallyDelivered" ? "Giao bù đơn" : "Xác nhận giao hàng" }, { id: "return-ord", label: "Trả lại đơn" });
+            if (canConfirmDlv) acts.push({ id: "deliver", label: st === "PartiallyDelivered" ? "Giao bù đơn" : "Xác nhận giao hàng" });
+            if (canReturnStep) acts.push({ id: "return-ord", label: "Trả lại đơn" });
           }
-          if (!["Completed", "Cancelled", "Done", "Cancel"].includes(st)) {
+          if (!["Completed", "Cancelled", "Done", "Cancel"].includes(st) && canCancelStep) {
             acts.push({ id: "cancel", label: "Hủy đơn", danger: true });
           }
           return acts;
@@ -882,11 +946,20 @@ async function renderOrdersPage(pageId, content) {
     const [dists, prods, outlets] = await Promise.all([
       api("/api/dms/distributors").catch(() => []),
       api(`/api/dms/products?orderType=${orderType}`).catch(() => []),
-      isSellIn ? Promise.resolve([]) : api("/api/dms/outlets?channel=GT&page=1&pageSize=200").catch(() => [])
+      isSellIn ? Promise.resolve([]) : api("/api/dms/outlets?channel=GT&approvalStatus=Approved&page=1&pageSize=200").catch(() => [])
     ]);
-    const outletList = normalizeArray(outlets);
-    const initialOutlets = existing?.distributorId
-      ? outletList.filter((o) => String(o.distributorId) === String(existing.distributorId))
+    const distList = normalizeArray(dists);
+    const activeDistId = existing?.distributorId || distList[0]?.id || "";
+    let nppPriceMap = new Map();
+    const loadNppPrices = async (distId) => {
+      if (!distId) { nppPriceMap = new Map(); return; }
+      const prices = normalizeArray(await api(`/api/dms/prices?distributorId=${encodeURIComponent(distId)}&orderType=${orderType}`).catch(() => []));
+      nppPriceMap = new Map(prices.map((pr) => [String(pr.productId || pr.id), pr]));
+    };
+    await loadNppPrices(activeDistId);
+    const outletList = normalizeArray(outlets).filter((o) => o.approvalStatus !== "Draft");
+    const initialOutlets = activeDistId
+      ? outletList.filter((o) => String(o.distributorId) === String(activeDistId))
       : outletList;
     const prodList = normalizeArray(prods);
     const seedLines = existing?.lines?.filter((l) => !l.isFreeGift)?.length
@@ -912,10 +985,22 @@ async function renderOrdersPage(pageId, content) {
     <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">${isEdit ? "Lưu & đưa về nháp" : (isSellIn ? "Tạo đơn nháp" : "Tạo đơn nháp (SO-xxx)")}</button></div></form>`, true);
 
     const box = $("#order-lines-box");
+    const formatProdOption = (p) => {
+      const npp = nppPriceMap.get(String(p.id));
+      const effPrice = npp ? npp.unitPrice : p.listPrice;
+      const effCur = npp?.currency || p.currency;
+      return `${p.name} (${p.sku}${p.isCombo ? " · Combo" : ""}) - ${formatValue(effPrice, "price", effCur)}${npp ? " (Giá NPP)" : ""}`;
+    };
+    const refreshProductDropdownPrices = () => {
+      $$("#order-lines-box .ol-prod").forEach((sel) => {
+        const curVal = sel.value;
+        sel.innerHTML = selectOptionsHtml(prodList, curVal, "Chọn sản phẩm", "id", formatProdOption);
+      });
+    };
     const addLine = (line = {}) => {
       const div = document.createElement("div");
       div.className = "line-item-row";
-      div.innerHTML = `<select class="ol-prod" required>${selectOptionsHtml(prodList, line.productId, "Chọn sản phẩm", "id", (p) => `${p.name} (${p.sku}${p.isCombo ? " · Combo" : ""}) - ${formatValue(p.listPrice, "price", p.currency)}`)}</select>
+      div.innerHTML = `<select class="ol-prod" required>${selectOptionsHtml(prodList, line.productId, "Chọn sản phẩm", "id", formatProdOption)}</select>
         <input class="ol-qty" type="number" step="any" min="0.01" value="${escapeHtml(line.quantity ?? 1)}" required>
         <button type="button" class="button button-small button-danger ol-del">×</button>`;
       const syncQtyStep = () => {
@@ -936,9 +1021,11 @@ async function renderOrdersPage(pageId, content) {
     $("#btn-add-oline").addEventListener("click", () => addLine({ quantity: 1 }));
 
     $("#of-dist")?.addEventListener("change", async (e) => {
+      await loadNppPrices(e.target.value);
+      refreshProductDropdownPrices();
       if (isSellIn) return;
       const filtered = e.target.value
-        ? normalizeArray(await api(`/api/dms/outlets?channel=GT&distributorId=${encodeURIComponent(e.target.value)}&page=1&pageSize=200`).catch(() => []))
+        ? normalizeArray(await api(`/api/dms/outlets?channel=GT&approvalStatus=Approved&distributorId=${encodeURIComponent(e.target.value)}&page=1&pageSize=200`).catch(() => [])).filter((o) => o.approvalStatus !== "Draft")
         : outletList;
       $("#of-outlet").innerHTML = selectOptionsHtml(filtered, "", "Chọn điểm bán GT");
     });
@@ -976,6 +1063,7 @@ async function renderOrdersPage(pageId, content) {
   function openApplyPromoModal(orderId, calcPayload) {
     const ord = calcPayload?.order || {};
     const list = normalizeArray(calcPayload?.eligiblePromotions);
+    const unqualifiedList = normalizeArray(calcPayload?.unqualifiedPromotions);
     const evalDate = calcPayload?.evaluationDate || String(ord.createdAt || "").slice(0, 10);
     const evalMode = calcPayload?.promoEvaluationMode || "CreatedAt";
     const holdExpired = Boolean(calcPayload?.draftPromoHoldExpired);
@@ -983,33 +1071,53 @@ async function renderOrdersPage(pageId, content) {
       ? `Đơn nháp quá thời hạn giữ CTKM theo ngày tạo → hệ thống đang áp dụng theo ngày hiện tại (${evalDate}).`
       : evalMode === "SubmittedAt"
         ? `Công ty cấu hình xét CTKM theo ngày gửi duyệt (${evalDate}). Khi xác nhận gửi duyệt hệ thống sẽ đối chiếu lại hiệu lực.`
-        : `Tính toán dựa theo các CTKM còn hiệu lực vào ngày tạo đơn (${evalDate}). Sau khi áp dụng, đơn chuyển sang Đã áp dụng CTKM.`;
+        : `Tính toán dựa theo các CTKM đạt điều kiện vào ngày tạo đơn (${evalDate}). Sau khi áp dụng, đơn chuyển sang Đã áp dụng CTKM.`;
     const preselected = new Set((() => {
       if (!ord.appliedPromotionsJson) return [];
-      try { return JSON.parse(ord.appliedPromotionsJson).map((p) => String(p.promotionProgramId)); } catch { return []; }
+      try {
+        return JSON.parse(ord.appliedPromotionsJson)
+          .map((p) => String(p.promotionProgramId || p.PromotionProgramId || ""))
+          .filter(Boolean);
+      } catch { return []; }
     })());
 
+    const hasLockedNonStack = list.some((p) => (p.isAutoApplied ?? p.isBackgroundDefault) && !p.allowStacking);
     const promoCardsHtml = list.length
       ? list.map((p) => {
-          const isLocked = Boolean(p.isBackgroundDefault);
-          const checked = isLocked || preselected.has(String(p.id));
+          const isAutoLocked = Boolean(p.isAutoApplied ?? p.isBackgroundDefault);
+          const blockedByAuto = !isAutoLocked && (p.canStackWithAutoApplied === false || hasLockedNonStack);
+          const checked = isAutoLocked || (!blockedByAuto && preselected.has(String(p.id)));
+          const disabled = isAutoLocked || blockedByAuto;
           const rewardMeta = p.promotionType === "DiscountPercent"
-            ? `${p.rewardValue}%${p.maxDiscountAmount ? ` (tối đa ${formatValue(p.maxDiscountAmount, "maxDiscountAmount", p.currency)})` : ""}`
+            ? `${p.rewardValue}%${p.maxDiscountAmount ? ` (tối đa ${formatValue(p.maxDiscountAmount, "maxDiscountAmount", p.currency)})` : ""}${p.estimatedDiscountAmount ? ` · Ước tính -${formatValue(p.estimatedDiscountAmount, "discount", p.currency)}` : ""}`
             : p.promotionType === "DiscountAmount"
               ? formatValue(p.rewardValue, "rewardValue", p.currency)
-              : normalizeArray(p.rewardItems).map((rw) => `${rw.name || rw.sku} × ${rw.quantity}`).join(", ") || p.posmItem || p.promotionType;
-          return `<label class="switch-card${isLocked ? " is-disabled" : ""}">
-            <input type="checkbox" name="selectedPromoIds" value="${escapeHtml(p.id)}" ${checked ? "checked" : ""} ${isLocked ? "disabled" : ""}>
-            <div><strong>${escapeHtml(p.name)} (${escapeHtml(p.code)})</strong><small>${escapeHtml(rewardMeta)} · ${p.allowStacking ? "Cho phép gộp" : "Không gộp"}${isLocked ? " · Nền mặc định" : ""}</small></div>
+              : normalizeArray(p.rewardItems).map((rw) => `${rw.name || rw.productName || rw.sku} × ${rw.quantity}`).join(", ") || p.posmItem || formatValue(p.promotionType, "promotionType");
+          const tags = [
+            rewardMeta,
+            p.allowStacking ? "Cho phép gộp" : "Không gộp",
+            isAutoLocked ? "Nền mặc định (tự áp)" : (blockedByAuto ? "Không thể gộp với CTKM nền" : "")
+          ].filter(Boolean).join(" · ");
+          return `<label class="switch-card${disabled ? " is-disabled" : ""}">
+            <input type="checkbox" name="selectedPromoIds" value="${escapeHtml(p.id)}" data-auto="${isAutoLocked ? "1" : "0"}" data-stack="${p.allowStacking ? "1" : "0"}" data-locked-conflict="${blockedByAuto ? "1" : "0"}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
+            <div><strong>${escapeHtml(p.name)} (${escapeHtml(p.code)})</strong><small>${escapeHtml(tags)}</small></div>
           </label>`;
         }).join("")
-      : `<div class="empty-state">Không có CTKM nào đang hiệu lực tại mốc ngày ${escapeHtml(evalDate)}. Bạn vẫn có thể xác nhận bước này với 0 CTKM để sang bước Gửi duyệt.</div>`;
+      : `<div class="empty-state">Không có CTKM nào đạt điều kiện cho đơn hàng này tại mốc ngày ${escapeHtml(evalDate)}. Bạn vẫn có thể xác nhận bước này với 0 CTKM để sang bước Gửi duyệt.</div>`;
+
+    const unqualifiedHtml = unqualifiedList.length
+      ? `<div style="margin-top:12px;padding:10px 12px;background:var(--surface-2);border-radius:10px;font-size:12px">
+          <strong style="display:block;margin-bottom:4px">CTKM đang mở nhưng đơn chưa đạt điều kiện (${unqualifiedList.length}):</strong>
+          ${unqualifiedList.map((u) => `<div style="color:var(--muted);margin-top:2px">• <strong>${escapeHtml(u.name)} (${escapeHtml(u.code)})</strong>: ${escapeHtml(u.reason || "Chưa đạt điều kiện")}</div>`).join("")}
+        </div>`
+      : "";
 
     showModal(
       `Chọn & áp dụng CTKM — ${ord.orderNumber || ""}`,
       modeDesc,
       `<form id="apply-promo-form">
         <div class="switch-grid">${promoCardsHtml}</div>
+        ${unqualifiedHtml}
         <div class="form-error" id="modal-error" style="margin-top:10px"></div>
         <div class="modal-actions">
           <button class="button" type="button" data-action="close-modal">Đóng</button>
@@ -1018,6 +1126,25 @@ async function renderOrdersPage(pageId, content) {
       </form>`,
       true
     );
+
+    const syncStackRules = () => {
+      const cbs = $$("#apply-promo-form input[name='selectedPromoIds']");
+      const checkedCbs = cbs.filter((cb) => cb.checked);
+      const anyNonStackChecked = checkedCbs.some((cb) => cb.dataset.stack !== "1");
+      const anyCheckedCount = checkedCbs.length;
+      cbs.forEach((cb) => {
+        if (cb.dataset.auto === "1" || cb.dataset.lockedConflict === "1") return;
+        let shouldDisable = false;
+        if (!cb.checked) {
+          if (anyNonStackChecked) shouldDisable = true;
+          else if (cb.dataset.stack !== "1" && anyCheckedCount > 0) shouldDisable = true;
+        }
+        cb.disabled = shouldDisable;
+        cb.closest(".switch-card")?.classList.toggle("is-disabled", shouldDisable);
+      });
+    };
+    syncStackRules();
+    $$("#apply-promo-form input[name='selectedPromoIds']").forEach((cb) => cb.addEventListener("change", syncStackRules));
 
     $("#apply-promo-form")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
@@ -1093,7 +1220,18 @@ async function renderOrdersPage(pageId, content) {
           try { const p = JSON.parse(ord.appliedPromotionsJson); return Array.isArray(p) ? p : []; } catch { return []; }
         })();
         const promoHtml = appliedPromos.length
-          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>${escapeHtml(t("CTKM đã áp dụng"))}</h2></div>${appliedPromos.map((p) => `<div class="detail-item" style="margin-bottom:6px"><strong>${escapeHtml(p.name)} (${escapeHtml(p.code)})</strong><small>×${p.multiplier}${p.discountAmount ? ` · -${formatValue(p.discountAmount, "discount", ord.currency)}` : ""}${p.pointsEarned ? ` · +${p.pointsEarned} điểm` : ""}${p.freeShipping ? " · Miễn phí ship" : ""}${p.posmItem ? ` · POSM: ${escapeHtml(p.posmItem)}` : ""}</small></div>`).join("")}`
+          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>${escapeHtml(t("CTKM đã áp dụng"))}</h2></div>${appliedPromos.map((p) => {
+            const pName = p.name || p.Name || "CTKM";
+            const pCode = p.code || p.Code || "";
+            const pMult = p.multiplier ?? p.Multiplier ?? 1;
+            const pDisc = Number(p.discountAmount ?? p.DiscountAmount ?? 0);
+            const pPts = Number(p.pointsEarned ?? p.PointsEarned ?? 0);
+            const pShip = Boolean(p.freeShipping ?? p.FreeShipping);
+            const pPosm = p.posmItem || p.PosmItem || "";
+            const pGifts = normalizeArray(p.gifts || p.Gifts);
+            const giftsText = pGifts.length ? ` · Tặng: ${pGifts.map((g) => `${g.name || g.Name || g.sku || g.Sku} × ${g.quantity ?? g.Quantity}`).join(", ")}` : "";
+            return `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(pName)}${pCode ? ` (${escapeHtml(pCode)})` : ""}</strong><small>×${escapeHtml(String(pMult))}${pDisc ? ` · -${formatValue(pDisc, "discount", ord.currency)}` : ""}${pPts ? ` · +${pPts} điểm` : ""}${pShip ? " · Miễn phí ship" : ""}${pPosm ? ` · POSM: ${escapeHtml(pPosm)}` : ""}${escapeHtml(giftsText)}</small></div>`;
+          }).join("")}`
           : "";
         const deliveredMap = computeOrderDeliveredByLine(ord);
         const linesHtml = (ord.lines || []).length
@@ -1108,10 +1246,10 @@ async function renderOrdersPage(pageId, content) {
               } catch { /* ignore */ }
             }
             const deliveredQty = deliveredMap.get(String(l.id)) ?? Number(l.deliveredQuantity || 0);
-            return `<div class="detail-item" style="margin-bottom:6px"><strong>${escapeHtml(l.productName)} (${escapeHtml(l.productCode)})</strong><small>Đặt: ${l.quantity} · Đã giao: ${deliveredQty} × ${formatValue(l.unitPrice, "price", ord.currency)} = ${formatValue(l.lineTotal, "total", ord.currency)}${l.isFreeGift ? " · Hàng KM" : ""}${escapeHtml(comboSub)}</small></div>`;
+            return `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(l.productName)} (${escapeHtml(l.productCode)})</strong><small>Đặt: ${l.quantity} · Đã giao: ${deliveredQty} × ${formatValue(l.unitPrice, "price", ord.currency)} = ${formatValue(l.lineTotal, "total", ord.currency)}${l.isFreeGift ? " · Hàng KM" : ""}${escapeHtml(comboSub)}</small></div>`;
           }).join("")}`
           : "";
-        const canEditDetail = isSellOut ? (isOrderCreatorOrAdmin(ord) && isUnapprovedSellOut(ord)) : ord.orderStatus === "Draft";
+        const canEditDetail = isSellOut ? (isOrderCreatorOrAdmin(ord) && isUnapprovedSellOut(ord) && (hasPermission("orders", "update") || hasSellOutStepPermission("create_own", "update"))) : (ord.orderStatus === "Draft" && hasPermission("orders", "update"));
         return showRecordDetailsModal(ord, `Đơn hàng ${ord.orderNumber}`, "DmsOrder", `${linesHtml}${promoHtml}`, canEditDetail ? { onEdit: () => openOrderModal(ord) } : null);
       } catch (e) { return toast(e.message, "error"); }
     }
@@ -1224,7 +1362,9 @@ async function renderOrdersPage(pageId, content) {
 // 3. PROMOTIONS (GT ONLY)
 async function renderPromotions(content) {
   setBreadcrumbs("Khuyến mãi (CTKM)");
-  content.innerHTML = `${pageHeading("Chương trình khuyến mãi (CTKM — kênh GT)", "Quản lý CTKM GT, kiểm tra tồn quà tặng theo NPP, đăng ký suất và chatter kiểm toán.", `<button class="button button-primary" id="btn-create-promo" type="button">＋ Tạo CTKM</button>`)}<div id="promo-region">${loadingPanel()}</div>`;
+  const canCreatePromo = hasPermission("promotions", "create");
+  const canRegisterPromo = hasPermission("promotions", "update") || canCreatePromo || hasPermission("outlets", "update");
+  content.innerHTML = `${pageHeading("Chương trình khuyến mãi (CTKM — kênh GT)", "Quản lý CTKM GT, kiểm tra tồn quà tặng theo NPP, đăng ký suất và chatter kiểm toán.", canCreatePromo ? `<button class="button button-primary" id="btn-create-promo" type="button">＋ Tạo CTKM</button>` : "")}<div id="promo-region">${loadingPanel()}</div>`;
   const region = $("#promo-region");
 
   async function load() {
@@ -1232,7 +1372,7 @@ async function renderPromotions(content) {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(`/api/dms/promotions?${params}`);
+      const res = await api(withDeletedQuery(`/api/dms/promotions?${params}`));
       state.pageData = normalizeArray(res);
       state.totalCount = Number(res?.total ?? state.pageData.length);
       const promoTypeLabels = {
@@ -1248,7 +1388,7 @@ async function renderPromotions(content) {
         if (r.promotionType === "DiscountAmount") return escapeHtml(formatValue(r.rewardValue, "rewardValue", r.currency));
         if (r.promotionType === "FreeGift") {
           const items = normalizeArray(r.rewardItems);
-          if (items.length) return escapeHtml(items.map((rw) => `${rw.name || rw.sku} × ${rw.quantity}`).join(", "));
+          if (items.length) return escapeHtml(items.map((rw) => `${rw.name || rw.productName || rw.sku || t("Quà tặng")} × ${rw.quantity}`).join(", "));
           return `${escapeHtml(r.freeQuantity ?? r.rewardValue ?? 1)} ${escapeHtml(t("quà"))}`;
         }
         if (r.promotionType === "PosmGift") return escapeHtml(r.posmItem || t("Vật phẩm POSM"));
@@ -1258,13 +1398,22 @@ async function renderPromotions(content) {
       };
       const draw = () => renderDataTable(region, {
         rows: state.pageData, search: state.search,
+        permResource: "promotions",
         paginated: true, pageNumber: state.pageNumber, pageSize: state.pageSize, total: state.totalCount,
         onPageChange: (p) => { state.pageNumber = p; load(); },
         onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; load(); },
         onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
         onSortChange: () => { state.pageNumber = 1; load(); },
         columns: [["code", "Mã CTKM"], ["name", "Tên CTKM"], ["promotionType", "Loại", (r) => escapeHtml(t(promoTypeLabels[r.promotionType] || r.promotionType || "—"))], ["startDate", "Từ ngày"], ["endDate", "Đến ngày"], ["currency", "Tiền tệ"], ["rewardValue", "Giá trị thưởng", formatPromoReward], ["maxRegistrationsPerOutlet", "Suất/outlet"], ["isActive", "Trạng thái"]],
-        actions: [{ id: "detail", label: "Chi tiết" }, { id: "audit", label: "Chatter" }, { id: "register", label: "Đăng ký outlet" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
+        actions: () => [
+          { id: "detail", label: "Chi tiết" },
+          { id: "audit", label: "Chatter" },
+          ...(canRegisterPromo ? [{ id: "register", label: "Đăng ký outlet" }] : []),
+          { id: "edit", label: "Sửa" },
+          { id: "delete", label: "Xóa", danger: true }
+        ],
+        bulkDeleteUrl: "/api/dms/promotions",
+        ...trashFilterOptions("promotions", load)
       });
       draw();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -1359,6 +1508,24 @@ async function renderPromotions(content) {
           quantity: Number(r.querySelector(".prw-qty").value || 0)
         }))
         .filter((x) => x.productId && x.quantity > 0);
+      const pType = f.promotionType.value;
+      const rVal = Number(f.rewardValue.value || 0);
+      if (pType === "DiscountPercent" && (rVal <= 0 || rVal > 100)) {
+        $("#modal-error").textContent = t("Tỷ lệ giảm (%) phải nằm trong khoảng từ 1 đến 100.");
+        return;
+      }
+      if ((pType === "DiscountAmount" || pType === "LoyaltyPoints") && rVal <= 0) {
+        $("#modal-error").textContent = t("Giá trị thưởng phải lớn hơn 0.");
+        return;
+      }
+      if (pType === "FreeGift" && rewardItems.length === 0) {
+        $("#modal-error").textContent = t("CTKM tặng sản phẩm cần chọn ít nhất 1 sản phẩm quà tặng với số lượng > 0.");
+        return;
+      }
+      if (pType === "PosmGift" && !f.posmItem.value.trim()) {
+        $("#modal-error").textContent = t("CTKM tặng POSM cần nhập tên vật phẩm POSM.");
+        return;
+      }
       const body = {
         code: row?.code || f.code.value,
         name: f.name.value,
@@ -1391,13 +1558,24 @@ async function renderPromotions(content) {
     });
   }
 
-  $("#btn-create-promo").addEventListener("click", () => openPromoForm());
+  $("#btn-create-promo")?.addEventListener("click", () => openPromoForm());
   region.addEventListener("click", async (ev) => {
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
     const { rowAction, id } = btn.dataset;
     const row = state.pageData.find((x) => String(x.id) === String(id));
-    if (rowAction === "detail" && row) return showRecordDetailsModal(row, "Chi tiết CTKM", "PromotionProgram", "", { onEdit: () => openPromoForm(row) });
+    if (rowAction === "detail" && row) {
+      const rules = normalizeArray(row.ruleItems);
+      const rewards = normalizeArray(row.rewardItems);
+      const ruleHtml = rules.length
+        ? `<div class="panel-header" style="margin:14px 0 8px"><h2>${escapeHtml(t("Sản phẩm điều kiện"))}</h2></div>${rules.map((r) => `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(r.name || r.productName || r.sku || r.productId)}</strong><small>SL tối thiểu: ${escapeHtml(String(r.minQuantity ?? 0))} · Tiền tối thiểu: ${formatValue(r.minAmount ?? 0, "amount", row.currency)}</small></div>`).join("")}`
+        : "";
+      const rewardHtml = rewards.length
+        ? `<div class="panel-header" style="margin:14px 0 8px"><h2>${escapeHtml(t("Quà tặng / phần thưởng"))}</h2></div>${rewards.map((rw) => `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(rw.name || rw.productName || rw.sku || rw.productId)}</strong><small>Số lượng tặng: ${escapeHtml(String(rw.quantity ?? 1))}</small></div>`).join("")}`
+        : "";
+      const canEditPromo = hasPermission("promotions", "update");
+      return showRecordDetailsModal(row, "Chi tiết CTKM", "PromotionProgram", `${ruleHtml}${rewardHtml}`, canEditPromo ? { onEdit: () => openPromoForm(row) } : null);
+    }
     if (rowAction === "edit" && row) return openPromoForm(row);
     if (rowAction === "delete") {
       if (!confirm(t("Xóa CTKM này?"))) return;
@@ -1407,12 +1585,12 @@ async function renderPromotions(content) {
       try {
         const logs = normalizeArray(await api(`/api/dms/promotions/${encodeURIComponent(id)}/audit`));
         showModal(`Lịch sử thay đổi CTKM: ${row?.name || ""}`, "Lịch sử chỉnh sửa từng trường.", logs.length
-          ? logs.map((l) => `<div class="detail-item" style="margin-bottom:8px"><strong>${escapeHtml(formatFieldLabel(l.fieldName))} · ${escapeHtml(l.actor)}</strong><small>${escapeHtml(formatValue(l.changedAt, "changedAt"))}</small><div style="font-size:11px;margin-top:4px">${escapeHtml(l.oldValue || "—")} → <strong>${escapeHtml(l.newValue || "—")}</strong></div></div>`).join("")
+          ? logs.map((l) => `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:8px"><strong>${escapeHtml(formatFieldLabel(l.fieldName))} · ${escapeHtml(l.actor)}</strong><small>${escapeHtml(formatValue(l.changedAt, "changedAt"))}</small><div style="font-size:13px;margin-top:4px">${escapeHtml(l.oldValue || "—")} → <strong>${escapeHtml(l.newValue || "—")}</strong></div></div>`).join("")
           : `<div class="empty-state">Chưa có thay đổi nào được ghi nhận.</div>`);
       } catch (e) { toast(e.message, "error"); }
     }
     if (rowAction === "register") {
-      const outlets = normalizeArray(await api("/api/dms/outlets?channel=GT&page=1&pageSize=200").catch(() => []));
+      const outlets = normalizeArray(await api("/api/dms/outlets?channel=GT&approvalStatus=Approved&page=1&pageSize=200").catch(() => [])).filter((o) => o.approvalStatus !== "Draft");
       showModal(`Đăng ký suất CTKM: ${row?.name || ""}`, `Tối đa ${row?.maxRegistrationsPerOutlet || 1} suất/outlet.`, `<form id="regp-form"><div class="form-grid">
         <label class="field full">Điểm bán GT *<select name="outletId" required>${selectOptionsHtml(outlets, "", "Chọn điểm bán GT")}</select></label>
         <label class="field full">Số suất đăng ký *<input name="slots" type="number" min="1" value="1" required></label>
@@ -1603,7 +1781,7 @@ async function renderInventoryWorkspace(content) {
         <label class="field">Nguồn *<select name="source"><option value="Manual">Nhập thủ công</option><option value="Api">Đồng bộ hệ thống</option></select></label>
         <label class="field">Mã tham chiếu (bắt buộc nếu đồng bộ hệ thống)<input name="sourceReference"></label>
       </div>
-      <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:11px">Dòng sản phẩm nhập</strong><button type="button" class="button button-small" id="btn-add-rline">＋ Thêm dòng</button></div>
+      <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">Dòng sản phẩm nhập</strong><button type="button" class="button button-small" id="btn-add-rline">＋ Thêm dòng</button></div>
       <div id="rec-lines" class="line-items-box"></div>
       <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu phiếu</button></div></form>`, true);
       const box = $("#rec-lines");
@@ -1777,9 +1955,9 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
     { label: "Lượt viếng thăm GPS", value: "actual" }
   ];
   const btn = state.tab === "plans"
-    ? `<button class="button button-primary" id="btn-create-mcp" type="button">＋ Tạo kế hoạch MCP</button>`
+    ? (hasPermission("visit-plans", "create") ? `<button class="button button-primary" id="btn-create-mcp" type="button">＋ Tạo kế hoạch MCP</button>` : "")
     : state.tab === "actual"
-      ? `<button class="button button-primary" id="btn-checkin" type="button">＋ Check-in điểm bán</button>` : "";
+      ? (hasPermission("visits", "create") ? `<button class="button button-primary" id="btn-checkin" type="button">＋ Check-in điểm bán</button>` : "") : "";
   content.innerHTML = `${pageHeading("Kế hoạch MCP & viếng thăm thị trường (GT & MT)", "Tính lịch viếng thăm động từ tuyến/MCP; chỉ ghi nhận khi nhân sự (SR hoặc SS+) thực sự check-in.", btn)}${renderTabs(tabs, state.tab)}<div id="visit-region">${loadingPanel()}</div>`;
   const region = $("#visit-region");
 
@@ -1791,7 +1969,21 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
       rows: state.pageData, search: state.search,
       onSearch: (v, cb) => { state.search = v; drawPlans(); cb(); },
       columns: [["frequencyType", "Chu kỳ", (r) => escapeHtml(t(freqLabels[r.frequencyType] || r.frequencyType || "—"))], ["visitsPerPeriod", "Số lượt"], ["preferredDays", "Ngày ưu tiên"], ["effectiveFrom", "Từ ngày"], ["effectiveTo", "Đến ngày"], ["isActive", "Trạng thái"]],
-      actions: [{ id: "detail", label: "Chi tiết" }, { id: "deactivate", label: "Ngừng kế hoạch", danger: true }]
+      actions: [{ id: "detail", label: "Chi tiết" }, { id: "deactivate", label: "Ngừng kế hoạch", danger: true }],
+      bulkActions: [{
+        id: "bulk-deactivate",
+        label: "Ngừng kế hoạch",
+        danger: true,
+        onClick: async (selected) => {
+          if (!confirm(t(`Ngừng ${selected.length} kế hoạch viếng thăm đã chọn?`))) return;
+          let ok = 0;
+          for (const item of selected) {
+            try { await api(`/api/dms/visit-plans/${encodeURIComponent(item.id)}/deactivate`, { method: "POST", body: {} }); ok += 1; } catch {}
+          }
+          toast(t(`Đã ngừng ${ok}/${selected.length} kế hoạch.`), ok === selected.length ? "success" : "warning");
+          renderVisitsWorkspace(content);
+        }
+      }]
     });
     drawPlans();
     $("#btn-create-mcp")?.addEventListener("click", async () => {
@@ -1948,7 +2140,7 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
 // 6. POSM (Fixed MaterialType & Note field names)
 async function renderPosmPage(content) {
   setBreadcrumbs("POSM");
-  content.innerHTML = `${pageHeading("Phủ điểm bán / POSM", "Theo dõi lắp đặt POSM tại điểm bán GT & MT.", `<button class="button button-primary" id="btn-create-posm" type="button">＋ Thêm vị trí POSM</button>`)}<div id="posm-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Phủ điểm bán / POSM", "Theo dõi lắp đặt POSM tại điểm bán GT & MT.", hasPermission("posm", "create") ? `<button class="button button-primary" id="btn-create-posm" type="button">＋ Thêm vị trí POSM</button>` : "")}<div id="posm-region">${loadingPanel()}</div>`;
   const region = $("#posm-region");
 
   async function load() {
@@ -1977,7 +2169,7 @@ async function renderPosmPage(content) {
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
   }
 
-  $("#btn-create-posm").addEventListener("click", async () => {
+  $("#btn-create-posm")?.addEventListener("click", async () => {
     const outlets = normalizeArray(await api("/api/dms/outlets?page=1&pageSize=200").catch(() => []));
     showModal("Thêm vị trí POSM", "", `<form id="posm-form"><div class="form-grid">
       <label class="field full">Điểm bán *<select name="outletId" required>${selectOptionsHtml(outlets, "", "Chọn điểm bán", "id", (o) => `${o.name} (${o.channel})`)}</select></label>

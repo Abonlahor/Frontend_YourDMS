@@ -1,5 +1,5 @@
 import {
-  $, api, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, getValue, isGroupContext, normalizeArray,
+  $, api, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, getValue, hasPermission, isGroupContext, normalizeArray,
   state, getCurrentWeekRange, isValidDateRange, diffDays, formatDateDisplay, formatDateInput, isMtEmployee, statusBadge, toast
 } from "./core.js";
 import { t } from "./i18n.js";
@@ -116,12 +116,31 @@ async function loadDashboardData() {
   const paramsTo = new Date(`${to}T23:59:59.999+07:00`).toISOString();
   $("#dashboard-chart-period").textContent = `Từ ${formatDateDisplay(from)} đến ${formatDateDisplay(to)}`;
 
+  const canViewReports = hasPermission("reports", "view");
+  const canViewApprovals = hasPermission("approvals", "view");
+  const canViewOrders = !isMtEmployee() && hasPermission("orders", "view");
+  if (!canViewReports) {
+    const [sellIn, sellOut] = await Promise.all([
+      canViewOrders ? fetchAllFilteredOrders("SellIn", paramsFrom, paramsTo).catch(() => []) : Promise.resolve([]),
+      canViewOrders ? fetchAllFilteredOrders("SellOut", paramsFrom, paramsTo).catch(() => []) : Promise.resolve([])
+    ]);
+    const sellInValue = sellIn.reduce((s, o) => s + Number(getValue(o, "total") || 0), 0);
+    const sellOutValue = sellOut.reduce((s, o) => s + Number(getValue(o, "total") || 0), 0);
+    if ($("#dash-period-pill")) $("#dash-period-pill").textContent = t("Không gian làm việc theo phân quyền");
+    $("#dashboard-stats").innerHTML = `
+      <article class="stat-card bento-featured"><div class="stat-top"><span>${escapeHtml(t("Chế độ phân quyền"))}</span></div><div class="stat-number" style="font-size:18px">${escapeHtml(t("Đã đăng nhập Web Portal"))}</div><div class="stat-note">${escapeHtml(t("Chọn các chức năng được cấp quyền ở thanh menu bên trái."))}</div></article>
+      ${canViewOrders ? `<article class="stat-card"><div class="stat-top"><span>${escapeHtml(t("Doanh số sell-out"))}</span></div><div class="stat-number">${escapeHtml(formatValue(sellOutValue, "total", getDefaultCurrencyCode()))}</div></article><article class="stat-card"><div class="stat-top"><span>${escapeHtml(t("Giá trị sell-in"))}</span></div><div class="stat-number">${escapeHtml(formatValue(sellInValue, "total", getDefaultCurrencyCode()))}</div></article>` : ""}`;
+    if (canViewOrders) renderSalesChart($("#dashboard-chart"), { from, to, sellIn, sellOut });
+    else $("#dashboard-chart").innerHTML = `<div class="empty-state"><strong>${escapeHtml(t("Biểu đồ doanh số"))}</strong>${escapeHtml(t("Tài khoản hiện tại không được phân quyền xem báo cáo tổng hợp."))}</div>`;
+    return;
+  }
+
   try {
     const [overview, pendingApprovals, sellIn, sellOut] = await Promise.all([
       api("/api/dms/reports/overview"),
-      api("/api/approvals/requests?status=Pending").catch(() => []),
-      isMtEmployee() ? Promise.resolve([]) : fetchAllFilteredOrders("SellIn", paramsFrom, paramsTo),
-      isMtEmployee() ? Promise.resolve([]) : fetchAllFilteredOrders("SellOut", paramsFrom, paramsTo)
+      canViewApprovals ? api("/api/approvals/requests?status=Pending").catch(() => []) : Promise.resolve([]),
+      canViewOrders ? fetchAllFilteredOrders("SellIn", paramsFrom, paramsTo) : Promise.resolve([]),
+      canViewOrders ? fetchAllFilteredOrders("SellOut", paramsFrom, paramsTo) : Promise.resolve([])
     ]);
 
     const sellInValue = sellIn.reduce((s, o) => s + Number(getValue(o, "total") || 0), 0);
@@ -293,7 +312,8 @@ function renderSalesChart(container, { from, to, sellIn, sellOut }) {
     container.innerHTML = `<div class="empty-state"><strong>Không có dữ liệu trong khoảng lọc.</strong></div>`;
     return;
   }
-  const max = Math.max(1, ...buckets.map((b) => Math.max(b.sellIn, b.sellOut)));
+  const rawMax = Math.max(0, ...buckets.map((b) => Math.max(b.sellIn, b.sellOut)));
+  const max = rawMax > 0 ? rawMax : 1000;
   const coords = (key) => buckets.map((b, idx) => {
     const x = buckets.length === 1 ? 50 : 2 + (idx / (buckets.length - 1)) * 96;
     const y = 92 - (b[key] / max) * 76;
@@ -308,8 +328,11 @@ function renderSalesChart(container, { from, to, sellIn, sellOut }) {
     const lastX = pts[pts.length - 1][0];
     return `${firstX},94 ${toPointsStr(pts)} ${lastX},94`;
   };
+  const curCode = getDefaultCurrencyCode();
+  const topLabel = rawMax > 0 ? formatValue(max, "total", curCode) : formatValue(1000, "total", curCode);
+  const midLabel = rawMax > 0 ? formatValue(max * 0.5, "total", curCode) : formatValue(500, "total", curCode);
   const labelIndexes = [...new Set([0, Math.floor((buckets.length - 1) / 2), buckets.length - 1])];
-  container.innerHTML = `<div class="chart-y-labels"><span>${escapeHtml(formatValue(max, "total", getDefaultCurrencyCode()))}</span><span>${escapeHtml(formatValue(max * 0.5, "total", getDefaultCurrencyCode()))}</span><span>0</span></div><div class="chart-grid"><span></span><span></span><span></span></div><svg class="chart-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="grad-sellout" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.24"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0.01"/></linearGradient><linearGradient id="grad-sellin" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--chart-alt)" stop-opacity="0.18"/><stop offset="100%" stop-color="var(--chart-alt)" stop-opacity="0.01"/></linearGradient></defs><polygon points="${toAreaStr(sellOutPts)}" fill="url(#grad-sellout)"/><polygon points="${toAreaStr(sellInPts)}" fill="url(#grad-sellin)"/><polyline points="${toPointsStr(sellOutPts)}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><polyline points="${toPointsStr(sellInPts)}" fill="none" stroke="var(--chart-alt)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><div class="chart-x-labels">${labelIndexes.map((idx) => `<span>${escapeHtml(formatDateDisplay(buckets[idx].key))}</span>`).join("")}</div>`;
+  container.innerHTML = `<div class="chart-y-labels"><span>${escapeHtml(topLabel)}</span><span>${escapeHtml(midLabel)}</span><span>0</span></div><div class="chart-grid"><span></span><span></span><span></span></div><svg class="chart-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="grad-sellout" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.24"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0.01"/></linearGradient><linearGradient id="grad-sellin" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--chart-alt)" stop-opacity="0.18"/><stop offset="100%" stop-color="var(--chart-alt)" stop-opacity="0.01"/></linearGradient></defs><polygon points="${toAreaStr(sellOutPts)}" fill="url(#grad-sellout)"/><polygon points="${toAreaStr(sellInPts)}" fill="url(#grad-sellin)"/><polyline points="${toPointsStr(sellOutPts)}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/><polyline points="${toPointsStr(sellInPts)}" fill="none" stroke="var(--chart-alt)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg><div class="chart-x-labels">${labelIndexes.map((idx) => `<span>${escapeHtml(formatDateDisplay(buckets[idx].key))}</span>`).join("")}</div>`;
 }
 
 export async function renderAttendanceOverviewDashboard(content) {

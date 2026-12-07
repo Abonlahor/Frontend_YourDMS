@@ -157,8 +157,54 @@ export function isModuleEnabled(enabledModules, requiredModuleKey) {
   return keys.length === 0 || keys.some((k) => set.has(k));
 }
 
-export function isNavItemVisible(item, enabledModules) {
-  return Boolean(item) && isModuleEnabled(enabledModules, item.moduleKey);
+export const PAGE_PERMISSION_RESOURCE = {
+  overview: null,
+  "attendance-overview": "attendance",
+  "dynamic-reports": "reports",
+  "dynamic-report": "reports",
+  distributors: "distributors",
+  chains: "chains",
+  territories: "territories",
+  routes: "routes",
+  outlets: "outlets",
+  "visit-plans": "visit-plans",
+  products: "products",
+  "product-attributes": "products",
+  prices: "prices",
+  sellin: "orders",
+  sellout: "orders",
+  promotions: "promotions",
+  inventory: "inventory",
+  invoices: "invoices",
+  employees: "employees",
+  attendance: "attendance",
+  visits: "visits",
+  posm: "posm",
+  contacts: "contacts",
+  leads: "leads",
+  approvals: "approvals",
+  communications: "communications",
+  "sales-report": "reports",
+  companies: "settings",
+  users: "users",
+  roles: "roles",
+  "company-settings": "settings",
+  "dynamic-menu": "settings",
+  audit: "audit",
+  automation: "automation"
+};
+
+export function getPagePermissionResource(pageId) {
+  return PAGE_PERMISSION_RESOURCE[pageId] ?? null;
+}
+
+export function isNavItemVisible(item, enabledModules, canSeeResource = null) {
+  if (!item || !isModuleEnabled(enabledModules, item.moduleKey)) return false;
+  if (typeof canSeeResource === "function") {
+    const res = item.permissionResource ?? getPagePermissionResource(item.id);
+    if (res && !canSeeResource(res)) return false;
+  }
+  return true;
 }
 
 export function getVisiblePermissionResources(enabledModules) {

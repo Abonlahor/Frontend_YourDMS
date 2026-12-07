@@ -22,13 +22,13 @@ $env:PORT = "3000"
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Set `API_BASE_URL` to the backend origin (without an `/api` suffix). The Node.js server serves the frontend and proxies `/api/*` requests to that configured backend, forwarding the browser's `Authorization`, `X-Company-Id`, `X-Company-Group-Id`, and `Idempotency-Key` headers. The frontend never hardcodes a deployment URL.
+Open [http://localhost:3000](http://localhost:3000). Set `API_BASE_URL` to the backend origin (without an `/api` suffix). The Node.js server serves the frontend and proxies `/api/*` requests to that configured backend, forwarding the browser's `Authorization`, `X-Client-App`, `X-Company-Id`, `X-Company-Group-Id`, and `Idempotency-Key` headers. The frontend never hardcodes a deployment URL.
 
 If `API_BASE_URL` is unset, the site displays a configuration notice and API requests return a visible setup error. `npm run dev` starts Node's built-in watch mode.
 
 ## Included screens (v2 Multi-Company GT & MT)
 
-- **Đăng nhập, Đa công ty & Tập đoàn**: `/api/auth/login`, `/api/auth/me`, chuyển đổi công ty (`X-Company-Id`) hoặc xem hợp nhất toàn tập đoàn (`X-Company-Group-Id`), ô biểu tượng/logo riêng cho từng công ty (`/api/platform/companies`).
+- **Đăng nhập, Kiểm soát Web FE, Đa công ty & Tập đoàn**: `/api/auth/login` (gửi `clientType: "web"` + `X-Client-App: web`, chặn `403` nếu tài khoản chưa bật `CanAccessWebPortal`), `/api/auth/me` (trả `canAccessWebPortal` và ma trận 8 quyền thực thi từ DB), `/api/dms/navigation` (lọc menu theo `canSee`), chuyển đổi công ty (`X-Company-Id`) hoặc xem hợp nhất toàn tập đoàn (`X-Company-Group-Id`), ô biểu tượng/logo riêng cho từng công ty (`/api/platform/companies`).
 - **Tổng quan**: `/api/dms/reports/overview`, thống kê đơn hàng Sell-in / Sell-out theo ngày, kênh GT/MT, phê duyệt chờ xử lý.
 - **Phân phối & Dữ liệu nền**:
   - Nhà phân phối & Vùng phủ địa bàn GT (`/api/dms/distributors`, `/{id}/coverage`)
@@ -59,11 +59,12 @@ If `API_BASE_URL` is unset, the site displays a configuration notice and API req
   - **Menu Động Đa Cấp theo Công ty** (`/api/dms/navigation`, `/api/dms/company-menus/*`): Admin từng công ty tùy chỉnh `Group → Submenu đa cấp → Trang hệ thống / Báo cáo động` và thứ tự riêng, tự động ẩn nhánh rỗng theo Module & RBAC.
   - Import dữ liệu CSV kiểm tra hợp lệ toàn bộ trước khi lưu, báo lỗi chi tiết từng dòng (`Dòng file`, `Cột`, `Giá trị lỗi`, `Hướng dẫn sửa`) yêu cầu sửa đúng Template mẫu.
   - Cấu hình Hệ thống, Logo Công ty, Giao diện Bento Executive, Theme, Thời gian tự hủy đơn Sell-out, Thời hạn chốt kỳ doanh số & Đa tiền tệ theo Công ty / Tập đoàn (`/api/dms/company-settings`, `/theme`, `/api/platform/company-groups/{id}/policies`, `/api/dms/currencies` — Sidebar thu gọn, 8 bảng màu preset, chế độ Sáng/Tối/Hệ thống, màu nhấn tùy chỉnh, ô logo công ty riêng, và cấu hình danh sách tiền tệ UI Setup chưa quy đổi tỷ giá)
-  - Vai trò & Phân quyền Động theo Resource + Gán vai trò (`/api/dms/roles`, `/assign`)
+  - Vai trò & Phân quyền Động theo Resource (bao gồm quyền **`Khôi phục / Thùng rác`** `canRestore`) + Gán vai trò (`/api/dms/roles`, `/assign`)
+  - Bộ lọc **Thùng rác (`?onlyDeleted=true`) & Khôi phục dữ liệu đã xóa mềm (`POST /api/dms/restore`)** ngay trên thanh công cụ và thanh thao tác tập trung của từng màn hình danh sách cho Admin hoặc vai trò được cấp quyền `canRestore` (chặn `403` trên API và ẩn UI với người không có quyền).
   - Tập đoàn & Công ty (`/api/platform/company-groups`, `/companies`, `/user-access`)
-  - Tạo tài khoản người dùng (`/api/auth/users`) & Nhật ký kiểm toán (`/api/audit`)
+  - **Người dùng & Phân quyền trực tiếp theo tài khoản (`/api/auth/users`, `/api/auth/users/{id}/permissions`)**: Khi tạo hoặc sửa người dùng, cấu hình quyền **Cho phép vào Web FE (`canAccessWebPortal`)**, chọn nhiều vai trò (`roleIds` tự điền gợi ý) và ma trận 8 quyền (`Thấy menu`, `Xem`, `Tạo`, `Sửa`, `Xóa`, `Khôi phục`, `Duyệt`, `Xuất`) lưu xuống DB qua Backend; ẩn nút Tạo/Sửa/Xóa/Xuất CSV/Import/Export và từng bước Sell-out theo đúng quyền DB trả về, đồng thời hỗ trợ `dblclick` xem chi tiết bản ghi trên bảng và Nhật ký kiểm toán (`/api/audit`).
 
-Desktop uses the collapsible sidebar, Bento Executive shell, and standardized paginated data tables (50 / 100 / 200 rows per page; reporting & dashboard retain analytics charts), while tablet collapses the navigation and mobile uses a navigation drawer with stacked forms. Unsupported provider actions (invoice issue and sending messages) are never presented as successful operations.
+Desktop uses the collapsible sidebar, Bento Executive shell, uniform `Plus Jakarta Sans` typography across tables (`13px` row cells), and standardized paginated data tables (50 / 100 / 200 rows per page; reporting & dashboard retain analytics charts). Every list table provides single-row and multi-row checkbox selection with a centralized action bar above the table (instead of per-row button columns) supporting single-record actions, batch CSV export, batch delete/deactivation, and RBAC-guarded Trash filtering (`?onlyDeleted=true`) + batch restore (`POST /api/dms/restore`) where applicable. Tablet collapses the navigation and mobile uses a navigation drawer with stacked forms. Unsupported provider actions (invoice issue and sending messages) are never presented as successful operations.
 
 ## Chạy & kiểm thử local
 - Chạy FE local: `npm start` (port mặc định `3000`, proxy `/api/*` tới `API_BASE_URL`).

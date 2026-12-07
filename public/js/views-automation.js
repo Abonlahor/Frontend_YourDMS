@@ -1,9 +1,9 @@
 import {
-  $, api, closeModal, escapeHtml, formatDateInput, formatValue, normalizeArray, showModal, state, statusBadge, toast
+  $, api, closeModal, escapeHtml, formatDateInput, formatValue, normalizeArray, showModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import { loadingPanel, pageHeading, renderTabs, setBreadcrumbs } from "./pages-config.js";
-import { renderDataTable, showRecordDetailsModal } from "./ui-table.js";
+import { renderDataTable, showRecordDetailsModal, trashFilterOptions } from "./ui-table.js";
 
 function buildPagedQuery() {
   const params = new URLSearchParams({
@@ -119,7 +119,7 @@ export async function renderAutomationPage(content) {
   }
 
   const loadFlows = async () => {
-    const res = await api(`/api/dms/automation/flows?${buildPagedQuery()}`);
+    const res = await api(withDeletedQuery(`/api/dms/automation/flows?${buildPagedQuery()}`));
     const allItems = normalizeArray(res);
     const filtered = state.tab === "cron"
       ? allItems.filter((x) => (x.triggerType || "Scheduled") === "Scheduled")
@@ -157,7 +157,9 @@ export async function renderAutomationPage(content) {
         { id: "toggle", label: r.isActive ? "Tạm dừng" : "Kích hoạt" },
         { id: "edit", label: "Sửa" },
         { id: "delete", label: "Xóa", danger: true }
-      ]
+      ],
+      bulkDeleteUrl: "/api/dms/automation/flows",
+      ...trashFilterOptions("automation-flows", loadFlows)
     });
   };
 

@@ -248,39 +248,33 @@ export async function renderDynamicMenuPage(content) {
           </div>
         ` : ""}
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:start;">
-          <div class="panel">
-            <h3 style="margin-top:0;">Cấu trúc cây menu theo công ty (${rows.length} mục)</h3>
+          <div class="panel" style="padding:0;overflow:hidden;">
+            <div style="padding:14px 18px 10px;">
+              <h3 style="margin:0;">Cấu trúc cây menu theo công ty (${rows.length} mục)</h3>
+            </div>
+            <div id="dm-action-bar" class="table-action-bar"></div>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
-                  <tr><th>Tên hiển thị (cấp bậc)</th><th>Loại</th><th>Chức năng liên kết</th><th>Thứ tự</th><th>Hiển thị</th><th>Thao tác</th></tr>
+                  <tr>
+                    <th class="col-select"><input type="checkbox" id="dm-select-all" class="table-checkbox" aria-label="Chọn tất cả" ${rows.length === 0 ? "disabled" : ""}></th>
+                    <th>Tên hiển thị (cấp bậc)</th><th>Loại</th><th>Chức năng liên kết</th><th>Thứ tự</th><th>Hiển thị</th>
+                  </tr>
                 </thead>
                 <tbody>
                   ${rows.length ? rows.map((row) => {
-                    const bounds = siblingBounds.get(row.parentId || "") || {};
-                    const isFirst = bounds.firstId === row.id;
-                    const isLast = bounds.lastId === row.id;
                     const linkedPageLabel = row.pageKey ? (pageLabelMap.get(row.pageKey) || row.pageKey) : "—";
                     return `
-                    <tr>
+                    <tr data-row-id="${escapeHtml(row.id)}">
+                      <td class="col-select" data-label="Chọn"><input type="checkbox" class="table-checkbox dm-row-cb" data-id="${escapeHtml(row.id)}" aria-label="Chọn mục menu"></td>
                       <td style="padding-left:${12 + row.depth * 22}px;">
                         ${row.depth > 0 ? `<span style="color:var(--muted);margin-right:4px;">↳</span>` : ""}
                         <strong>${escapeHtml(row.label)}</strong>
                       </td>
                       <td><span class="badge">${escapeHtml(t(ITEM_TYPE_LABELS[row.itemType] || row.itemType))}</span></td>
-                      <td><small>${escapeHtml(row.itemType === "DynamicReport" ? "Báo cáo động" : linkedPageLabel)}</small></td>
-                      <td>
-                        <div style="display:flex;gap:4px;align-items:center;">
-                          <span>${row.displayOrder}</span>
-                          <button type="button" class="button button-sm" data-move-up="${escapeHtml(row.id)}" title="Đưa lên" ${isFirst ? "disabled" : ""}>↑</button>
-                          <button type="button" class="button button-sm" data-move-down="${escapeHtml(row.id)}" title="Đưa xuống" ${isLast ? "disabled" : ""}>↓</button>
-                        </div>
-                      </td>
+                      <td>${escapeHtml(row.itemType === "DynamicReport" ? "Báo cáo động" : linkedPageLabel)}</td>
+                      <td>${row.displayOrder}</td>
                       <td>${row.isVisible ? `<span class="badge badge-success">Hiện</span>` : `<span class="badge badge-warning">Ẩn</span>`}</td>
-                      <td style="display:flex;gap:4px;">
-                        <button type="button" class="button button-sm" data-edit-mi="${escapeHtml(row.id)}">Sửa</button>
-                        <button type="button" class="button button-sm" data-del-mi="${escapeHtml(row.id)}">Xóa</button>
-                      </td>
                     </tr>
                   `;
                   }).join("") : `<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--muted);">Chưa có mục menu tùy biến. Hãy nhấn "Khởi tạo từ mặc định".</td></tr>`}
@@ -296,22 +290,116 @@ export async function renderDynamicMenuPage(content) {
         </div>
       `;
 
-      $$("[data-move-up]", region).forEach((b) => b.addEventListener("click", () => moveItemOrder(b.dataset.moveUp, -1).catch((e) => toast(e.message, "error"))));
-      $$("[data-move-down]", region).forEach((b) => b.addEventListener("click", () => moveItemOrder(b.dataset.moveDown, 1).catch((e) => toast(e.message, "error"))));
-      $$("[data-edit-mi]", region).forEach((b) => {
-        b.addEventListener("click", () => {
-          const item = (data.items || []).find((x) => x.id === b.dataset.editMi);
-          if (item) openMenuItemModal(item);
+      const selectedMenuIds = new Set();
+      const rowMap = new Map(rows.map((r) => [String(r.id), r]));
+      const syncMenuActionBar = () => {
+        const bar = $("#dm-action-bar", region);
+        if (!bar) return;
+        const ids = [...selectedMenuIds].filter((id) => rowMap.has(id));
+        const selectAllEl = $("#dm-select-all", region);
+        if (selectAllEl) {
+          selectAllEl.checked = rows.length > 0 && ids.length === rows.length;
+          selectAllEl.indeterminate = ids.length > 0 && ids.length < rows.length;
+        }
+        $$(".dm-row-cb", region).forEach((cb) => {
+          cb.checked = selectedMenuIds.has(String(cb.dataset.id));
+        });
+        $$("tbody tr[data-row-id]", region).forEach((tr) => {
+          tr.classList?.toggle("is-selected", selectedMenuIds.has(String(tr.dataset.rowId)));
+        });
+        bar.classList?.toggle("has-selection", ids.length > 0);
+
+        if (ids.length === 0) {
+          bar.innerHTML = `
+            <div class="action-bar-info"><span class="action-bar-hint">Tích chọn 1 dòng để sắp xếp / sửa / xóa, hoặc nhiều dòng để xóa hàng loạt</span></div>
+            <div class="action-bar-buttons">
+              <button type="button" class="text-button" disabled>↑ Đưa lên</button>
+              <button type="button" class="text-button" disabled>↓ Đưa xuống</button>
+              <button type="button" class="text-button" disabled>Sửa</button>
+              <button type="button" class="text-button button-danger" disabled>Xóa</button>
+            </div>
+          `;
+          return;
+        }
+        if (ids.length === 1) {
+          const item = rowMap.get(ids[0]);
+          const bounds = siblingBounds.get(item.parentId || "") || {};
+          const isFirst = bounds.firstId === item.id;
+          const isLast = bounds.lastId === item.id;
+          bar.innerHTML = `
+            <div class="action-bar-info"><span class="badge badge-info">Đã chọn 1 dòng</span><button type="button" class="text-button" id="dm-clear-sel">Bỏ chọn</button></div>
+            <div class="action-bar-buttons">
+              <button type="button" class="text-button" data-move-up="${escapeHtml(item.id)}" ${isFirst ? "disabled" : ""}>↑ Đưa lên</button>
+              <button type="button" class="text-button" data-move-down="${escapeHtml(item.id)}" ${isLast ? "disabled" : ""}>↓ Đưa xuống</button>
+              <button type="button" class="text-button" data-edit-mi="${escapeHtml(item.id)}">Sửa</button>
+              <button type="button" class="text-button button-danger" data-del-mi="${escapeHtml(item.id)}">Xóa</button>
+            </div>
+          `;
+        } else {
+          bar.innerHTML = `
+            <div class="action-bar-info"><span class="badge badge-info">Đã chọn ${ids.length} dòng</span><button type="button" class="text-button" id="dm-clear-sel">Bỏ chọn</button></div>
+            <div class="action-bar-buttons">
+              <button type="button" class="text-button" disabled title="Chỉ áp dụng khi chọn 1 dòng">↑ Đưa lên</button>
+              <button type="button" class="text-button" disabled title="Chỉ áp dụng khi chọn 1 dòng">↓ Đưa xuống</button>
+              <button type="button" class="text-button" disabled title="Chỉ áp dụng khi chọn 1 dòng">Sửa</button>
+              <button type="button" class="text-button button-danger" id="dm-bulk-del">🗑 Xóa đã chọn (${ids.length})</button>
+            </div>
+          `;
+        }
+
+        $("#dm-clear-sel", bar)?.addEventListener("click", () => { selectedMenuIds.clear(); syncMenuActionBar(); });
+        $$("[data-move-up]", bar).forEach((b) => b.addEventListener("click", () => moveItemOrder(b.dataset.moveUp, -1).catch((e) => toast(e.message, "error"))));
+        $$("[data-move-down]", bar).forEach((b) => b.addEventListener("click", () => moveItemOrder(b.dataset.moveDown, 1).catch((e) => toast(e.message, "error"))));
+        $$("[data-edit-mi]", bar).forEach((b) => {
+          b.addEventListener("click", () => {
+            const item = (data.items || []).find((x) => x.id === b.dataset.editMi);
+            if (item) openMenuItemModal(item);
+          });
+        });
+        $$("[data-del-mi]", bar).forEach((b) => {
+          b.addEventListener("click", async () => {
+            try {
+              await api(`/api/dms/company-menus/items/${b.dataset.delMi}`, { method: "DELETE" });
+              toast(t("Đã xóa mục menu (và các mục con nếu có)."), "success");
+              notifyNavigationChanged();
+              await load();
+            } catch (err) { toast(err.message, "error"); }
+          });
+        });
+        $("#dm-bulk-del", bar)?.addEventListener("click", async () => {
+          if (!confirm(t(`Xác nhận xóa ${ids.length} mục menu đã chọn?`))) return;
+          let ok = 0;
+          for (const id of ids) {
+            try { await api(`/api/dms/company-menus/items/${encodeURIComponent(id)}`, { method: "DELETE" }); ok += 1; } catch {}
+          }
+          toast(t(`Đã xóa ${ok}/${ids.length} mục menu.`), ok === ids.length ? "success" : "warning");
+          notifyNavigationChanged();
+          await load();
+        });
+      };
+
+      syncMenuActionBar();
+      $("#dm-select-all", region)?.addEventListener("change", (ev) => {
+        if (ev.target.checked) rows.forEach((r) => selectedMenuIds.add(String(r.id)));
+        else selectedMenuIds.clear();
+        syncMenuActionBar();
+      });
+      $$(".dm-row-cb", region).forEach((cb) => {
+        cb.addEventListener("change", (ev) => {
+          const id = String(ev.target.dataset.id);
+          if (ev.target.checked) selectedMenuIds.add(id);
+          else selectedMenuIds.delete(id);
+          syncMenuActionBar();
         });
       });
-      $$("[data-del-mi]", region).forEach((b) => {
-        b.addEventListener("click", async () => {
-          try {
-            await api(`/api/dms/company-menus/items/${b.dataset.delMi}`, { method: "DELETE" });
-            toast(t("Đã xóa mục menu (và các mục con nếu có)."), "success");
-            notifyNavigationChanged();
-            await load();
-          } catch (err) { toast(err.message, "error"); }
+      $$("tbody tr[data-row-id]", region).forEach((tr) => {
+        tr.addEventListener("click", (ev) => {
+          if (ev.target?.closest?.("input, button, a, label")) return;
+          if (globalThis.window?.getSelection?.()?.toString?.()) return;
+          const id = String(tr.dataset.rowId);
+          if (selectedMenuIds.has(id)) selectedMenuIds.delete(id);
+          else selectedMenuIds.add(id);
+          syncMenuActionBar();
         });
       });
     } catch (err) {

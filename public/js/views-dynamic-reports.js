@@ -1,5 +1,5 @@
 import {
-  $, $$, api, closeModal, escapeHtml, extractErrorMessage, formatValue, normalizeArray, showModal, state, statusBadge, toast
+  $, $$, api, closeModal, escapeHtml, extractErrorMessage, formatValue, hasPermission, normalizeArray, showModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import { loadingPanel, pageHeading, renderTabs, setBreadcrumbs } from "./pages-config.js";
@@ -19,7 +19,9 @@ const REPORT_STATE = {
   execution: null,
   jobs: [],
   pollTimer: null,
-  lastImportError: null
+  lastImportError: null,
+  showDeleted: false,
+  deletedTemplates: []
 };
 
 function buildAuthHeaders(extra = {}) {
@@ -191,6 +193,13 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     REPORT_STATE.datasets = normalizeArray(datasets);
     REPORT_STATE.templates = normalizeArray(templates);
     REPORT_STATE.jobs = normalizeArray(jobs);
+    if (REPORT_STATE.showDeleted && hasPermission("reports", "restore")) {
+      REPORT_STATE.deletedTemplates = normalizeArray(
+        await api(withDeletedQuery("/api/dms/report-templates", true)).catch(() => [])
+      );
+    } else {
+      REPORT_STATE.deletedTemplates = [];
+    }
     if (!REPORT_STATE.selectedTemplateId && REPORT_STATE.templates.length > 0) {
       REPORT_STATE.selectedTemplateId = REPORT_STATE.templates[0].id;
     } else if (REPORT_STATE.selectedTemplateId && !REPORT_STATE.templates.some((x) => x.id === REPORT_STATE.selectedTemplateId)) {
@@ -386,7 +395,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
                   ${columns.map((c) => `
                     <th class="sortable-th ${REPORT_STATE.sortBy === c.columnKey ? "is-sorted" : ""}" data-sort-col="${escapeHtml(c.columnKey)}" title="${escapeHtml(c.formulaExpression || "")}">
                       ${escapeHtml(c.headerTitle)}
-                      ${c.sourceType === "Formula" ? `<span class="badge badge-info" style="margin-left:4px;font-size:10px;">ƒx</span>` : ""}
+                      ${c.sourceType === "Formula" ? `<span class="badge badge-info" style="margin-left:4px;">ƒx</span>` : ""}
                     </th>
                   `).join("")}
                 </tr>
@@ -508,6 +517,9 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
   async function drawTemplatesTab(host) {
     const firstDataset = REPORT_STATE.datasets[0]?.key || "sales.orders";
     const selectedDsObj = REPORT_STATE.datasets.find((d) => d.key === firstDataset) || REPORT_STATE.datasets[0];
+    const canRestoreTemplates = hasPermission("reports", "restore");
+    const isDeletedView = Boolean(REPORT_STATE.showDeleted && canRestoreTemplates);
+    const activeRows = isDeletedView ? REPORT_STATE.deletedTemplates : REPORT_STATE.templates;
 
     host.innerHTML = `
       <div class="panel" style="margin-bottom:14px;">
@@ -559,32 +571,40 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
         <div id="tpl-import-error-box">${REPORT_STATE.lastImportError ? renderTemplateCellErrorsHtml(REPORT_STATE.lastImportError) : ""}</div>
       </div>
 
-      <div class="panel">
-        <h3 style="margin-top:0;">Danh sách mẫu báo cáo của công ty hiện tại</h3>
+      <div class="panel" style="padding:0;overflow:hidden;">
+        <div style="padding:14px 18px 10px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 style="margin:0;">${escapeHtml(isDeletedView ? "Mẫu báo cáo đã xóa (thùng rác)" : "Danh sách mẫu báo cáo của công ty hiện tại")}</h3>
+          ${canRestoreTemplates ? `<select id="tpl-trash-filter" class="filter-control" aria-label="Trạng thái thùng rác">
+            <option value="active" ${!isDeletedView ? "selected" : ""}>Đang hoạt động</option>
+            <option value="deleted" ${isDeletedView ? "selected" : ""}>Đã xóa (thùng rác)</option>
+          </select>` : ""}
+        </div>
+        <div id="tpl-action-bar" class="table-action-bar"></div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
-              <tr><th>Mã</th><th>Tên báo cáo</th><th>Nguồn dữ liệu</th><th>Phân trang</th><th>Số cột (công thức)</th><th>Phiên bản</th><th>Thao tác</th></tr>
+              <tr>
+                <th class="col-select"><input type="checkbox" id="tpl-select-all" class="table-checkbox" aria-label="Chọn tất cả" ${activeRows.length === 0 ? "disabled" : ""}></th>
+                <th>Mã</th><th>Tên báo cáo</th><th>Nguồn dữ liệu</th><th>Phân trang</th><th>Số cột (công thức)</th><th>Phiên bản</th>
+                ${isDeletedView ? "<th>Thời điểm xóa</th><th>Người xóa</th>" : ""}
+              </tr>
             </thead>
             <tbody>
-              ${REPORT_STATE.templates.length ? REPORT_STATE.templates.map((tpl) => {
+              ${activeRows.length ? activeRows.map((tpl) => {
                 const dsName = REPORT_STATE.datasets.find((d) => d.key === tpl.datasetKey)?.name || tpl.datasetKey;
                 return `
-                <tr>
-                  <td><code>${escapeHtml(tpl.code)}</code></td>
-                  <td><strong>${escapeHtml(tpl.name)}</strong><br><small class="text-muted">${escapeHtml(tpl.description || "")}</small></td>
+                <tr data-row-id="${escapeHtml(tpl.id)}">
+                  <td class="col-select" data-label="Chọn"><input type="checkbox" class="table-checkbox tpl-row-cb" data-id="${escapeHtml(tpl.id)}" aria-label="Chọn mẫu báo cáo"></td>
+                  <td><span class="cell-primary">${escapeHtml(tpl.code)}</span></td>
+                  <td><span class="cell-primary">${escapeHtml(tpl.name)}</span>${tpl.description ? `<div class="cell-secondary">${escapeHtml(tpl.description)}</div>` : ""}</td>
                   <td>${escapeHtml(dsName)}</td>
                   <td>${tpl.defaultPageSize} dòng</td>
                   <td>${(tpl.columns || []).length} (${(tpl.columns || []).filter((c) => c.sourceType === "Formula").length} ƒx)</td>
                   <td>v${tpl.version || 1}</td>
-                  <td style="display:flex;gap:6px;flex-wrap:wrap;">
-                    <button type="button" class="button button-sm" data-open-tpl="${escapeHtml(tpl.id)}">👁 Xem</button>
-                    <button type="button" class="button button-sm" data-clone-tpl="${escapeHtml(tpl.id)}" data-clone-name="${escapeHtml(tpl.name)}">⧉ Sao chép sang công ty khác</button>
-                    <button type="button" class="button button-sm" data-del-tpl="${escapeHtml(tpl.id)}">🗑 Xóa</button>
-                  </td>
+                  ${isDeletedView ? `<td>${escapeHtml(formatValue(tpl.deletedAt, "deletedAt"))}</td><td>${escapeHtml(tpl.deletedBy || "—")}</td>` : ""}
                 </tr>
               `;
-              }).join("") : `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">Chưa có mẫu báo cáo nào. Hãy tải mẫu và nhập lên ở trên.</td></tr>`}
+              }).join("") : `<tr><td colspan="${isDeletedView ? 9 : 7}" style="text-align:center;padding:20px;color:var(--muted);">${escapeHtml(isDeletedView ? "Không có mẫu báo cáo nào trong thùng rác." : "Chưa có mẫu báo cáo nào. Hãy tải mẫu và nhập lên ở trên.")}</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -675,78 +695,203 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       }
     });
 
-    $$("[data-open-tpl]", host).forEach((b) => {
-      b.addEventListener("click", async () => {
-        REPORT_STATE.selectedTemplateId = b.dataset.openTpl;
-        REPORT_STATE.execution = null;
-        REPORT_STATE.page = 1;
-        REPORT_STATE.tab = "viewer";
+    const selectedTplIds = new Set();
+    const tplMap = new Map(activeRows.map((tItem) => [String(tItem.id), tItem]));
+    $("#tpl-trash-filter", host)?.addEventListener("change", async (ev) => {
+      REPORT_STATE.showDeleted = ev.target.value === "deleted";
+      await refreshMetadata();
+      await drawTemplatesTab(host);
+    });
+    const openCloneTemplateModal = (tpl) => {
+      const companies = (state.companies || []).filter((c) => c.id !== state.companyId);
+      if (!companies.length) {
+        toast(t("Không có công ty đích nào khác thuộc quyền quản trị."), "warning");
+        return;
+      }
+      showModal(
+        `Sao chép mẫu "${tpl?.name || ""}"`,
+        "Sao chép mẫu báo cáo này sang một công ty khác trong tập đoàn.",
+        `<form id="frm-clone-tpl">
+          <div class="form-grid">
+            <label class="field full"><span>Công ty nhận bản sao *</span>
+              <select name="targetCompanyId" class="select-control" required>
+                ${companies.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${escapeHtml(c.code)})</option>`).join("")}
+              </select>
+            </label>
+            <label class="field full"><span>Mã báo cáo tại công ty đích (tùy chọn)</span>
+              <input name="newCode" class="input-control" placeholder="Để trống nếu giữ nguyên mã">
+            </label>
+          </div>
+          <div class="form-error" id="modal-error"></div>
+          <div class="modal-actions">
+            <button type="button" class="button" data-action="close-modal">Hủy</button>
+            <button type="submit" class="button button-primary">Xác nhận sao chép</button>
+          </div>
+        </form>`,
+        false
+      );
+      $("#frm-clone-tpl")?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = $("#modal-error");
+        if (errEl) errEl.textContent = "";
+        const fd = new FormData(e.currentTarget);
+        try {
+          await api(`/api/dms/report-templates/${tpl.id}/clone-to`, {
+            method: "POST",
+            body: {
+              targetCompanyId: fd.get("targetCompanyId"),
+              newCode: String(fd.get("newCode") || "").trim() || null
+            }
+          });
+          closeModal();
+          toast(t("Đã sao chép mẫu báo cáo sang công ty đích."), "success");
+        } catch (err) {
+          if (errEl) errEl.textContent = err.message;
+          toast(err.message, "error");
+        }
+      });
+    };
+
+    const syncTplActionBar = () => {
+      const bar = $("#tpl-action-bar", host);
+      if (!bar) return;
+      const ids = [...selectedTplIds].filter((id) => tplMap.has(id));
+      const selectAllEl = $("#tpl-select-all", host);
+      if (selectAllEl) {
+        selectAllEl.checked = activeRows.length > 0 && ids.length === activeRows.length;
+        selectAllEl.indeterminate = ids.length > 0 && ids.length < activeRows.length;
+      }
+      $$(".tpl-row-cb", host).forEach((cb) => {
+        cb.checked = selectedTplIds.has(String(cb.dataset.id));
+      });
+      $$("tbody tr[data-row-id]", host).forEach((tr) => {
+        tr.classList?.toggle("is-selected", selectedTplIds.has(String(tr.dataset.rowId)));
+      });
+      bar.classList?.toggle("has-selection", ids.length > 0);
+
+      if (isDeletedView) {
+        if (ids.length === 0) {
+          bar.innerHTML = `
+            <div class="action-bar-info"><span class="action-bar-hint">Đang xem dữ liệu đã xóa — tích chọn 1 hoặc nhiều dòng để khôi phục</span></div>
+            <div class="action-bar-buttons"><button type="button" class="text-button" disabled>↺ Khôi phục</button></div>
+          `;
+          return;
+        }
+        bar.innerHTML = `
+          <div class="action-bar-info"><span class="badge badge-info">Đã chọn ${ids.length} dòng</span><button type="button" class="text-button" id="tpl-clear-sel">Bỏ chọn</button></div>
+          <div class="action-bar-buttons">
+            <button type="button" class="button button-primary button-small" id="tpl-bulk-restore">↺ Khôi phục${ids.length > 1 ? ` đã chọn (${ids.length})` : ""}</button>
+          </div>
+        `;
+        $("#tpl-clear-sel", bar)?.addEventListener("click", () => { selectedTplIds.clear(); syncTplActionBar(); });
+        $("#tpl-bulk-restore", bar)?.addEventListener("click", async () => {
+          if (!confirm(t(`Khôi phục ${ids.length} mẫu báo cáo đã chọn?`))) return;
+          try {
+            const res = await api("/api/dms/restore", { method: "POST", body: { resource: "report-templates", ids } });
+            toast(t(`Đã khôi phục ${res?.restoredCount ?? ids.length} mẫu báo cáo.`), "success");
+            await refreshMetadata();
+            renderTabsHeader();
+            await drawTemplatesTab(host);
+          } catch (err) { toast(err.message, "error"); }
+        });
+        return;
+      }
+
+      if (ids.length === 0) {
+        bar.innerHTML = `
+          <div class="action-bar-info"><span class="action-bar-hint">Tích chọn 1 dòng để xem/sao chép/xóa, hoặc nhiều dòng để xóa hàng loạt</span></div>
+          <div class="action-bar-buttons">
+            <button type="button" class="text-button" disabled>👁 Xem</button>
+            <button type="button" class="text-button" disabled>⧉ Sao chép sang công ty khác</button>
+            <button type="button" class="text-button button-danger" disabled>🗑 Xóa</button>
+          </div>
+        `;
+        return;
+      }
+      if (ids.length === 1) {
+        const tpl = tplMap.get(ids[0]);
+        bar.innerHTML = `
+          <div class="action-bar-info"><span class="badge badge-info">Đã chọn 1 dòng</span><button type="button" class="text-button" id="tpl-clear-sel">Bỏ chọn</button></div>
+          <div class="action-bar-buttons">
+            <button type="button" class="text-button" data-open-tpl="${escapeHtml(tpl.id)}">👁 Xem</button>
+            <button type="button" class="text-button" data-clone-tpl="${escapeHtml(tpl.id)}">⧉ Sao chép sang công ty khác</button>
+            <button type="button" class="text-button button-danger" data-del-tpl="${escapeHtml(tpl.id)}">🗑 Xóa</button>
+          </div>
+        `;
+      } else {
+        bar.innerHTML = `
+          <div class="action-bar-info"><span class="badge badge-info">Đã chọn ${ids.length} dòng</span><button type="button" class="text-button" id="tpl-clear-sel">Bỏ chọn</button></div>
+          <div class="action-bar-buttons">
+            <button type="button" class="text-button" disabled title="Chỉ áp dụng khi chọn 1 dòng">👁 Xem</button>
+            <button type="button" class="text-button" disabled title="Chỉ áp dụng khi chọn 1 dòng">⧉ Sao chép sang công ty khác</button>
+            <button type="button" class="text-button button-danger" id="tpl-bulk-del">🗑 Xóa đã chọn (${ids.length})</button>
+          </div>
+        `;
+      }
+
+      $("#tpl-clear-sel", bar)?.addEventListener("click", () => { selectedTplIds.clear(); syncTplActionBar(); });
+      $$("[data-open-tpl]", bar).forEach((b) => {
+        b.addEventListener("click", async () => {
+          REPORT_STATE.selectedTemplateId = b.dataset.openTpl;
+          REPORT_STATE.execution = null;
+          REPORT_STATE.page = 1;
+          REPORT_STATE.tab = "viewer";
+          renderTabsHeader();
+          await drawCurrentTab();
+        });
+      });
+      $$("[data-del-tpl]", bar).forEach((b) => {
+        b.addEventListener("click", async () => {
+          try {
+            await api(`/api/dms/report-templates/${b.dataset.delTpl}`, { method: "DELETE" });
+            toast(t("Đã vô hiệu hóa Template."), "success");
+            await refreshMetadata();
+            renderTabsHeader();
+            await drawCurrentTab();
+          } catch (err) { toast(err.message, "error"); }
+        });
+      });
+      $$("[data-clone-tpl]", bar).forEach((b) => {
+        b.addEventListener("click", () => {
+          const tpl = tplMap.get(String(b.dataset.cloneTpl));
+          if (tpl) openCloneTemplateModal(tpl);
+        });
+      });
+      $("#tpl-bulk-del", bar)?.addEventListener("click", async () => {
+        if (!confirm(t(`Xác nhận vô hiệu hóa ${ids.length} mẫu báo cáo đã chọn?`))) return;
+        let ok = 0;
+        for (const id of ids) {
+          try { await api(`/api/dms/report-templates/${encodeURIComponent(id)}`, { method: "DELETE" }); ok += 1; } catch {}
+        }
+        toast(t(`Đã vô hiệu hóa ${ok}/${ids.length} mẫu báo cáo.`), ok === ids.length ? "success" : "warning");
+        await refreshMetadata();
         renderTabsHeader();
         await drawCurrentTab();
       });
-    });
+    };
 
-    $$("[data-del-tpl]", host).forEach((b) => {
-      b.addEventListener("click", async () => {
-        try {
-          await api(`/api/dms/report-templates/${b.dataset.delTpl}`, { method: "DELETE" });
-          toast(t("Đã vô hiệu hóa Template."), "success");
-          await refreshMetadata();
-          renderTabsHeader();
-          await drawCurrentTab();
-        } catch (err) { toast(err.message, "error"); }
+    syncTplActionBar();
+    $("#tpl-select-all", host)?.addEventListener("change", (ev) => {
+      if (ev.target.checked) activeRows.forEach((tItem) => selectedTplIds.add(String(tItem.id)));
+      else selectedTplIds.clear();
+      syncTplActionBar();
+    });
+    $$(".tpl-row-cb", host).forEach((cb) => {
+      cb.addEventListener("change", (ev) => {
+        const id = String(ev.target.dataset.id);
+        if (ev.target.checked) selectedTplIds.add(id);
+        else selectedTplIds.delete(id);
+        syncTplActionBar();
       });
     });
-
-    $$("[data-clone-tpl]", host).forEach((b) => {
-      b.addEventListener("click", () => {
-        const companies = (state.companies || []).filter((c) => c.id !== state.companyId);
-        if (!companies.length) {
-          toast(t("Không có công ty đích nào khác thuộc quyền quản trị."), "warning");
-          return;
-        }
-        showModal(
-          `Sao chép mẫu "${b.dataset.cloneName || ""}"`,
-          "Sao chép mẫu báo cáo này sang một công ty khác trong tập đoàn.",
-          `<form id="frm-clone-tpl">
-            <div class="form-grid">
-              <label class="field full"><span>Công ty nhận bản sao *</span>
-                <select name="targetCompanyId" class="select-control" required>
-                  ${companies.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${escapeHtml(c.code)})</option>`).join("")}
-                </select>
-              </label>
-              <label class="field full"><span>Mã báo cáo tại công ty đích (tùy chọn)</span>
-                <input name="newCode" class="input-control" placeholder="Để trống nếu giữ nguyên mã">
-              </label>
-            </div>
-            <div class="form-error" id="modal-error"></div>
-            <div class="modal-actions">
-              <button type="button" class="button" data-action="close-modal">Hủy</button>
-              <button type="submit" class="button button-primary">Xác nhận sao chép</button>
-            </div>
-          </form>`,
-          false
-        );
-        $("#frm-clone-tpl")?.addEventListener("submit", async (e) => {
-          e.preventDefault();
-          const errEl = $("#modal-error");
-          if (errEl) errEl.textContent = "";
-          const fd = new FormData(e.currentTarget);
-          try {
-            await api(`/api/dms/report-templates/${b.dataset.cloneTpl}/clone-to`, {
-              method: "POST",
-              body: {
-                targetCompanyId: fd.get("targetCompanyId"),
-                newCode: String(fd.get("newCode") || "").trim() || null
-              }
-            });
-            closeModal();
-            toast(t("Đã sao chép mẫu báo cáo sang công ty đích."), "success");
-          } catch (err) {
-            if (errEl) errEl.textContent = err.message;
-            toast(err.message, "error");
-          }
-        });
+    $$("tbody tr[data-row-id]", host).forEach((tr) => {
+      tr.addEventListener("click", (ev) => {
+        if (ev.target?.closest?.("input, button, a, label")) return;
+        if (globalThis.window?.getSelection?.()?.toString?.()) return;
+        const id = String(tr.dataset.rowId);
+        if (selectedTplIds.has(id)) selectedTplIds.delete(id);
+        else selectedTplIds.add(id);
+        syncTplActionBar();
       });
     });
   }

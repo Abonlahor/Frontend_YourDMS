@@ -67,6 +67,7 @@ function createInteractiveDomHarness() {
       get innerHTML() { return _html; },
       set innerHTML(val) {
         _html = String(val ?? "");
+        if (el._subElements) el._subElements.clear();
         if (el.tagName === "SELECT") {
           el.options = [..._html.matchAll(/<option\b[^>]*value="([^"]*)"[^>]*>([\s\S]*?)<\/option>/gi)]
             .map((m) => ({ value: m[1], text: stripTagsToVisibleText(m[2]) }));
@@ -115,11 +116,58 @@ function createInteractiveDomHarness() {
           await fn({ target: this, currentTarget: this, preventDefault() {}, stopPropagation() {}, ...event });
         }
       },
+      _subElements: new Map(),
+      _ensureSelectorList(sel) {
+        const parseTagNode = (attrs, tagName = "div") => {
+          const child = makeEl(tagName);
+          child.checked = /\bchecked\b/i.test(attrs);
+          child.disabled = /\bdisabled\b/i.test(attrs);
+          for (const am of attrs.matchAll(/\bdata-([a-z0-9-]+)="([^"]*)"/gi)) {
+            const camel = am[1].replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+            child.dataset[camel] = am[2];
+          }
+          return child;
+        };
+        if (sel === "[data-action-bar]") {
+          if (!el._subElements.has(sel)) {
+            const barIdx = el.innerHTML.indexOf("data-action-bar>");
+            const wrapIdx = el.innerHTML.indexOf('<div class="table-wrap', barIdx);
+            if (barIdx < 0 || wrapIdx <= barIdx) return [];
+            const bar = makeEl("div");
+            bar.innerHTML = el.innerHTML.slice(barIdx + "data-action-bar>".length, wrapIdx).replace(/<\/div>\s*$/i, "");
+            el._subElements.set(sel, [bar]);
+          }
+          return el._subElements.get(sel);
+        }
+        if (sel === "[data-select-all]") {
+          if (!el._subElements.has(sel)) {
+            const m = el.innerHTML.match(/<input\b([^>]*data-select-all[^>]*)>/i);
+            el._subElements.set(sel, m ? [parseTagNode(m[1], "input")] : []);
+          }
+          return el._subElements.get(sel);
+        }
+        const attrMatch = sel.match(/^\[([a-z0-9-]+)\]$/i) || sel.match(/^\.([a-z0-9-]+)$/i);
+        if (attrMatch) {
+          if (!el._subElements.has(sel)) {
+            const token = attrMatch[1];
+            const isClass = sel.startsWith(".");
+            const rx = isClass
+              ? new RegExp(`<(input|button|tr)\\b([^>]*class="[^"]*\\b${token}\\b[^"]*"[^>]*)>`, "gi")
+              : new RegExp(`<(input|button|tr)\\b([^>]*\\b${token}(?:="[^"]*")?[^>]*)>`, "gi");
+            const list = [...el.innerHTML.matchAll(rx)].map((m) => parseTagNode(m[2], m[1]));
+            el._subElements.set(sel, list);
+          }
+          return el._subElements.get(sel);
+        }
+        return [];
+      },
       querySelector(sel) {
         if (sel.startsWith("#")) return elementsById.get(sel) || null;
-        return null;
+        return el._ensureSelectorList(sel)[0] || null;
       },
-      querySelectorAll() { return []; }
+      querySelectorAll(sel) {
+        return el._ensureSelectorList(sel);
+      }
     };
     if (id) elementsById.set(`#${id}`, el);
     return el;
@@ -513,12 +561,122 @@ test("Kiểm tra nút bấm trên Cấu hình công ty, Menu động và Import 
     await dom.elementsById.get("#btn-save-sellout-wf")?.trigger("click");
     assert.ok(dom.toasts.some((m) => m.includes("Chưa có bước quy trình")), "Bấm nút Lưu quy trình khi rỗng phải báo cảnh báo rõ ràng");
 
-    // 2. Nút di chuyển đầu/cuối trên Menu động bị vô hiệu hóa đúng biên
+    // 2. Nút di chuyển đầu/cuối trên Menu động gom về thanh thao tác tập trung và bị vô hiệu hóa đúng biên khi chọn mục
     await renderDynamicMenuPage(dom.pageContent);
-    const menuHtml = dom.elementsById.get("#dynamic-menu-region").innerHTML;
-    assert.match(menuHtml, /data-move-up="m1"[^>]*disabled/);
-    assert.match(menuHtml, /data-move-down="m2"[^>]*disabled/);
+    const menuRegion = dom.elementsById.get("#dynamic-menu-region");
+    assert.doesNotMatch(menuRegion.innerHTML, /<th>Thao tác<\/th>/, "Bảng menu động không còn cột nút từng dòng");
+    const dmCbs = menuRegion.querySelectorAll(".dm-row-cb");
+    assert.equal(dmCbs.length, 2);
+    dmCbs[0].checked = true;
+    await dmCbs[0].trigger("change");
+    assert.match(dom.elementsById.get("#dm-action-bar").innerHTML, /data-move-up="m1"[^>]*disabled/);
+    dmCbs[0].checked = false;
+    await dmCbs[0].trigger("change");
+    dmCbs[1].checked = true;
+    await dmCbs[1].trigger("change");
+    assert.match(dom.elementsById.get("#dm-action-bar").innerHTML, /data-move-down="m2"[^>]*disabled/);
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("Danh sách dữ liệu hỗ trợ chọn 1 hoặc nhiều dòng và gom toàn bộ nút bấm lên một thanh thao tác tập trung", async () => {
+  // Chuẩn bị (Arrange)
+  const dom = createInteractiveDomHarness();
+  const { renderDataTable } = await import("../public/js/ui-table.js");
+  const { state } = await import("../public/js/core.js");
+  const originalFetch = globalThis.fetch;
+  const deletedUrls = [];
+  let refreshedCount = 0;
+
+  state.token = "test-token";
+  state.companyId = "comp-1";
+  globalThis.fetch = async (url, init = {}) => {
+    if (init.method === "DELETE") deletedUrls.push(String(url));
+    return { ok: true, status: 200, text: async () => JSON.stringify({}) };
+  };
+
+  const region = dom.pageContent;
+  const rows = [
+    { id: "r1", code: "M-01", name: "Bản ghi 1" },
+    { id: "r2", code: "M-02", name: "Bản ghi 2" },
+    { id: "r3", code: "M-03", name: "Bản ghi 3" }
+  ];
+
+  try {
+    renderDataTable(region, {
+      tableKey: "audit-multi-select",
+      rows,
+      columns: [["code", "Mã"], ["name", "Tên"]],
+      actions: [{ id: "detail", label: "Chi tiết" }, { id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
+      bulkDeleteUrl: "/api/dms/items",
+      onRefresh: async () => { refreshedCount += 1; }
+    });
+
+    // Chưa chọn dòng nào: không có cột Thao tác từng dòng, thanh thao tác tập trung hiện gợi ý chọn dòng
+    assert.doesNotMatch(region.innerHTML, /<th>Thao tác<\/th>/);
+    const bar = region.querySelector("[data-action-bar]");
+    assert.ok(bar);
+    assert.match(bar.innerHTML, /Tích chọn 1 dòng/);
+
+    // Chọn 1 dòng: bật đầy đủ các nút Chi tiết, Sửa, Xóa, Xuất CSV (1) ở đúng thanh thao tác
+    const rowCbs = region.querySelectorAll("[data-row-select]");
+    assert.equal(rowCbs.length, 3);
+    rowCbs[0].checked = true;
+    await rowCbs[0].trigger("change");
+    assert.match(bar.innerHTML, /Đã chọn 1 dòng/);
+    assert.match(bar.innerHTML, /data-row-action="edit" data-id="r1"/);
+    assert.match(bar.innerHTML, /Xuất CSV \(1\)/);
+
+    // Chọn tất cả (nhiều dòng): khóa nút đơn lẻ, kích hoạt xóa hàng loạt & xuất CSV (3)
+    const selectAll = region.querySelector("[data-select-all]");
+    selectAll.checked = true;
+    await selectAll.trigger("change");
+    assert.match(bar.innerHTML, /Đã chọn 3 dòng/);
+    assert.match(bar.innerHTML, /Xóa đã chọn \(3\)/);
+    assert.match(bar.innerHTML, /Xuất CSV \(3\)/);
+
+    // Bấm xóa hàng loạt và xuất CSV thông qua lựa chọn 2 dòng khởi tạo sẵn
+    renderDataTable(region, {
+      tableKey: "audit-multi-select",
+      rows,
+      selectedIds: ["r1", "r2"],
+      columns: [["code", "Mã"], ["name", "Tên"]],
+      actions: [{ id: "detail", label: "Chi tiết" }, { id: "delete", label: "Xóa", danger: true }],
+      bulkDeleteUrl: "/api/dms/items",
+      onRefresh: async () => { refreshedCount += 1; }
+    });
+    const bar2 = region.querySelector("[data-action-bar]");
+    assert.match(bar2.innerHTML, /Đã chọn 2 dòng/);
+    dom.toasts.length = 0;
+    await bar2.querySelector("[data-bulk-export-csv]")?.trigger("click");
+    assert.ok(dom.toasts.some((m) => m.includes("Đã xuất 2 dòng ra CSV")), "Bấm Xuất CSV hàng loạt phải xuất đủ số dòng đã chọn");
+
+    await bar2.querySelector("[data-bulk-delete]")?.trigger("click");
+    assert.deepEqual(deletedUrls, ["/api/dms/items/r1", "/api/dms/items/r2"]);
+    assert.equal(refreshedCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Giao diện sử dụng đồng nhất một bộ font chữ và đồng nhất cỡ chữ trên cùng một dòng bảng", () => {
+  // Chuẩn bị (Arrange)
+  const indexHtml = fs.readFileSync(path.resolve("public/index.html"), "utf8");
+  const stylesCss = fs.readFileSync(path.resolve("public/styles.css"), "utf8");
+  const jsDir = path.resolve("public/js");
+  const viewFiles = fs.readdirSync(jsDir).filter((f) => f.endsWith(".js"));
+
+  // Thực thi & Xác nhận (Act & Assert)
+  assert.match(indexHtml, /Plus\+Jakarta\+Sans/);
+  assert.doesNotMatch(indexHtml, /JetBrains\+Mono/, "Chỉ sử dụng một font chữ đồng nhất Plus Jakarta Sans");
+  assert.match(stylesCss, /--font-mono:\s*var\(--font-sans\)/);
+  assert.match(stylesCss, /button, input, select, textarea, code, pre, kbd, table, th, td\s*\{\s*font-family:\s*var\(--font-sans\)/);
+  assert.match(stylesCss, /\.cell-primary\s*\{[^}]*font-size:\s*inherit/);
+  assert.match(stylesCss, /\.table-wrap \.badge,\s*\.perm-table \.badge\s*\{[^}]*font-size:\s*inherit/);
+
+  for (const file of viewFiles) {
+    const content = fs.readFileSync(path.join(jsDir, file), "utf8");
+    assert.doesNotMatch(content, /font-size:\s*(?:9|10|11)px/, `Tệp ${file} không được đặt cỡ chữ siêu nhỏ làm lệch dòng`);
   }
 });

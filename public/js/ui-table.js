@@ -1,4 +1,4 @@
-import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state } from "./core.js";
+import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state, toast, hasPermission, isAdminUser } from "./core.js";
 import { t } from "./i18n.js";
 
 export function bindChannelTargets(channelEl, {
@@ -114,6 +114,153 @@ const DEFAULT_AUDIT_COLUMNS = [
   ["updatedBy", "Người cập nhật"]
 ];
 
+const tableSelectionMap = new WeakMap();
+
+const ACTION_STRING_SPECS = {
+  "issue-disabled": { id: "issue-disabled", label: "Phát hành · chưa khả dụng", disabled: true, title: "Chưa tích hợp nhà cung cấp" },
+  detail: { id: "detail", label: "Chi tiết" },
+  edit: { id: "edit", label: "Sửa" },
+  delete: { id: "delete", label: "Xóa", danger: true },
+  confirm: { id: "confirm", label: "Gửi duyệt" },
+  post: { id: "post", label: "Ghi nhận kho" },
+  decision: { id: "decision", label: "Quyết định" }
+};
+
+function resolveActionSpec(act) {
+  if (typeof act === "string") {
+    return ACTION_STRING_SPECS[act] || { id: act, label: act };
+  }
+  return {
+    id: act.id,
+    label: act.label,
+    danger: Boolean(act.danger),
+    disabled: Boolean(act.disabled),
+    hidden: Boolean(act.hidden),
+    title: act.title || "",
+    bulk: Boolean(act.bulk)
+  };
+}
+
+function stripCellHtml(html) {
+  return String(html ?? "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function exportTableRowsCsv(selectedRows, activeColumns, fileNamePrefix = "danh-sach") {
+  if (!selectedRows.length) return;
+  const escCsv = (val) => {
+    const s = String(val ?? "");
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const headerLine = activeColumns.map(([, label]) => escCsv(t(label))).join(",");
+  const dataLines = selectedRows.map((row) => activeColumns.map(([key, , customRenderer]) => {
+    if (typeof customRenderer === "function") {
+      return escCsv(stripCellHtml(customRenderer(row)));
+    }
+    const val = getValue(row, key);
+    if (key === "changesJson" && typeof val === "string") {
+      return escCsv(formatAuditSideSummary(val, "newValue"));
+    }
+    const rowCurrency = getValue(row, "currency") || null;
+    return escCsv(formatValue(val, key, rowCurrency));
+  }).join(","));
+  const csvContent = `\uFEFF${[headerLine, ...dataLines].join("\r\n")}`;
+  try {
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${fileNamePrefix}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body?.appendChild?.(a);
+    a.click?.();
+    a.remove?.();
+    URL.revokeObjectURL?.(url);
+  } catch {
+    // Bỏ qua trong môi trường test không có Blob/URL
+  }
+  toast(t(`Đã xuất ${selectedRows.length} dòng ra CSV.`), "success");
+}
+
+function getRowSelectionKey(row, index) {
+  const raw = getValue(row, "id") ?? getValue(row, "Id") ?? getValue(row, "visitId");
+  return raw !== undefined && raw !== null && raw !== "" ? String(raw) : `__row_${index}`;
+}
+
+const TRASH_PERM_MAP = {
+  distributors: "distributors",
+  chains: "chains",
+  territories: "territories",
+  "ward-assignments": "territories",
+  routes: "routes",
+  outlets: "outlets",
+  "outlet-drafts": "outlets",
+  employees: "employees",
+  products: "products",
+  "product-attributes": "products",
+  uoms: "products",
+  "unit-conversions": "products",
+  promotions: "promotions",
+  contacts: "contacts",
+  leads: "leads",
+  "approval-workflows": "approvals",
+  "automation-flows": "automation",
+  roles: "roles",
+  "report-templates": "reports",
+  companies: "companies"
+};
+
+function canUserAccessTrash(trashResource, explicitPermResource = "") {
+  if (!trashResource) return false;
+  if (trashResource === "companies") return Boolean(state.user?.isPlatformAdmin);
+  const resKey = explicitPermResource || TRASH_PERM_MAP[trashResource] || trashResource;
+  return hasPermission(resKey, "restore");
+}
+
+function isActionAllowedByPermission(actId, permKey) {
+  if (!permKey || isAdminUser()) return true;
+  const perms = state.user?.permissions || state.permissions;
+  if (!perms || typeof perms !== "object") return true;
+  if (["delete", "del-uom", "del-conv", "delete-wa", "cancel"].includes(actId)) {
+    return hasPermission(permKey, "delete");
+  }
+  if (["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register"].includes(actId)) {
+    return hasPermission(permKey, "update");
+  }
+  if (["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver"].includes(actId)) {
+    return hasPermission(permKey, "approve");
+  }
+  if (actId === "export") {
+    return hasPermission(permKey, "export");
+  }
+  return true;
+}
+
+const DEFAULT_TRASH_COLUMNS = [
+  ["deletedAt", "Thời điểm xóa"],
+  ["deletedBy", "Người xóa"]
+];
+
+export function trashFilterOptions(trashResource, onRefresh, permResource = "") {
+  return {
+    trashResource,
+    permResource,
+    showDeleted: Boolean(state.filters?.showDeleted),
+    onToggleDeleted: (isDel) => {
+      state.filters = { ...state.filters, showDeleted: Boolean(isDel) };
+      state.pageNumber = 1;
+      onRefresh();
+    },
+    onRefresh
+  };
+}
+
 export function renderDataTable(region, opts = {}) {
   const {
     rows = [],
@@ -137,13 +284,31 @@ export function renderDataTable(region, opts = {}) {
     emptyText = "Chưa có dữ liệu. Bạn có thể tải lại hoặc tạo bản ghi mới.",
     rowActionAttr = "data-row-action",
     disableSearch = false,
+    selectable = true,
+    selectedIds = null,
+    onSelectionChange = null,
+    bulkActions = [],
+    onBulkDelete = null,
+    bulkDeleteUrl = null,
+    onRefresh = null,
+    trashResource = "",
+    permResource = "",
+    showDeleted = false,
+    onToggleDeleted = null,
     _keepColMenuOpen = false
   } = opts;
 
+  const resolvedPermKey = permResource || TRASH_PERM_MAP[trashResource] || trashResource || "";
+  const canRestoreTrash = canUserAccessTrash(trashResource, resolvedPermKey);
+  const isDeletedView = Boolean(showDeleted && canRestoreTrash);
+
   const existingKeys = new Set(columns.map(([k]) => String(k).toLowerCase()));
-  const allColumns = includeAuditColumns
+  const baseAllColumns = includeAuditColumns
     ? [...columns, ...DEFAULT_AUDIT_COLUMNS.filter(([k]) => !existingKeys.has(k.toLowerCase()))]
     : [...columns];
+  const allColumns = isDeletedView
+    ? [...baseAllColumns, ...DEFAULT_TRASH_COLUMNS.filter(([k]) => !baseAllColumns.some(([bk]) => String(bk).toLowerCase() === k.toLowerCase()))]
+    : baseAllColumns;
 
   const storageKey = getTableColumnStorageKey(allColumns, tableKey);
   const hiddenSet = loadHiddenColumns(storageKey);
@@ -151,7 +316,7 @@ export function renderDataTable(region, opts = {}) {
   const activeColumns = visibleColumns.length ? visibleColumns : allColumns.slice(0, 1);
 
   const q = normalizeSearchText(search);
-  let filtered = q ? rows.filter((row) => normalizeSearchText(JSON.stringify(row)).includes(q)) : [...rows];
+  const filtered = q ? rows.filter((row) => normalizeSearchText(JSON.stringify(row)).includes(q)) : [...rows];
   if (!onSortChange && sortBy) {
     const dir = String(sortDir).toLowerCase() === "desc" ? -1 : 1;
     filtered.sort((a, b) => {
@@ -161,7 +326,35 @@ export function renderDataTable(region, opts = {}) {
       return normalizeSearchText(va).localeCompare(normalizeSearchText(vb)) * dir;
     });
   }
+
+  // Duy trì trạng thái các dòng đang chọn theo từng vùng hiển thị danh sách
+  let selectedSet = tableSelectionMap.get(region);
+  if (selectedIds !== null) {
+    selectedSet = new Set([...selectedIds].map(String));
+    tableSelectionMap.set(region, selectedSet);
+  } else if (!selectedSet) {
+    selectedSet = new Set();
+    tableSelectionMap.set(region, selectedSet);
+  }
+  const filteredByKey = new Map();
+  filtered.forEach((row, index) => {
+    filteredByKey.set(getRowSelectionKey(row, index), row);
+  });
+  for (const k of [...selectedSet]) {
+    if (!filteredByKey.has(k)) selectedSet.delete(k);
+  }
+
+  const hasActions = typeof actions === "function" || actions.length > 0;
+  const allowBulkDelete = Boolean(onBulkDelete || bulkDeleteUrl) && isActionAllowedByPermission("delete", resolvedPermKey);
+  const supportsBulkDelete = !isDeletedView && allowBulkDelete;
+
   const searchHtml = disableSearch ? "" : `<input id="table-search" class="search-control" placeholder="${escapeHtml(t("Tìm kiếm..."))}" value="${escapeHtml(search)}" aria-label="${escapeHtml(t("Tìm kiếm"))}">`;
+  const trashFilterHtml = trashResource && onToggleDeleted && canRestoreTrash
+    ? `<select data-trash-filter class="filter-control" aria-label="${escapeHtml(t("Trạng thái thùng rác"))}">
+        <option value="active" ${!isDeletedView ? "selected" : ""}>${escapeHtml(t("Đang hoạt động"))}</option>
+        <option value="deleted" ${isDeletedView ? "selected" : ""}>${escapeHtml(t("Đã xóa (thùng rác)"))}</option>
+      </select>`
+    : "";
 
   const colPickerHtml = allColumns.length > 1
     ? `<div class="col-picker-wrap">
@@ -182,10 +375,133 @@ export function renderDataTable(region, opts = {}) {
       </div>`
     : "";
 
-  const toolbar = `<div class="table-toolbar"><div class="toolbar-left">${searchHtml}${toolbarHtml}</div><div class="toolbar-right"><span class="cell-secondary">${escapeHtml(t(`${filtered.length} bản ghi`))}</span>${colPickerHtml}</div></div>`;
+  const toolbar = `<div class="table-toolbar"><div class="toolbar-left">${searchHtml}${toolbarHtml}${trashFilterHtml}</div><div class="toolbar-right"><span class="cell-secondary">${escapeHtml(t(`${filtered.length} bản ghi`))}</span>${colPickerHtml}</div></div>`;
 
-  const tableRows = filtered.map((row) => {
-    const id = getValue(row, "id") || getValue(row, "Id") || getValue(row, "visitId");
+  // Tạo nội dung cho thanh thao tác tập trung phía trên bảng
+  const buildActionBarContent = () => {
+    const selectedEntries = [...selectedSet].map((k) => [k, filteredByKey.get(k)]).filter(([, r]) => Boolean(r));
+    const count = selectedEntries.length;
+    const canExportCsv = !resolvedPermKey || isActionAllowedByPermission("export", resolvedPermKey);
+    const exportCsvBtnHtml = (countLabel = "", disabled = false) => {
+      if (!canExportCsv) return "";
+      if (disabled) {
+        return `<button type="button" class="text-button" disabled title="${escapeHtml(t("Chọn ít nhất 1 dòng để xuất CSV"))}">⬇ ${escapeHtml(t("Xuất CSV"))}</button>`;
+      }
+      const label = countLabel ? `Xuất CSV (${countLabel})` : "Xuất CSV";
+      return `<button type="button" class="text-button" data-bulk-export-csv>⬇ ${escapeHtml(t(label))}</button>`;
+    };
+
+    // Khi đang ở bộ lọc Đã xóa (thùng rác): chỉ cho phép xem chi tiết, xuất CSV và khôi phục
+    if (isDeletedView) {
+      if (count === 0) {
+        return `
+          <div class="action-bar-info">
+            <span class="action-bar-hint">${escapeHtml(t("Đang xem dữ liệu đã xóa — tích chọn 1 hoặc nhiều dòng để khôi phục"))}</span>
+          </div>
+          <div class="action-bar-buttons">
+            <button type="button" class="text-button" disabled>↺ ${escapeHtml(t("Khôi phục"))}</button>
+            ${exportCsvBtnHtml("", true)}
+          </div>
+        `;
+      }
+      if (count === 1) {
+        const [rowKey, row] = selectedEntries[0];
+        const realId = getValue(row, "id") ?? getValue(row, "Id") ?? getValue(row, "visitId") ?? rowKey;
+        const canDetail = (typeof actions === "function" ? actions(row) : actions).map(resolveActionSpec).some((a) => a.id === "detail" && !a.hidden);
+        return `
+          <div class="action-bar-info">
+            <span class="badge badge-info">${escapeHtml(t("Đã chọn 1 dòng"))}</span>
+            <button type="button" class="text-button" data-clear-selection>${escapeHtml(t("Bỏ chọn"))}</button>
+          </div>
+          <div class="action-bar-buttons">
+            ${canDetail ? `<button class="text-button" ${rowActionAttr}="detail" data-id="${escapeHtml(realId)}" type="button">${escapeHtml(t("Chi tiết"))}</button>` : ""}
+            <button type="button" class="button button-primary button-small" data-bulk-restore>↺ ${escapeHtml(t("Khôi phục"))}</button>
+            ${exportCsvBtnHtml("1")}
+          </div>
+        `;
+      }
+      return `
+        <div class="action-bar-info">
+          <span class="badge badge-info">${escapeHtml(t(`Đã chọn ${count} dòng`))}</span>
+          <button type="button" class="text-button" data-clear-selection>${escapeHtml(t("Bỏ chọn"))}</button>
+        </div>
+        <div class="action-bar-buttons">
+          <button type="button" class="button button-primary button-small" data-bulk-restore>↺ ${escapeHtml(t(`Khôi phục đã chọn (${count})`))}</button>
+          ${exportCsvBtnHtml(String(count))}
+        </div>
+      `;
+    }
+
+    if (count === 0) {
+      const staticSpecs = Array.isArray(actions)
+        ? actions.map(resolveActionSpec).filter((a) => !a.hidden && isActionAllowedByPermission(a.id, resolvedPermKey))
+        : [];
+      const previewBtns = staticSpecs.length
+        ? staticSpecs.map((a) => `<button class="text-button ${a.danger ? "button-danger" : ""}" disabled title="${escapeHtml(t("Chọn 1 dòng để thao tác"))}" type="button">${escapeHtml(t(a.label))}</button>`).join("")
+        : (hasActions ? `<button class="text-button" disabled title="${escapeHtml(t("Chọn 1 dòng để hiện các nút thao tác"))}" type="button">${escapeHtml(t("Chi tiết"))}</button>` : "");
+      return `
+        <div class="action-bar-info">
+          <span class="action-bar-hint">${escapeHtml(t("Tích chọn 1 dòng để thao tác chi tiết, hoặc nhiều dòng để thao tác hàng loạt"))}</span>
+        </div>
+        <div class="action-bar-buttons">
+          ${previewBtns}
+          ${exportCsvBtnHtml("", true)}
+        </div>
+      `;
+    }
+
+    if (count === 1) {
+      const [rowKey, row] = selectedEntries[0];
+      const realId = getValue(row, "id") ?? getValue(row, "Id") ?? getValue(row, "visitId") ?? rowKey;
+      const resolvedActs = (typeof actions === "function" ? actions(row) : actions)
+        .map(resolveActionSpec)
+        .filter((a) => !a.hidden && isActionAllowedByPermission(a.id, resolvedPermKey));
+      const actBtns = resolvedActs.map((a) => `<button class="text-button ${a.danger ? "button-danger" : ""}" ${rowActionAttr}="${escapeHtml(a.id)}" data-id="${escapeHtml(realId)}" ${a.disabled ? "disabled" : ""} title="${escapeHtml(t(a.title || ""))}" type="button">${escapeHtml(t(a.label))}</button>`).join("");
+      const customBulkBtns = bulkActions.map((b) => `<button type="button" class="text-button ${b.danger ? "button-danger" : ""}" data-custom-bulk="${escapeHtml(b.id)}">${escapeHtml(t(b.label))}</button>`).join("");
+      return `
+        <div class="action-bar-info">
+          <span class="badge badge-info">${escapeHtml(t("Đã chọn 1 dòng"))}</span>
+          <button type="button" class="text-button" data-clear-selection>${escapeHtml(t("Bỏ chọn"))}</button>
+        </div>
+        <div class="action-bar-buttons">
+          ${actBtns}
+          ${customBulkBtns}
+          ${exportCsvBtnHtml("1")}
+        </div>
+      `;
+    }
+
+    // Trường hợp chọn từ 2 dòng trở lên: ưu tiên thao tác hàng loạt và khóa thao tác chỉ dành cho 1 dòng
+    const staticSpecs = Array.isArray(actions)
+      ? actions.map(resolveActionSpec).filter((a) => !a.hidden && !(supportsBulkDelete && a.id === "delete") && isActionAllowedByPermission(a.id, resolvedPermKey))
+      : [];
+    const singleOnlyDisabledBtns = staticSpecs.map((a) => `<button class="text-button ${a.danger ? "button-danger" : ""}" disabled title="${escapeHtml(t("Chỉ áp dụng khi chọn 1 dòng"))}" type="button">${escapeHtml(t(a.label))}</button>`).join("");
+    const customBulkBtns = bulkActions.map((b) => `<button type="button" class="text-button ${b.danger ? "button-danger" : ""}" data-custom-bulk="${escapeHtml(b.id)}">${escapeHtml(t(`${b.label} (${count})`))}</button>`).join("");
+    const bulkDeleteBtn = supportsBulkDelete
+      ? `<button type="button" class="text-button button-danger" data-bulk-delete>🗑 ${escapeHtml(t(`Xóa đã chọn (${count})`))}</button>`
+      : "";
+    return `
+      <div class="action-bar-info">
+        <span class="badge badge-info">${escapeHtml(t(`Đã chọn ${count} dòng`))}</span>
+        <button type="button" class="text-button" data-clear-selection>${escapeHtml(t("Bỏ chọn"))}</button>
+      </div>
+      <div class="action-bar-buttons">
+        ${singleOnlyDisabledBtns}
+        ${customBulkBtns}
+        ${bulkDeleteBtn}
+        ${exportCsvBtnHtml(String(count))}
+      </div>
+    `;
+  };
+
+  const showActionBar = selectable && (hasActions || filtered.length > 0);
+  const actionBarHtml = showActionBar
+    ? `<div class="table-action-bar ${selectedSet.size > 0 ? "has-selection" : ""}" data-action-bar>${buildActionBarContent()}</div>`
+    : "";
+
+  const tableRows = filtered.map((row, rowIndex) => {
+    const rowKey = getRowSelectionKey(row, rowIndex);
+    const isSelected = selectable && selectedSet.has(rowKey);
     const cells = activeColumns.map((col, index) => {
       const [key, label, customRenderer] = col;
       let display;
@@ -219,27 +535,21 @@ export function renderDataTable(region, opts = {}) {
       return `<td data-label="${escapeHtml(label)}">${cellContent}</td>`;
     }).join("");
 
-    const actionMarkup = (typeof actions === "function" ? actions(row) : actions)
-      .map((act) => {
-      if (typeof act === "string") {
-          if (act === "issue-disabled") return `<button class="text-button" disabled title="${escapeHtml(t("Chưa tích hợp nhà cung cấp"))}">${escapeHtml(t("Phát hành · chưa khả dụng"))}</button>`;
-          const labels = { detail: "Chi tiết", edit: "Sửa", delete: "Xóa", confirm: "Gửi duyệt", post: "Ghi nhận kho", decision: "Quyết định" };
-          return `<button class="text-button" ${rowActionAttr}="${escapeHtml(act)}" data-id="${escapeHtml(id)}" type="button">${escapeHtml(t(labels[act] || act))}</button>`;
-        }
-        if (act.hidden) return "";
-        return `<button class="text-button ${act.danger ? "button-danger" : ""}" ${rowActionAttr}="${escapeHtml(act.id)}" data-id="${escapeHtml(id)}" ${act.disabled ? "disabled" : ""} title="${escapeHtml(t(act.title || ""))}" type="button">${escapeHtml(t(act.label))}</button>`;
-      }).join("");
-
-    const hasActionCol = typeof actions === "function" ? true : actions.length > 0;
-    return `<tr data-row-id="${escapeHtml(id)}">${cells}${hasActionCol ? `<td data-label="${escapeHtml(t("Thao tác"))}"><div class="table-actions">${actionMarkup}</div></td>` : ""}</tr>`;
+    const selectCell = selectable
+      ? `<td class="col-select" data-label="${escapeHtml(t("Chọn"))}"><input type="checkbox" class="table-checkbox" data-row-select="${escapeHtml(rowKey)}" ${isSelected ? "checked" : ""} aria-label="${escapeHtml(t("Chọn dòng"))}"></td>`
+      : "";
+    return `<tr data-row-id="${escapeHtml(rowKey)}" class="${isSelected ? "is-selected" : ""}">${selectCell}${cells}</tr>`;
   }).join("");
 
-  const hasActions = typeof actions === "function" ? true : actions.length > 0;
-  const header = `${activeColumns.map(([key, label]) => {
+  const allSelected = selectable && filtered.length > 0 && selectedSet.size === filtered.length;
+  const selectHeader = selectable
+    ? `<th class="col-select"><input type="checkbox" class="table-checkbox" data-select-all aria-label="${escapeHtml(t("Chọn tất cả"))}" ${allSelected ? "checked" : ""} ${filtered.length === 0 ? "disabled" : ""}></th>`
+    : "";
+  const header = `${selectHeader}${activeColumns.map(([key, label]) => {
     const isActive = String(sortBy || "").toLowerCase() === String(key).toLowerCase();
     const arrow = isActive ? (String(sortDir).toLowerCase() === "desc" ? "↓" : "↑") : "⇅";
     return `<th class="sortable-th ${isActive ? "is-sorted" : ""}" data-sort-key="${escapeHtml(key)}" title="${escapeHtml(t("Nhấn để sắp xếp tăng/giảm dần"))}">${escapeHtml(t(label))} <span class="sort-indicator">${arrow}</span></th>`;
-  }).join("")}${hasActions ? `<th>${escapeHtml(t("Thao tác"))}</th>` : ""}`;
+  }).join("")}`;
   const pageSizeSelectHtml = paginated
     ? `<select data-page-size-select class="filter-control" aria-label="${escapeHtml(t("Số bản ghi mỗi trang"))}">${[50, 100, 200].map((n) => `<option value="${n}" ${Number(pageSize) === n ? "selected" : ""}>${n} / ${escapeHtml(t("trang"))}</option>`).join("")}</select>`
     : "";
@@ -251,7 +561,150 @@ export function renderDataTable(region, opts = {}) {
     region && typeof region.contains === "function" && globalThis.document?.activeElement?.id === "table-search" &&
     region.contains(globalThis.document.activeElement)
   );
-  region.innerHTML = `<div class="table-panel">${toolbar}<div class="table-wrap ${window.innerWidth <= 620 ? "mobile-cards" : ""}"><table><thead><tr>${header}</tr></thead><tbody>${tableRows || `<tr><td colspan="${activeColumns.length + Number(hasActions)}"><div class="empty-state"><div class="empty-icon">⌕</div><strong>${escapeHtml(t(q ? "Không tìm thấy kết quả phù hợp." : emptyText))}</strong></div></td></tr>`}</tbody></table></div>${pagination}</div>`;
+  region.innerHTML = `<div class="table-panel">${toolbar}${actionBarHtml}<div class="table-wrap ${window.innerWidth <= 620 ? "mobile-cards" : ""}"><table><thead><tr>${header}</tr></thead><tbody>${tableRows || `<tr><td colspan="${activeColumns.length + Number(selectable)}"><div class="empty-state"><div class="empty-icon">⌕</div><strong>${escapeHtml(t(q ? "Không tìm thấy kết quả phù hợp." : emptyText))}</strong></div></td></tr>`}</tbody></table></div>${pagination}</div>`;
+
+  // Gắn xử lý cho thanh thao tác tập trung (bỏ chọn, xuất CSV, xóa/thao tác hàng loạt)
+  const bindActionBarHandlers = () => {
+    const bar = region.querySelector?.("[data-action-bar]");
+    if (!bar) return;
+    bar.querySelector?.("[data-clear-selection]")?.addEventListener("click", () => {
+      selectedSet.clear();
+      syncSelectionUi();
+    });
+    bar.querySelector?.("[data-bulk-export-csv]")?.addEventListener("click", () => {
+      const selectedRows = [...selectedSet].map((k) => filteredByKey.get(k)).filter(Boolean);
+      exportTableRowsCsv(selectedRows, activeColumns, tableKey || state.page || "danh-sach");
+    });
+    bar.querySelector?.("[data-bulk-delete]")?.addEventListener("click", async () => {
+      const selectedRows = [...selectedSet].map((k) => filteredByKey.get(k)).filter(Boolean);
+      if (!selectedRows.length) return;
+      if (onBulkDelete) {
+        await onBulkDelete(selectedRows);
+        selectedSet.clear();
+        syncSelectionUi();
+        return;
+      }
+      if (!bulkDeleteUrl) return;
+      if (!globalThis.confirm?.(t(`Xác nhận xóa ${selectedRows.length} bản ghi đã chọn?`))) return;
+      let okCount = 0;
+      let errMsg = "";
+      for (const r of selectedRows) {
+        const id = getValue(r, "id") ?? getValue(r, "Id") ?? getValue(r, "visitId");
+        const targetUrl = typeof bulkDeleteUrl === "function" ? bulkDeleteUrl(r) : `${bulkDeleteUrl}/${encodeURIComponent(id)}`;
+        try {
+          await api(targetUrl, { method: "DELETE" });
+          okCount += 1;
+        } catch (err) {
+          errMsg = err.message || errMsg;
+        }
+      }
+      selectedSet.clear();
+      if (okCount > 0) toast(t(`Đã xóa ${okCount}/${selectedRows.length} bản ghi.`), errMsg ? "warning" : "success");
+      if (errMsg && okCount === 0) toast(errMsg, "error");
+      await onRefresh?.();
+    });
+    bar.querySelector?.("[data-bulk-restore]")?.addEventListener("click", async () => {
+      const selectedRows = [...selectedSet].map((k) => filteredByKey.get(k)).filter(Boolean);
+      const ids = selectedRows
+        .map((r) => getValue(r, "id") ?? getValue(r, "Id") ?? getValue(r, "visitId"))
+        .filter(Boolean);
+      if (!ids.length || !trashResource) return;
+      if (!globalThis.confirm?.(t(`Khôi phục ${ids.length} bản ghi đã chọn?`))) return;
+      try {
+        const res = await api("/api/dms/restore", { method: "POST", body: { resource: trashResource, ids } });
+        selectedSet.clear();
+        toast(t(`Đã khôi phục ${res?.restoredCount ?? ids.length} bản ghi.`), "success");
+        await onRefresh?.();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+    (bar.querySelectorAll?.("[data-custom-bulk]") || []).forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const spec = bulkActions.find((b) => String(b.id) === String(btn.dataset.customBulk));
+        const selectedRows = [...selectedSet].map((k) => filteredByKey.get(k)).filter(Boolean);
+        if (spec?.onClick && selectedRows.length) {
+          await spec.onClick(selectedRows);
+          selectedSet.clear();
+          syncSelectionUi();
+        }
+      });
+    });
+  };
+
+  // Cập nhật tại chỗ trạng thái chọn và thanh thao tác mà không render lại bộ lọc bên ngoài
+  const syncSelectionUi = () => {
+    const selectAllEl = region.querySelector?.("[data-select-all]");
+    if (selectAllEl) {
+      selectAllEl.checked = filtered.length > 0 && selectedSet.size === filtered.length;
+      selectAllEl.indeterminate = selectedSet.size > 0 && selectedSet.size < filtered.length;
+    }
+    (region.querySelectorAll?.("[data-row-select]") || []).forEach((cb) => {
+      const k = String(cb.dataset?.rowSelect || cb.getAttribute?.("data-row-select") || "");
+      cb.checked = selectedSet.has(k);
+    });
+    (region.querySelectorAll?.("tbody tr[data-row-id]") || []).forEach((tr) => {
+      const k = String(tr.dataset?.rowId || tr.getAttribute?.("data-row-id") || "");
+      tr.classList?.toggle("is-selected", selectedSet.has(k));
+    });
+    const bar = region.querySelector?.("[data-action-bar]");
+    if (bar) {
+      bar.classList?.toggle("has-selection", selectedSet.size > 0);
+      bar.innerHTML = buildActionBarContent();
+      bindActionBarHandlers();
+    }
+    if (onSelectionChange) {
+      const selectedRows = [...selectedSet].map((k) => filteredByKey.get(k)).filter(Boolean);
+      onSelectionChange(selectedRows, [...selectedSet]);
+    }
+  };
+
+  if (selectable) {
+    bindActionBarHandlers();
+    const selectAllEl = region.querySelector?.("[data-select-all]");
+    if (selectAllEl) {
+      selectAllEl.indeterminate = selectedSet.size > 0 && selectedSet.size < filtered.length;
+      selectAllEl.addEventListener("change", (ev) => {
+        if (ev.target.checked) {
+          for (const k of filteredByKey.keys()) selectedSet.add(k);
+        } else {
+          selectedSet.clear();
+        }
+        syncSelectionUi();
+      });
+    }
+    (region.querySelectorAll?.("[data-row-select]") || []).forEach((cb) => {
+      cb.addEventListener("change", (ev) => {
+        const k = String(ev.target.dataset?.rowSelect || ev.target.getAttribute?.("data-row-select") || "");
+        if (!k) return;
+        if (ev.target.checked) selectedSet.add(k);
+        else selectedSet.delete(k);
+        syncSelectionUi();
+      });
+    });
+    // Cho phép nhấp vào dòng (ngoài nút/ô nhập liệu) để chọn nhanh; nhấp đúp để mở chi tiết
+    (region.querySelectorAll?.("tbody tr[data-row-id]") || []).forEach((tr) => {
+      tr.addEventListener("click", (ev) => {
+        if (ev.target?.closest?.("input, button, a, select, label")) return;
+        if (globalThis.window?.getSelection?.()?.toString?.()) return;
+        const k = String(tr.dataset?.rowId || tr.getAttribute?.("data-row-id") || "");
+        if (!k) return;
+        if (selectedSet.has(k)) selectedSet.delete(k);
+        else selectedSet.add(k);
+        syncSelectionUi();
+      });
+      tr.addEventListener("dblclick", (ev) => {
+        if (ev.target?.closest?.("input, button, a, select, label")) return;
+        const detailBtn = tr.querySelector('[data-row-action="detail"], [data-row-action="edit-perms"], [data-row-action="edit"]');
+        if (detailBtn) detailBtn.click();
+      });
+    });
+  }
+
+  region.querySelector?.("[data-trash-filter]")?.addEventListener("change", (ev) => {
+    selectedSet.clear();
+    onToggleDeleted?.(ev.target.value === "deleted");
+  });
 
   const colPickerBtn = $("#btn-col-picker", region);
   const colPickerMenu = $("#col-picker-menu", region);
@@ -464,6 +917,10 @@ const FIELD_LABELS = {
   hierarchyLevel: "Cấp bậc",
   documentNumber: "Số chứng từ",
   salesPeriod: "Kỳ doanh số",
+  soType: "Phân loại đơn",
+  isInRoute: "Trong tuyến",
+  returnedFromStatus: "Trả từ bước",
+  manualDiscount: "Chiết khấu tay",
   partialDeliveryDeadlineAt: "Hạn giao bù",
   promoCalculatedAt: "Thời điểm tính khuyến mãi",
   promoConfirmedAt: "Thời điểm áp dụng khuyến mãi",
@@ -572,7 +1029,9 @@ const FIELD_LABELS = {
   shareCatalogInGroup: "Chia sẻ danh mục trong tập đoàn",
   requireLatestAppVersion: "Bắt buộc phiên bản ứng dụng mới nhất",
   minAppVersion: "Phiên bản ứng dụng tối thiểu",
-  workPlanLockDayOfMonth: "Ngày khóa lịch công tác hàng tháng"
+  workPlanLockDayOfMonth: "Ngày khóa lịch công tác hàng tháng",
+  deletedAt: "Thời điểm xóa",
+  deletedBy: "Người xóa"
 };
 
 export function formatAuditAction(action) {
@@ -583,6 +1042,7 @@ export function formatAuditAction(action) {
     Updated: "Cập nhật",
     SoftDeleted: "Xóa",
     Deleted: "Xóa",
+    Restored: "Khôi phục",
     Approved: "Phê duyệt",
     Rejected: "Từ chối",
     Submitted: "Gửi duyệt",
@@ -705,9 +1165,12 @@ function buildDetailHeroHtml(row, fallbackTitle) {
     badges.push(`<span class="detail-badge ${isActive ? "detail-badge-active" : "detail-badge-inactive"}">${escapeHtml(t(isActive ? "Đang bật" : "Đã tắt"))}</span>`);
   }
 
+  const deletedAt = getValue(row, "deletedAt");
+  const deletedBy = getValue(row, "deletedBy");
   const metaParts = [];
   if (createdAt) metaParts.push(`<span>Tạo: <strong>${escapeHtml(formatValue(createdAt, "createdAt"))}</strong>${createdBy ? ` · <span data-actor-id="${escapeHtml(String(rawCreatedActor))}">${escapeHtml(String(createdBy))}</span>` : ""}</span>`);
   if (updatedAt) metaParts.push(`<span>Cập nhật: <strong>${escapeHtml(formatValue(updatedAt, "updatedAt"))}</strong>${updatedBy ? ` · <span data-actor-id="${escapeHtml(String(rawUpdatedActor))}">${escapeHtml(String(updatedBy))}</span>` : ""}</span>`);
+  if (deletedAt) metaParts.push(`<span>Đã xóa: <strong>${escapeHtml(formatValue(deletedAt, "deletedAt"))}</strong>${deletedBy ? ` · ${escapeHtml(String(deletedBy))}` : ""}</span>`);
 
   return `
     <div class="detail-hero">
@@ -729,7 +1192,7 @@ export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi"
   const rowCurrency = getValue(row, "currency") || null;
   const content = entries.map(([key, value]) => {
     const display = typeof value === "object"
-      ? `<pre style="max-height:180px;overflow:auto;white-space:pre-wrap;font-size:10px;margin:0">${escapeHtml(JSON.stringify(value, null, 2))}</pre>`
+      ? `<pre style="max-height:180px;overflow:auto;white-space:pre-wrap;font-size:12px;margin:0">${escapeHtml(JSON.stringify(value, null, 2))}</pre>`
       : (/^isActive$/i.test(key) && typeof value === "boolean")
         ? escapeHtml(t(value ? "Đang bật" : "Đã tắt"))
         : escapeHtml(formatValue(value, key, rowCurrency));

@@ -17,6 +17,7 @@ export const state = {
   navigationTree: null,
   activeNavContext: null,
   openSubmenus: new Set(),
+  permissions: null,
   currencies: [],
   userDirectory: {},
   userDirectoryLoadedFor: "",
@@ -60,6 +61,11 @@ export function getValue(object, key) {
   if (key === "employeeName" && object.employee) return object.employee.fullName || object.employee.name || "";
   if (key === "buyerName" && object.buyer) return object.buyer.name || "";
   return "";
+}
+
+export function withDeletedQuery(url, isDeleted = Boolean(state.filters?.showDeleted)) {
+  if (!isDeleted) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}onlyDeleted=true`;
 }
 
 export function isGroupContext() {
@@ -106,7 +112,7 @@ export function formatValue(value, key = "", currencyCode = null) {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? t("Có") : t("Không");
   if (typeof value === "object") return JSON.stringify(value);
-  if (/^(occurredAt|createdAt|updatedAt|installedAt|checkInAt|checkOutAt|orderedAt|acceptedAt|reviewedAt|deliveredAt|postedAt|approvedAt|activatedAt|nextActivityAt|lastVisitedAt|changedAt|reportedAt|stockedAt|timestamp|promoCalculatedAt|promoConfirmedAt|submittedAt|issuedAt|shippingStartedAt|partialDeliveryDeadlineAt|completedAt|returnedAt|cancelledAt)$/i.test(key) && !Number.isNaN(Date.parse(value))) {
+  if (/^(occurredAt|createdAt|updatedAt|deletedAt|installedAt|checkInAt|checkOutAt|orderedAt|acceptedAt|reviewedAt|deliveredAt|postedAt|approvedAt|activatedAt|nextActivityAt|lastVisitedAt|changedAt|reportedAt|stockedAt|timestamp|promoCalculatedAt|promoConfirmedAt|submittedAt|issuedAt|shippingStartedAt|partialDeliveryDeadlineAt|completedAt|returnedAt|cancelledAt)$/i.test(key) && !Number.isNaN(Date.parse(value))) {
     const tz = state.companySettings?.timeZoneId || "Asia/Ho_Chi_Minh";
     try {
       return new Intl.DateTimeFormat(getLocale(), { dateStyle: "medium", timeStyle: "short", timeZone: tz }).format(new Date(value));
@@ -121,7 +127,42 @@ export function formatValue(value, key = "", currencyCode = null) {
   if (/(total|revenue|amount|target|sales|price|subtotal|discount|tax|value|rewardValue|minOrderAmount)$/i.test(key) && !/percent/i.test(key) && typeof value === "number") {
     return formatMoney(value, currencyCode);
   }
-  return String(value);
+  const keyLower = String(key || "").toLowerCase();
+  const strVal = String(value);
+  const promoTypeMap = {
+    discountpercent: "Giảm theo %",
+    discountamount: "Giảm số tiền",
+    freegift: "Tặng sản phẩm",
+    posmgift: "Tặng vật phẩm POSM",
+    freeshipping: "Miễn phí giao hàng",
+    loyaltypoints: "Tích điểm thưởng"
+  };
+  if (keyLower === "promotiontype" && promoTypeMap[strVal.toLowerCase()]) {
+    return t(promoTypeMap[strVal.toLowerCase()]);
+  }
+  const outletTypeMap = {
+    retail: "Cửa hàng bán lẻ",
+    moderntrade: "Siêu thị / chuỗi hiện đại",
+    wholesale: "Đại lý bán buôn",
+    pharmacy: "Nhà thuốc",
+    restaurant: "Nhà hàng / quán ăn",
+    minimart: "Cửa hàng tiện lợi (MiniMart)",
+    cafe: "Quán cà phê",
+    grocery: "Tạp hóa",
+    supermarket: "Siêu thị",
+    other: "Khác"
+  };
+  if (keyLower === "outlettype" && outletTypeMap[strVal.toLowerCase()]) {
+    return t(outletTypeMap[strVal.toLowerCase()]);
+  }
+  if (/status$/i.test(key) && STATUS_LABELS_VI[strVal.toLowerCase()]) {
+    return t(STATUS_LABELS_VI[strVal.toLowerCase()]);
+  }
+  if (keyLower === "frequencytype") {
+    const fMap = { weekly: "Hàng tuần", biweekly: "2 tuần/lần", monthly: "Hàng tháng" };
+    if (fMap[strVal.toLowerCase()]) return t(fMap[strVal.toLowerCase()]);
+  }
+  return strVal;
 }
 
 export function normalizeArray(data) {
@@ -165,6 +206,7 @@ const STATUS_LABELS_VI = {
   converted: "Đã chuyển đổi",
   lost: "Thất bại",
   new: "Mới",
+  none: "Chưa có",
   cancelled: "Đã hủy",
   cancel: "Đã hủy",
   failed: "Thất bại",
@@ -207,8 +249,10 @@ export function extractErrorMessage(data, statusCode) {
     /^\s*</.test(rawMsg) ||
     rawMsg.length > 500
   );
-  if (statusCode >= 500 && looksLikeRawTrace) {
-    return t(`Lỗi máy chủ (${statusCode}). Vui lòng thử lại hoặc báo quản trị viên.`);
+  if (looksLikeRawTrace) {
+    return statusCode >= 500
+      ? t(`Lỗi máy chủ (${statusCode}). Vui lòng thử lại hoặc báo quản trị viên.`)
+      : t(`Yêu cầu không hợp lệ hoặc bị từ chối (${statusCode}).`);
   }
   if (rawMsg && !/^One or more validation errors occurred\.?$/i.test(rawMsg)) {
     return rawMsg;
@@ -225,7 +269,7 @@ export function extractErrorMessage(data, statusCode) {
 
 export async function api(path, options = {}) {
   const hadToken = Boolean(state.token);
-  const headers = { Accept: "application/json", ...(options.headers || {}) };
+  const headers = { Accept: "application/json", "X-Client-App": "web", ...(options.headers || {}) };
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   if (state.groupId && !headers["X-Company-Id"] && !headers["X-Company-Group-Id"]) {
     headers["X-Company-Group-Id"] = state.groupId;
@@ -309,7 +353,52 @@ export function closeModal() {
 
 export function isAdminUser() {
   const role = String(state.user?.role || "").toLowerCase();
-  return role === "admin" || role === "platformadmin" || Boolean(state.user?.isPlatformAdmin);
+  return role === "admin" || role === "platformadmin" || Boolean(state.user?.isPlatformAdmin || state.user?.isCompanyAdmin);
+}
+
+/** Kiểm tra người dùng hiện tại có quyền thực hiện hành động (see, view, create, update, delete, restore, approve, export) trên phân hệ. */
+export function hasPermission(resource, action = "view") {
+  if (isAdminUser()) return true;
+  if (isGroupContext()) return action === "view" || action === "see";
+  if (!resource) return true;
+
+  const perms = state.user?.permissions || state.permissions;
+  const propMap = {
+    see: "canSee",
+    view: "canView",
+    create: "canCreate",
+    update: "canUpdate",
+    delete: "canDelete",
+    restore: "canRestore",
+    approve: "canApprove",
+    export: "canExport"
+  };
+  const act = String(action || "view").toLowerCase();
+  const prop = propMap[act];
+  if (!prop) return false;
+
+  if (perms && typeof perms === "object") {
+    const key = String(resource || "").trim().toLowerCase();
+    const row = perms[key]
+      || (key === "visits" ? perms["field_visits"] : null)
+      || (key === "field_visits" ? perms["visits"] : null)
+      || perms["*"];
+    if (row) {
+      if (act === "see") return Boolean(row.canSee ?? row.canView);
+      return Boolean(row[prop]);
+    }
+    if (key === "orders" && (act === "see" || act === "view")) {
+      return Object.entries(perms).some(([k, v]) =>
+        k.startsWith("orders.sellout.") && Boolean(act === "see" ? (v?.canSee ?? v?.canView) : v?.[prop]));
+    }
+    return false;
+  }
+  return act !== "restore";
+}
+
+export function hasSellOutStepPermission(step, action = "approve") {
+  const stepPrefix = ["orders", "sellout", step].join(".");
+  return hasPermission(stepPrefix, action);
 }
 
 export function isMtEmployee() {
@@ -358,7 +447,8 @@ export function formatDateDisplay(value) {
 
 export async function loadCompaniesAndSettings() {
   try {
-    const [companies, groups, settings, currencies, companyModules, navigationTree] = await Promise.all([
+    const [meInfo, companies, groups, settings, currencies, companyModules, navigationTree] = await Promise.all([
+      api("/api/auth/me").catch(() => null),
       api("/api/platform/companies").catch(() => []),
       api("/api/platform/company-groups").catch(() => []),
       api("/api/dms/company-settings").catch(() => null),
@@ -366,6 +456,10 @@ export async function loadCompaniesAndSettings() {
       api("/api/dms/company-modules").catch(() => null),
       api("/api/dms/navigation").catch(() => null)
     ]);
+    if (meInfo && typeof meInfo === "object") {
+      state.user = { ...(state.user || {}), ...meInfo };
+      state.permissions = meInfo.permissions || {};
+    }
     state.companies = normalizeArray(companies);
     state.companyGroups = normalizeArray(groups);
     state.companySettings = settings;
