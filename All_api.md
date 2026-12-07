@@ -37,7 +37,7 @@
    - `POST /api/auth/login` (gửi `clientType: "web"` + header `X-Client-App: web` từ FE; chặn `403` nếu user chưa bật `CanAccessWebPortal`), `GET /api/auth/me` (trả kèm `canAccessWebPortal`, `isCompanyAdmin`, `roleIds` và `permissions` hợp nhất giữa Vai trò + phân quyền riêng theo user gồm `canSee`, `canView`, `canCreate`, `canUpdate`, `canDelete`, `canRestore`, `canApprove`, `canExport`), `GET/POST /api/auth/users`, `PUT /api/auth/users/{id}/permissions`
    - `GET/POST /api/platform/company-groups`
    - `GET/POST /api/platform/company-groups`, `PUT /api/platform/company-groups/{id}/policies`
-   - `GET/POST/PUT/DELETE /api/platform/companies` (bao gồm `logoUrl`), `PUT /api/platform/companies/user-access`
+   - `GET/POST/PUT/DELETE /api/platform/companies` (bao gồm `logoUrl`, `modulePreset` và danh sách chi tiết `enabledModules` ngay khi tạo/sửa công ty), `GET /api/platform/modules/catalog` (27 module & 5 preset), `GET/PUT /api/platform/companies/{id}/modules`, `PUT /api/platform/companies/user-access`
    - `GET/PUT /api/dms/company-settings`, `PUT /api/dms/company-settings/theme` (`themePreset`, `themeMode`, `brandAccentColor`, `logoUrl`, `defaultCurrencyCode`)
    - `GET/POST/PUT/DELETE /api/dms/currencies` (`code`, `name`, `symbol`, `decimalPlaces`, `isDefault`, `isActive`, `displayOrder`; chưa quy đổi tỷ giá)
 2. **Phân quyền động & Thùng rác**:

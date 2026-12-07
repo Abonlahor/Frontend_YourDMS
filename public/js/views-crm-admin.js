@@ -1070,31 +1070,47 @@ async function renderCompaniesAndGroups(content) {
     };
     drawCompanies();
 
-    const openCompanyModal = (row = null) => {
+    const openCompanyModal = async (row = null) => {
       const isEdit = Boolean(row);
-      showModal(isEdit ? `Cập nhật công ty: ${row.name}` : "Tạo công ty mới", "Mỗi công ty có biểu tượng/logo riêng và cách ly dữ liệu độc lập.", `<form id="comp-form"><div class="form-grid">
+      showModal(isEdit ? `Cập nhật công ty: ${row.name}` : "Tạo công ty mới", "Mỗi công ty có biểu tượng/logo riêng, cách ly dữ liệu độc lập và chỉ sử dụng được đúng các phân hệ được bật bên dưới.", loadingPanel(), true);
+      const [catalogRes, companyModRes] = await Promise.all([
+        api("/api/platform/modules/catalog").catch(() => null),
+        isEdit ? api(`/api/platform/companies/${encodeURIComponent(row.id)}/modules`).catch(() => null) : Promise.resolve(null)
+      ]);
+      const modules = catalogRes?.modules || state.moduleCatalog || [];
+      const presets = catalogRes?.presets || state.modulePresets || [];
+      const defaultKeys = modules.filter((m) => m.isCore || m.defaultEnabled).map((m) => m.key);
+      const initialEnabledKeys = isEdit
+        ? (companyModRes?.enabledModules || [])
+        : (presets.find((p) => p.key === "standard")?.modules || defaultKeys);
+
+      showModal(isEdit ? `Cập nhật công ty: ${row.name}` : "Tạo công ty mới", "Mỗi công ty có biểu tượng/logo riêng, cách ly dữ liệu độc lập và chỉ sử dụng được đúng các phân hệ được bật bên dưới.", `<form id="comp-form"><div class="form-grid">
         <label class="field">Mã công ty *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "disabled" : "required"}></label>
         <label class="field">Tên công ty *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
         ${isPlat ? `<label class="field">Tập đoàn<select name="companyGroupId">${selectOptionsHtml(groups, row?.companyGroupId || "", "Công ty độc lập")}</select></label>` : ""}
         ${!isEdit ? `<label class="field">Tiền tệ mặc định *<select name="defaultCurrencyCode" required>${CURRENCY_PRESETS.map((p) => `<option value="${p.code}">${p.code} — ${escapeHtml(p.name)} (${p.symbol})</option>`).join("")}</select></label>` : ""}
-        ${!isEdit ? `<label class="field">Gói phân hệ nghiệp vụ<select name="modulePreset">
-          <option value="standard">Tiêu chuẩn (GT + MT)</option>
-          <option value="gt-core">GT tinh gọn</option>
-          <option value="gt-enterprise">GT chuyên sâu (lô/FEFO, CRM, DOA, KPI)</option>
-          <option value="mt-field">Kênh MT &amp; chuỗi</option>
-          <option value="full">Đầy đủ toàn bộ phân hệ</option>
-        </select></label>` : ""}
         <label class="field">Mã số thuế<input name="taxNumber" value="${escapeHtml(row?.taxNumber || "")}"></label>
         <label class="field">Địa chỉ<input name="address" value="${escapeHtml(row?.address || "")}"></label>
         <div class="field full" id="comp-logo-picker">
           <span class="field-label-text">Biểu tượng / Logo công ty</span>
           ${renderLogoPickerHtml(row?.logoUrl || "", "logoUrl")}
         </div>
+        <div class="field full">
+          <span class="field-label-text">Phân hệ nghiệp vụ được phép sử dụng</span>
+          ${buildCompanyModuleSelectorHtml({
+            modules,
+            presets,
+            enabledKeys: initialEnabledKeys,
+            initialPreset: isEdit ? "" : (presets.some((p) => p.key === "standard") ? "standard" : "")
+          })}
+        </div>
       </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">${isEdit ? "Lưu thay đổi" : "Tạo công ty"}</button></div></form>`, true);
       bindLogoPicker($("#comp-logo-picker"));
+      const modCtrl = bindCompanyModuleSelector($("#comp-form"), { modules, presets });
       $("#comp-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.currentTarget);
+        const selectedModules = modules.length && modCtrl ? modCtrl.getSelectedKeys() : null;
         try {
           if (isEdit) {
             await api(`/api/platform/companies/${encodeURIComponent(row.id)}`, {
@@ -1104,10 +1120,11 @@ async function renderCompaniesAndGroups(content) {
                 companyGroupId: isPlat ? (fd.get("companyGroupId") || null) : row.companyGroupId,
                 taxNumber: fd.get("taxNumber") || null,
                 address: fd.get("address") || null,
-                logoUrl: fd.get("logoUrl") || ""
+                logoUrl: fd.get("logoUrl") || "",
+                ...(selectedModules ? { enabledModules: selectedModules } : {})
               }
             });
-            toast("Đã cập nhật công ty & logo.", "success");
+            toast("Đã cập nhật công ty, logo & phân hệ.", "success");
           } else {
             await api("/api/platform/companies", {
               method: "POST",
@@ -1116,15 +1133,19 @@ async function renderCompaniesAndGroups(content) {
                 name: fd.get("name"),
                 companyGroupId: isPlat ? (fd.get("companyGroupId") || null) : (state.user?.userCompanyGroupId || null),
                 defaultCurrencyCode: fd.get("defaultCurrencyCode") || "VND",
-                modulePreset: fd.get("modulePreset") || "standard",
+                modulePreset: selectedModules ? null : (fd.get("modulePreset") || "standard"),
+                ...(selectedModules ? { enabledModules: selectedModules } : {}),
                 taxNumber: fd.get("taxNumber") || null,
                 address: fd.get("address") || null,
                 logoUrl: fd.get("logoUrl") || null
               }
             });
-            toast("Đã tạo công ty mới.", "success");
+            toast("Đã tạo công ty mới với đúng các phân hệ đã chọn.", "success");
           }
-          closeModal(); await loadCompaniesAndSettings(); renderCompaniesAndGroups(content);
+          closeModal();
+          await loadCompaniesAndSettings();
+          document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
+          renderCompaniesAndGroups(content);
         } catch (e) { $("#modal-error").textContent = e.message; }
       });
     };
@@ -1545,6 +1566,142 @@ async function renderAuditPage(content) {
   await load();
 }
 
+function buildCompanyModuleSelectorHtml({
+  modules = [],
+  presets = [],
+  enabledKeys = [],
+  initialPreset = ""
+} = {}) {
+  const enabledSet = new Set((enabledKeys || []).map((k) => String(k).toLowerCase()));
+  const nameMap = new Map((modules || []).map((m) => [String(m.key).toLowerCase(), m.name]));
+  const presetOptions = (presets || []).map((p) =>
+    `<option value="${escapeHtml(p.key)}" ${initialPreset === p.key ? "selected" : ""}>${escapeHtml(p.name)} — ${escapeHtml(p.description || "")}</option>`
+  ).join("");
+
+  const rowsHtml = (modules || []).map((m) => {
+    const keyLower = String(m.key).toLowerCase();
+    const checked = Boolean(m.isCore) || enabledSet.has(keyLower);
+    const disabled = Boolean(m.isCore) || m.isLoadedInHost === false;
+    const depNames = (m.dependsOn || []).map((d) => nameMap.get(String(d).toLowerCase()) || d);
+    const deps = depNames.length ? `<div class="cell-secondary">Phụ thuộc: ${escapeHtml(depNames.join(", "))}</div>` : "";
+    const desc = m.description ? `<div class="cell-secondary">${escapeHtml(m.description)}</div>` : "";
+    return `<tr data-mod-row="${escapeHtml(m.key)}">
+      <td style="width:42px;text-align:center"><input type="checkbox" name="modKey" value="${escapeHtml(m.key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}></td>
+      <td><strong>${escapeHtml(m.name)}</strong>${desc}${deps}</td>
+      <td><span class="badge">${escapeHtml(m.category || "Chung")}</span></td>
+      <td>${m.isCore ? '<span class="badge">Lõi bắt buộc</span>' : (m.isLoadedInHost === false ? '<span class="badge">Chưa kích hoạt trên máy chủ</span>' : "Tùy chọn")}</td>
+    </tr>`;
+  }).join("");
+
+  const activeCount = (modules || []).filter((m) => m.isCore || enabledSet.has(String(m.key).toLowerCase())).length;
+
+  return `<div class="company-module-selector" data-module-selector>
+    <div class="form-grid" style="margin-bottom:8px">
+      <label class="field full">Gói phân hệ nghiệp vụ (chọn nhanh hoặc tick từng phân hệ bên dưới)
+        <select name="modulePreset" data-mod-preset-select>
+          <option value="">-- Tùy chỉnh từng phân hệ bên dưới --</option>
+          ${presetOptions}
+        </select>
+      </label>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="button button-small" type="button" data-mod-select-all>Chọn tất cả</button>
+        <button class="button button-small" type="button" data-mod-clear-all>Bỏ chọn hết (giữ lõi)</button>
+      </div>
+      <span class="badge badge-info" data-mod-count>Đang chọn ${activeCount} / ${modules.length} phân hệ</span>
+    </div>
+    <div class="table-wrap" style="max-height:310px;overflow:auto">
+      <table class="perm-table"><thead><tr><th style="width:42px;text-align:center">Bật</th><th>Phân hệ</th><th>Nhóm</th><th>Loại</th></tr></thead><tbody>${rowsHtml || `<tr><td colspan="4" class="empty-state">Không tải được danh mục phân hệ.</td></tr>`}</tbody></table>
+    </div>
+  </div>`;
+}
+
+function bindCompanyModuleSelector(container, { modules = [], presets = [] } = {}) {
+  const root = container?.querySelector("[data-module-selector]");
+  if (!root) return null;
+  const presetSelect = root.querySelector("[data-mod-preset-select]");
+  const countEl = root.querySelector("[data-mod-count]");
+  const checkboxes = Array.from(root.querySelectorAll("input[name='modKey']"));
+  const cbByKey = new Map(checkboxes.map((cb) => [String(cb.value).toLowerCase(), cb]));
+  const modByKey = new Map((modules || []).map((m) => [String(m.key).toLowerCase(), m]));
+
+  const updateCount = () => {
+    const selected = checkboxes.filter((cb) => cb.checked).length;
+    if (countEl) countEl.textContent = `Đang chọn ${selected} / ${checkboxes.length} phân hệ`;
+  };
+
+  // Tự động đồng bộ module phụ thuộc khi bật module con hoặc tắt module cha
+  const checkDeps = (keyLower) => {
+    const mod = modByKey.get(keyLower);
+    if (!mod) return;
+    for (const dep of mod.dependsOn || []) {
+      const depLower = String(dep).toLowerCase();
+      const depCb = cbByKey.get(depLower);
+      if (depCb && !depCb.disabled && !depCb.checked) {
+        depCb.checked = true;
+        checkDeps(depLower);
+      }
+    }
+  };
+  const uncheckDependents = (keyLower) => {
+    for (const mod of modules || []) {
+      const modLower = String(mod.key).toLowerCase();
+      const depsLower = (mod.dependsOn || []).map((d) => String(d).toLowerCase());
+      if (depsLower.includes(keyLower)) {
+        const childCb = cbByKey.get(modLower);
+        if (childCb && !childCb.disabled && childCb.checked) {
+          childCb.checked = false;
+          uncheckDependents(modLower);
+        }
+      }
+    }
+  };
+
+  checkboxes.forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const keyLower = String(cb.value).toLowerCase();
+      if (cb.checked) checkDeps(keyLower);
+      else uncheckDependents(keyLower);
+      if (presetSelect) presetSelect.value = "";
+      updateCount();
+    });
+  });
+
+  presetSelect?.addEventListener("change", () => {
+    const presetKey = presetSelect.value;
+    if (!presetKey) return;
+    const found = (presets || []).find((p) => p.key === presetKey);
+    if (!found) return;
+    const presetSet = new Set((found.modules || []).map((k) => String(k).toLowerCase()));
+    checkboxes.forEach((cb) => {
+      if (!cb.disabled) cb.checked = presetSet.has(String(cb.value).toLowerCase());
+    });
+    updateCount();
+  });
+
+  root.querySelector("[data-mod-select-all]")?.addEventListener("click", () => {
+    checkboxes.forEach((cb) => {
+      if (!cb.disabled) cb.checked = true;
+    });
+    if (presetSelect) presetSelect.value = presets.some((p) => p.key === "full") ? "full" : "";
+    updateCount();
+  });
+
+  root.querySelector("[data-mod-clear-all]")?.addEventListener("click", () => {
+    checkboxes.forEach((cb) => {
+      if (!cb.disabled) cb.checked = false;
+    });
+    if (presetSelect) presetSelect.value = "";
+    updateCount();
+  });
+
+  updateCount();
+  return {
+    getSelectedKeys: () => checkboxes.filter((cb) => cb.checked).map((cb) => cb.value)
+  };
+}
+
 async function openCompanyModulesModal(companyId, companyName, onSaved, isCurrentOwn = false) {
   showModal(`Phân hệ chức năng: ${companyName}`, "Chọn gói mẫu hoặc bật/tắt từng phân hệ độc lập cho công ty này.", loadingPanel(), true);
   try {
@@ -1557,38 +1714,17 @@ async function openCompanyModulesModal(companyId, companyName, onSaved, isCurren
     ]);
     const modules = modRes.modules || catalogRes?.modules || [];
     const presets = modRes.presets || catalogRes?.presets || state.modulePresets || [];
-    const enabledSet = new Set((modRes.enabledModules || []).map((k) => String(k).toLowerCase()));
-
-    const presetOptions = presets.map((p) =>
-      `<option value="${escapeHtml(p.key)}">${escapeHtml(p.name)} — ${escapeHtml(p.description || "")}</option>`
-    ).join("");
-
-    const rowsHtml = modules.map((m) => {
-      const checked = m.isCore || enabledSet.has(String(m.key).toLowerCase());
-      const disabled = m.isCore || m.isLoadedInHost === false;
-      const deps = (m.dependsOn || []).length ? `<div class="cell-secondary">Phụ thuộc: ${escapeHtml((m.dependsOn || []).join(", "))}</div>` : "";
-      return `<tr>
-        <td><input type="checkbox" name="modKey" value="${escapeHtml(m.key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}></td>
-        <td><strong>${escapeHtml(m.name)}</strong>${m.category ? `<div class="cell-secondary">${escapeHtml(m.category)}</div>` : ""}${deps}</td>
-        <td>${m.isCore ? '<span class="badge">Lõi bắt buộc</span>' : (m.isLoadedInHost === false ? '<span class="badge">Chưa kích hoạt trên máy chủ</span>' : "Tùy chọn")}</td>
-      </tr>`;
-    }).join("");
 
     showModal(
       `Phân hệ chức năng: ${companyName}`,
-      "Hệ thống sẽ tự động bật kèm các phân hệ phụ thuộc và đồng bộ menu giao diện.",
+      "Hệ thống tự động đồng bộ các phân hệ phụ thuộc; công ty chỉ sử dụng được đúng các phân hệ đang chọn.",
       `<form id="company-modules-form">
-        <div class="form-grid">
-          <label class="field full">Áp dụng nhanh gói mẫu
-            <div style="display:flex;gap:8px;align-items:center">
-              <select id="mod-preset-select" style="flex:1"><option value="">-- Giữ tùy chỉnh bên dưới --</option>${presetOptions}</select>
-              <button class="button button-small" id="btn-apply-preset" type="button">Chọn trên bảng</button>
-            </div>
-          </label>
-        </div>
-        <div class="table-wrap" style="margin-top:12px;max-height:340px;overflow:auto">
-          <table class="perm-table"><thead><tr><th>Bật</th><th>Phân hệ</th><th>Loại</th></tr></thead><tbody>${rowsHtml}</tbody></table>
-        </div>
+        ${buildCompanyModuleSelectorHtml({
+          modules,
+          presets,
+          enabledKeys: modRes.enabledModules || [],
+          initialPreset: ""
+        })}
         <div class="form-error" id="modal-error"></div>
         <div class="modal-actions">
           <button class="button" type="button" data-action="close-modal">Hủy</button>
@@ -1598,25 +1734,11 @@ async function openCompanyModulesModal(companyId, companyName, onSaved, isCurren
       true
     );
 
-    $("#btn-apply-preset")?.addEventListener("click", () => {
-      const presetKey = $("#mod-preset-select")?.value;
-      const found = presets.find((p) => p.key === presetKey);
-      if (!found) {
-        toast("Vui lòng chọn một gói mẫu trước khi áp dụng.", "warning");
-        return;
-      }
-      const presetSet = new Set((found.modules || []).map((k) => String(k).toLowerCase()));
-      $$("#company-modules-form input[name='modKey']").forEach((cb) => {
-        if (!cb.disabled) cb.checked = presetSet.has(String(cb.value).toLowerCase());
-      });
-      toast(`Đã chọn phân hệ theo gói "${found.name}". Nhấn Lưu để áp dụng.`, "success");
-    });
+    const modCtrl = bindCompanyModuleSelector($("#company-modules-form"), { modules, presets });
 
     $("#company-modules-form")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      const selected = $$("#company-modules-form input[name='modKey']")
-        .filter((cb) => cb.checked)
-        .map((cb) => cb.value);
+      const selected = modCtrl ? modCtrl.getSelectedKeys() : [];
       try {
         await api(endpoint, {
           method: "PUT",

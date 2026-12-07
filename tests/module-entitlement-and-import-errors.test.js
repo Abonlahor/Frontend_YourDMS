@@ -84,6 +84,12 @@ test("Màn hình quản trị công ty và cấu hình công ty tích hợp cấ
   const adminSrc = fs.readFileSync(path.join(process.cwd(), "public", "js", "views-crm-admin.js"), "utf8");
   assert.match(adminSrc, /\/api\/dms\/company-modules/);
   assert.match(adminSrc, /\/api\/platform\/companies\/.*\/modules/);
+  assert.match(adminSrc, /\/api\/platform\/modules\/catalog/);
   assert.match(adminSrc, /name="modulePreset"/);
+  assert.match(adminSrc, /buildCompanyModuleSelectorHtml/);
+  assert.match(adminSrc, /bindCompanyModuleSelector/);
   assert.match(adminSrc, /openCompanyModulesModal/);
+  assert.match(adminSrc, /data-mod-select-all/);
+  assert.match(adminSrc, /data-mod-clear-all/);
+  assert.match(adminSrc, /enabledModules:\s*selectedModules/);
 });
