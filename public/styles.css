@@ -731,7 +731,7 @@ code {
 .dashboard-filter-panel .field { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
 
 /* Tables */
-.table-panel { overflow: hidden; }
+.table-panel { overflow: clip; }
 .table-toolbar {
   display: flex;
   align-items: center;
@@ -816,6 +816,9 @@ th.col-select, td.col-select {
   vertical-align: middle;
 }
 .table-action-bar {
+  position: sticky;
+  top: 60px;
+  z-index: 8;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -824,11 +827,13 @@ th.col-select, td.col-select {
   padding: 10px 18px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-subtle);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 .table-action-bar.has-selection {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   border-bottom-color: var(--accent-border);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
 }
 .action-bar-info {
   display: flex;
@@ -1513,7 +1518,7 @@ th.col-select, td.col-select {
   .chart-area { height: 200px; }
   .quick-list { grid-template-columns: 1fr; }
   .table-toolbar { align-items: stretch; flex-direction: column; padding: 12px; }
-  .table-action-bar { align-items: stretch; flex-direction: column; padding: 10px 12px; }
+  .table-action-bar { top: 58px; align-items: stretch; flex-direction: column; padding: 10px 12px; }
   .action-bar-buttons { justify-content: flex-start; }
   .toolbar-left, .toolbar-right { width: 100%; }
   .toolbar-right .filter-control, .toolbar-left .search-control { flex: 1; width: 100%; }

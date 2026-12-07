@@ -248,7 +248,7 @@ export async function renderDynamicMenuPage(content) {
           </div>
         ` : ""}
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:start;">
-          <div class="panel" style="padding:0;overflow:hidden;">
+          <div class="table-panel">
             <div style="padding:14px 18px 10px;">
               <h3 style="margin:0;">Cấu trúc cây menu theo công ty (${rows.length} mục)</h3>
             </div>
@@ -283,7 +283,7 @@ export async function renderDynamicMenuPage(content) {
             </div>
           </div>
 
-          <div class="panel">
+          <div class="panel" style="position:sticky;top:76px;max-height:calc(100vh - 96px);overflow-y:auto;">
             <h3 style="margin-top:0;">Xem trước cây menu</h3>
             ${renderDynamicMenuPreviewHtml(data.tree)}
           </div>

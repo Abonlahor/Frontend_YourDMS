@@ -134,3 +134,12 @@ test("Giao diện Khuyến mãi & Sell-out xử lý đúng camelCase/PascalCase 
   assert.match(commerceSrc, /hasPermission\("promotions",\s*"create"\)/);
   assert.match(commerceSrc, /hasSellOutStepPermission\("approve",\s*"approve"\)/);
 });
+
+test("Thanh thao tác bảng (.table-action-bar) và Cấu hình menu động cố định khi cuộn trang (sticky dưới topbar)", () => {
+  const cssSrc = fs.readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+  const dmSrc = fs.readFileSync(new URL("../public/js/views-dynamic-menu.js", import.meta.url), "utf8");
+  assert.match(cssSrc, /\.table-panel\s*\{\s*overflow:\s*clip;/);
+  assert.match(cssSrc, /\.table-action-bar\s*\{[\s\S]*?position:\s*sticky;[\s\S]*?top:\s*60px;/);
+  assert.doesNotMatch(dmSrc, /class="panel"[^>]*overflow:\s*hidden/);
+  assert.match(dmSrc, /class="table-panel"/);
+});
