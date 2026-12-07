@@ -56,7 +56,7 @@
    - `GET/POST/PUT/DELETE /api/dms/automation/flows`, `POST /api/dms/automation/flows/auto-apply-defaults`, `POST /api/dms/automation/flows/{id}/run`, `POST /api/dms/automation/flows/{id}/toggle`, `GET /api/dms/automation/logs` (chuẩn Odoo `base.automation` + `ir.cron`)
 4. **Sản phẩm, Biến thể, Combo, Giá, Kho & Module tùy chọn**:
    - `GET/POST/PUT/DELETE /api/dms/product-attributes` (khai báo thuộc tính sản phẩm đa ngành nghề & giá trị)
-   - `GET/POST/PUT/DELETE /api/dms/products`, `GET/PUT /api/dms/products/{id}/combo-items` (định mức Phantom BOM cho sản phẩm Combo), `GET/POST /api/dms/products/{id}/variants`, `POST /api/dms/products/{id}/variants/generate`, `GET/PUT /api/dms/prices`
+   - `GET/POST/PUT/DELETE /api/dms/products`, `GET/PUT /api/dms/products/{id}/combo-items` (định mức Phantom BOM cho sản phẩm Combo), `GET/POST /api/dms/products/{id}/variants`, `POST /api/dms/products/{id}/variants/generate`, `GET/PUT/DELETE /api/dms/prices` (cấu trúc theo **Vùng / Miền / Tất cả**; khi lên đơn hoặc lọc theo NPP ưu tiên **Miền → Vùng → Tất cả**)
    - `GET/POST /api/dms/warehouses`, `PUT /api/dms/warehouses/{id}/types`, `GET/POST /api/dms/warehouse-types`
    - `GET/PUT /api/dms/inventory`, `GET /api/dms/inventory/combos?distributorId=` (tồn khả dụng tính động cho Combo), `GET/POST /api/dms/inventory/receipts`, `POST /api/dms/inventory/receipts/{id}/post`
    - `GET/PUT /api/dms/inventory/lots`, `GET/POST /api/dms/inventory/min-max-rules`, `GET /api/dms/inventory/alerts`

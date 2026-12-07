@@ -143,3 +143,15 @@ test("Thanh thao tác bảng (.table-action-bar) và Cấu hình menu động c�
   assert.doesNotMatch(dmSrc, /class="panel"[^>]*overflow:\s*hidden/);
   assert.match(dmSrc, /class="table-panel"/);
 });
+
+test("Bảng giá hỗ trợ cấu trúc Vùng / Miền / Tất cả và form Thiết lập không bắt buộc NPP", () => {
+  const commerceSrc = fs.readFileSync(new URL("../public/js/views-commerce.js", import.meta.url), "utf8");
+  assert.match(commerceSrc, /name="regionTerritoryId"/);
+  assert.match(commerceSrc, /name="areaTerritoryId"/);
+  assert.match(commerceSrc, /id="pr-region"/);
+  assert.match(commerceSrc, /id="pr-area"/);
+  assert.match(commerceSrc, /Miền → Vùng → Tất cả/);
+  const priceFormBlock = commerceSrc.match(/<form id="price-form">[\s\S]*?<\/form>/)?.[0] || "";
+  assert.ok(priceFormBlock.length > 0);
+  assert.doesNotMatch(priceFormBlock, /name="distributorId"/);
+});

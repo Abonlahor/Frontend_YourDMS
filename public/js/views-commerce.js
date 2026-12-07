@@ -88,13 +88,13 @@ async function renderProductsAndPrices(content, pageId = "products") {
   if (!["products", "attributes", "uom", "prices"].includes(state.tab)) {
     state.tab = pageId === "prices" ? "prices" : pageId === "product-attributes" ? "attributes" : "products";
   }
-  const breadcrumbMap = { products: "Danh mục sản phẩm", attributes: "Thuộc tính & biến thể", uom: "Đơn vị tính & quy đổi", prices: "Bảng giá NPP" };
+  const breadcrumbMap = { products: "Danh mục sản phẩm", attributes: "Thuộc tính & biến thể", uom: "Đơn vị tính & quy đổi", prices: "Bảng giá theo Vùng / Miền" };
   setBreadcrumbs(breadcrumbMap[state.tab] || "Danh mục sản phẩm");
   const tabs = [
     { label: "Danh mục sản phẩm", value: "products" },
     { label: "Thuộc tính đa ngành", value: "attributes" },
     { label: "Đơn vị tính & quy đổi", value: "uom" },
-    { label: "Bảng giá NPP (sell-in / sell-out)", value: "prices" }
+    { label: "Bảng giá (sell-in / sell-out)", value: "prices" }
   ];
   const btn = state.tab === "products"
     ? (hasPermission("products", "create") ? `<button class="button button-primary" id="btn-create-prod" type="button">＋ Thêm sản phẩm</button>` : "")
@@ -104,7 +104,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
         ? (hasPermission("products", "create") ? `<button class="button" id="btn-create-uom" type="button">＋ Thêm ĐVT</button><button class="button button-primary" id="btn-create-conv" type="button">＋ Khai báo quy đổi</button>` : "")
         : (hasPermission("prices", "update") ? `<button class="button button-primary" id="btn-set-price" type="button">＋ Thiết lập bảng giá</button>` : "");
   const sharedNote = state.companySettings?.shareCatalogInGroup ? t(" Đang bật chia sẻ danh mục dùng chung trong tập đoàn.") : "";
-  content.innerHTML = `${pageHeading("Sản phẩm, biến thể & bảng giá", `${t("Quản lý sản phẩm đa ngành nghề, bộ thuộc tính biến thể SKU và bảng giá NPP.")}${sharedNote}`, btn)}${renderTabs(tabs, state.tab)}<div id="prod-region">${loadingPanel()}</div>`;
+  content.innerHTML = `${pageHeading("Sản phẩm, biến thể & bảng giá", `${t("Quản lý sản phẩm đa ngành nghề, bộ thuộc tính biến thể SKU và bảng giá theo Vùng / Miền.")}${sharedNote}`, btn)}${renderTabs(tabs, state.tab)}<div id="prod-region">${loadingPanel()}</div>`;
   const region = $("#prod-region");
 
   async function openVariantsModal(parentRow, onSaved) {
@@ -714,37 +714,85 @@ async function renderProductsAndPrices(content, pageId = "products") {
     });
     await loadUomAndConversions();
   } else {
-    const dists = normalizeArray(await api("/api/dms/distributors").catch(() => []));
-    if (!state.selectedDistributorId && dists.length) state.selectedDistributorId = dists[0].id;
+    const [dists, territories] = await Promise.all([
+      api("/api/dms/distributors").then(normalizeArray).catch(() => []),
+      api("/api/dms/territories").then(normalizeArray).catch(() => [])
+    ]);
+    const regions = territories.filter((x) => String(x.level || "").toLowerCase() === "vùng");
+    const areas = territories.filter((x) => String(x.level || "").toLowerCase() === "miền");
+    const getFilteredAreas = (regId) => (regId ? areas.filter((a) => String(a.parentId || "") === String(regId)) : areas);
     const drawPrices = () => {
+      const visibleAreas = getFilteredAreas(state.priceRegionId);
+      const isPreviewingDist = Boolean(state.pricePreviewDistId);
       renderDataTable(region, {
-        rows: state.pageData, search: state.search,
+        rows: state.pageData, search: state.search, permissionKey: "prices",
         onSearch: (v, cb) => { state.search = v; drawPrices(); cb(); },
-        toolbarHtml: `<select id="pr-dist" class="filter-control">${selectOptionsHtml(dists, state.selectedDistributorId, null)}</select>
-          <select id="pr-type" class="filter-control"><option value="SellOut" ${state.selectedOrderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${state.selectedOrderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select>`,
-        columns: [["sku", "SKU"], ["name", "Sản phẩm"], ["unit", "ĐVT"], ["orderType", "Loại đơn", (r) => escapeHtml(t(r.orderType === "SellIn" ? "Đơn nhập (sell-in)" : "Đơn bán (sell-out)"))], ["currency", "Tiền tệ"], ["unitPrice", "Đơn giá hiệu lực"], ["effectiveFrom", "Từ ngày"], ["effectiveTo", "Đến ngày"]]
+        toolbarHtml: `<select id="pr-type" class="filter-control"><option value="SellOut" ${state.selectedOrderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${state.selectedOrderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select>
+          <select id="pr-region" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Vùng</option>${selectOptionsHtml(regions, state.priceRegionId || "", null)}</select>
+          <select id="pr-area" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Miền</option>${selectOptionsHtml(visibleAreas, state.priceAreaId || "", null)}</select>
+          <select id="pr-dist" class="filter-control" title="Xem nhanh đơn giá hiệu lực thực tế theo NPP"><option value="">-- Theo cấu hình Vùng / Miền --</option>${selectOptionsHtml(dists, state.pricePreviewDistId || "", null)}</select>`,
+        columns: [
+          ["sku", "SKU"],
+          ["name", "Sản phẩm"],
+          ["unit", "ĐVT"],
+          ["orderType", "Loại đơn", (r) => escapeHtml(t(r.orderType === "SellIn" ? "Đơn nhập (sell-in)" : "Đơn bán (sell-out)"))],
+          ["scopeLabel", "Phạm vi áp dụng", (r) => {
+            const cls = r.scopeType === "Area" ? "badge-info" : (r.scopeType === "Region" ? "badge-warning" : "badge-success");
+            return `<span class="badge ${cls}">${escapeHtml(r.scopeLabel || "Tất cả Vùng/Miền")}</span>`;
+          }],
+          ["currency", "Tiền tệ"],
+          ["unitPrice", "Đơn giá hiệu lực"],
+          ["effectiveFrom", "Từ ngày"],
+          ["effectiveTo", "Đến ngày"]
+        ],
+        actions: isPreviewingDist ? [] : [{ id: "delete", label: "Xóa", danger: true }]
       });
-      $("#pr-dist")?.addEventListener("change", (e) => { state.selectedDistributorId = e.target.value; loadPrices(); });
       $("#pr-type")?.addEventListener("change", (e) => { state.selectedOrderType = e.target.value; loadPrices(); });
+      $("#pr-region")?.addEventListener("change", (e) => {
+        state.priceRegionId = e.target.value;
+        if (state.priceAreaId && !getFilteredAreas(state.priceRegionId).some((a) => String(a.id) === String(state.priceAreaId))) {
+          state.priceAreaId = "";
+        }
+        loadPrices();
+      });
+      $("#pr-area")?.addEventListener("change", (e) => { state.priceAreaId = e.target.value; loadPrices(); });
+      $("#pr-dist")?.addEventListener("change", (e) => { state.pricePreviewDistId = e.target.value; loadPrices(); });
     };
 
     const loadPrices = async () => {
-      if (!state.selectedDistributorId) {
-        region.innerHTML = `<div class="panel"><div class="empty-state"><strong>Chưa có NPP</strong>Tạo NPP GT trước để thiết lập bảng giá.</div></div>`;
-        return;
-      }
       try {
-        const rows = normalizeArray(await api(`/api/dms/prices?distributorId=${encodeURIComponent(state.selectedDistributorId)}&orderType=${encodeURIComponent(state.selectedOrderType)}`));
+        const params = new URLSearchParams({ orderType: state.selectedOrderType || "SellOut" });
+        if (state.pricePreviewDistId) {
+          params.set("distributorId", state.pricePreviewDistId);
+        } else {
+          if (state.priceRegionId) params.set("regionId", state.priceRegionId);
+          if (state.priceAreaId) params.set("areaId", state.priceAreaId);
+        }
+        const rows = normalizeArray(await api(`/api/dms/prices?${params.toString()}`));
         state.pageData = rows;
         drawPrices();
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
     };
 
+    region.addEventListener("click", async (ev) => {
+      const btnEl = ev.target.closest("[data-row-action='delete']");
+      if (!btnEl) return;
+      if (!confirm(t("Xóa bảng giá này?"))) return;
+      try {
+        await api(`/api/dms/prices/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" });
+        toast("Đã xóa bảng giá.", "success");
+        await loadPrices();
+      } catch (e) { toast(e.message, "error"); }
+    });
+
     $("#btn-set-price")?.addEventListener("click", async () => {
       const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false").catch(() => []));
       const nowIso = new Date().toISOString().slice(0, 16);
-      showModal("Thiết lập bảng giá NPP", "Hệ thống tự lấy giá hiệu lực mới nhất khi lên đơn GT.", `<form id="price-form"><div class="form-grid">
-        <label class="field">NPP *<select name="distributorId" required>${selectOptionsHtml(dists, state.selectedDistributorId, "Chọn NPP")}</select></label>
+      const initRegionId = state.priceRegionId || "";
+      const initAreaList = getFilteredAreas(initRegionId);
+      showModal("Thiết lập bảng giá", "Chọn Vùng và/hoặc Miền áp dụng; để trống cả hai để áp dụng cho tất cả. Khi lên đơn sẽ ưu tiên Miền → Vùng → Tất cả.", `<form id="price-form"><div class="form-grid">
+        <label class="field">Vùng (để trống = Tất cả Vùng)<select name="regionTerritoryId" id="pf-region"><option value="">-- Tất cả Vùng (áp dụng toàn hệ thống) --</option>${selectOptionsHtml(regions, initRegionId, null)}</select></label>
+        <label class="field">Miền (để trống = Toàn Vùng / Tất cả)<select name="areaTerritoryId" id="pf-area"><option value="">-- Tất cả Miền --</option>${selectOptionsHtml(initAreaList, state.priceAreaId || "", null)}</select></label>
         <label class="field">Sản phẩm / biến thể SKU *<select name="productId" required>${selectOptionsHtml(prods, "", "Chọn sản phẩm", "id", (p) => `${p.name} (${p.sku} · ${p.currency || getDefaultCurrencyCode()})`)}</select></label>
         <label class="field">Loại đơn *<select name="orderType"><option value="SellOut" ${state.selectedOrderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${state.selectedOrderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select></label>
         <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml()}</select></label>
@@ -752,11 +800,27 @@ async function renderProductsAndPrices(content, pageId = "products") {
         <label class="field">Hiệu lực từ *<input name="effectiveFrom" type="datetime-local" value="${nowIso}" required></label>
         <label class="field">Hiệu lực đến<input name="effectiveTo" type="datetime-local"></label>
       </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu bảng giá</button></div></form>`);
+      const regionSel = $("#pf-region");
+      const areaSel = $("#pf-area");
+      regionSel?.addEventListener("change", () => {
+        if (!areaSel) return;
+        const filteredAreas = getFilteredAreas(regionSel.value);
+        const curArea = areaSel.value;
+        areaSel.innerHTML = `<option value="">-- Tất cả Miền --</option>${selectOptionsHtml(filteredAreas, filteredAreas.some((a) => String(a.id) === String(curArea)) ? curArea : "", null)}`;
+      });
+      areaSel?.addEventListener("change", () => {
+        if (!areaSel.value || !regionSel) return;
+        const chosenArea = areas.find((a) => String(a.id) === String(areaSel.value));
+        if (chosenArea?.parentId && String(regionSel.value) !== String(chosenArea.parentId)) {
+          regionSel.value = chosenArea.parentId;
+        }
+      });
       $("#price-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.currentTarget);
         const body = {
-          distributorId: fd.get("distributorId"),
+          regionTerritoryId: fd.get("regionTerritoryId") || null,
+          areaTerritoryId: fd.get("areaTerritoryId") || null,
           productId: fd.get("productId"),
           orderType: fd.get("orderType"),
           unitPrice: Number(fd.get("unitPrice")),
