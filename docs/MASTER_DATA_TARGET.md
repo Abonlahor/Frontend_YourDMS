@@ -54,6 +54,8 @@ Ví dụ:
 - Custom report.
 - Custom workflow step.
 
+Đánh giá Phase 3d (2026-12-11): trạng thái và bước quy trình đơn Sell-out đã cấu hình theo công ty một phần. `OrderStatusDefinition` (tên, thứ tự, khóa sửa, kết thúc) và `OrderWorkflowStepConfig` (quyền, phạm vi, tự duyệt, cho trả lại/hủy, bật/tắt) lưu theo công ty; web đọc `/api/dms/order-statuses` để vẽ stepper, không hard-code. Chưa hỗ trợ thêm trạng thái hoặc bước mới vì luồng chuyển trạng thái (tính CTKM, giữ tồn, xuất kho, giao hàng) gắn với mã trạng thái chuẩn trong BE. Chưa có công ty thật cần trạng thái riêng nên chưa thiết kế thêm; khi có nhu cầu, hướng mở là trạng thái phụ (sub-status) gắn vào trạng thái chuẩn, additive.
+
 ## Nguyên tắc FE
 
 FE không mở rộng danh sách ngành bằng cách thêm chuỗi vào file JavaScript. FE nhận schema/capability từ backend và render form/table/filter tương ứng.

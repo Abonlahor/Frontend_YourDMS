@@ -92,6 +92,8 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 
 **Gate:** tạo đơn đi hết quy trình trên trình duyệt; double submit không tạo trùng; audit timeline đúng thứ tự; test BE cho submit lặp.
 
+**Kết quả (2026-12-11):** hoàn tất, báo cáo [PHASE_3D_ORDERS_APPROVALS.md](./PHASE_3D_ORDERS_APPROVALS.md). Người dùng chốt: (1) gửi lại nháp trả `200` kèm yêu cầu đang có; (2) tài khoản không gắn nhân sự tạo nháp trả `422`; (3) quyết định phê duyệt bắt buộc `approvals:approve`; (4) timeline dựng từ mốc thời gian sẵn có và audit, không thêm bảng. Việc chưa xong đã chép sang Phase 3g, 3i và Phase 4.
+
 ---
 
 ## Phase 3e — Slice Tồn kho
@@ -147,7 +149,9 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 
 **Phạm vi:** `contacts`, `leads`, `invoices`, `communications` (`views-crm-admin.js`): state riêng, guard `crm:*`, khung lỗi, lỗi tại field; Lead → Outlet qua DOA dùng stepper của 3d.
 
-**Việc dồn từ phase trước:** chưa có.
+**Việc dồn từ phase trước**
+
+- Phase 3d: component `workflowStepperHtml`, `auditTimelineHtml` (`ui-table.js`) và `buildApprovalStepper`/`buildApprovalTimelineEvents` (`views-crm-admin.js`) đã có; màn Lead chưa dùng. Chuyển đổi Lead tạo phiếu DOA `LeadConvert`: hiện tiến trình phiếu trong chi tiết Lead.
 
 **Quyết định cần người dùng:** chưa có.
 
@@ -191,6 +195,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 
 - Phase 1.2c → Phase 3: state riêng theo màn hình. Tiến độ: đã chuyển Sản phẩm, Bảng giá (bộ lọc), NPP, Chuỗi, Điểm bán; mỗi slice 3c–3h chuyển màn của mình, 3i chuyển phần còn lại và gỡ state chung.
 - Phase 3a: form chỉ đọc trong popup ở chế độ tập đoàn phải khai báo `data-allow-in-group`; rà toàn bộ khi gỡ state chung.
+- Phase 3d: bảng "Cấu hình quy trình đơn Sell-out" trong Cài đặt công ty (`views-crm-admin.js`, gọi `GET/PUT /api/dms/order-workflow-steps`) chưa chuyển state riêng, chưa có lỗi tại field; thuộc màn `company-settings`. Tiến độ state riêng: thêm Đơn sell-in, Đơn sell-out, Phê duyệt (yêu cầu và luồng DOA).
 
 **Gate:** `grep state.pageData` trong `public/js/views-*.js` không còn kết quả; toàn bộ test pass.
 
@@ -215,6 +220,12 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3c: `GET /api/dms/prices` lọc, tìm, sắp xếp và phân trang trong bộ nhớ sau khi tải toàn bộ giá còn hiệu lực; danh mục sản phẩm tải tối đa 2.000 SKU (form giá/CTKM đọc lần lượt các trang 200). Đo tải và chuyển xuống truy vấn DB nếu cần.
 - Phase 3c (quyết định 2 của người dùng): phạm vi giá giữ Vùng/Miền/Tất cả; mô hình mở (theo cấp địa bàn bất kỳ hoặc nhóm khách hàng) là backlog, chỉ làm khi có công ty thật cần, additive theo `MASTER_DATA_TARGET.md`.
 - Phase 3c: chưa kiểm tra trên trình duyệt hiển thị lỗi nhập CSV bảng giá theo dòng/cột và tài khoản chỉ có `prices:update` (BE đã có test 422); đưa vào bộ E2E.
+- Phase 3d (quyết định 3): `POST /api/approvals/requests/{id}/decision` nay bắt buộc `approvals:approve`; người duyệt trên Mobile thiếu quyền này nhận `403`. Cần owner Mobile xác nhận và rà vai trò người duyệt trên dữ liệu thật trước khi triển khai.
+- Phase 3d: quyết định phê duyệt chỉ kiểm tra quyền `approvals:approve`, chưa kiểm tra người duyệt có đúng vai trò/người duyệt của cấp hiện tại trong luồng DOA (`ApproverRoleId`, `ApproverUserId`). Backlog, cần người dùng chốt trước khi làm.
+- Phase 3d (quyết định 4): timeline đơn chỉ giữ lần gần nhất của mỗi mốc (ví dụ trả lại hai lần chỉ thấy lần sau); lịch sử đầy đủ xem qua audit (cần quyền `audit:view`). Bảng lịch sử trạng thái là backlog khi có nhu cầu.
+- Phase 3d: `GET /api/dms/orders` lọc, tìm, sắp xếp, phân trang trong bộ nhớ sau khi tải toàn bộ đơn trong phạm vi; `GET /api/approvals/requests?search=` dùng `lower()` (SQLite chỉ hạ chữ ASCII, PostgreSQL đúng), chưa bỏ dấu. Đo tải và chuyển truy vấn khi cần.
+- Phase 3d: chưa kiểm tra trên trình duyệt đơn sell-in, sửa/trả lại/hủy đơn, phiếu duyệt nhiều cấp gặp `409` và tài khoản thiếu `approvals:approve` (đã có test BE/FE); đưa vào bộ E2E.
+- Phase 3d: quy tắc nhập CSV điểm bán dòng `Status = Draft` từ tài khoản không gắn nhân sự (lỗi 422 tại cột Status) chưa có test BE riêng; đưa vào bộ E2E/contract.
 
 **Quyết định cần người dùng**
 
@@ -236,7 +247,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 | 3a | Hoàn tất | `PHASE_3_FE_FOUNDATION.md` | |
 | 3b | Hoàn tất | `PHASE_3B_PARTY.md` | |
 | 3c | Hoàn tất | `PHASE_3C_PRICING_PROMO.md` | BE `06c868a`; ĐVT dồn 3e; đo tải giá, phạm vi giá mở, E2E nhập CSV dồn 4 |
-| 3d | Chưa bắt đầu | | |
+| 3d | Hoàn tất | `PHASE_3D_ORDERS_APPROVALS.md` | BE `b31c8f7` + tìm kiếm phiếu duyệt; Lead dùng stepper dồn 3g; cấu hình quy trình đơn dồn 3i; Mobile xác nhận quyền duyệt, người duyệt theo cấp, đo tải đơn dồn 4 |
 | 3e | Chưa bắt đầu | | |
 | 3f | Chưa bắt đầu | | |
 | 3g | Chưa bắt đầu | | |

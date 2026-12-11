@@ -15,9 +15,11 @@ import {
   getVisiblePermissionResources, pageHeading, setBreadcrumbs, renderTabs, loadingPanel
 } from "./pages-config.js";
 import {
-  applyApiFieldErrors, bindChannelTargets, clearFieldErrors, currencyOptionsHtml, formatAuditSideSummary, renderAuditHistoryTable, renderDataTable,
-  selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions
+  applyApiFieldErrors, auditTimelineHtml, bindChannelTargets, clearFieldErrors, createActionGuard, currencyOptionsHtml, formatAuditSideSummary, renderAuditHistoryTable, renderDataTable,
+  selectOptionsHtml, showErrorSummary, showFieldErrors, showLoadError, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions, workflowStepperHtml
 } from "./ui-table.js";
+import { permAttr } from "./permission-guard.js";
+import { buildListQuery, getViewState, normalizePageSize } from "./view-state.js";
 
 export async function renderCrmOrAdminPage(pageId, content) {
   if (pageId === "contacts") return renderContacts(content);
@@ -280,127 +282,209 @@ async function renderLeads(content) {
 }
 
 // 3. APPROVALS & DYNAMIC DOA WORKFLOWS
+/**
+ * Mô hình stepper cho phiếu duyệt nhiều cấp (Phase 3d): một bước cho mỗi cấp 1..totalSteps.
+ * Trả về `{ steps, currentKey, outcome, note }` cho `workflowStepperHtml`.
+ */
+export function buildApprovalStepper(request = {}) {
+  const total = Math.max(1, Number(request?.totalSteps) || 1);
+  const current = Math.min(total, Math.max(1, Number(request?.currentStep) || 1));
+  const steps = Array.from({ length: total }, (_, i) => ({ key: `step-${i + 1}`, label: `Cấp ${i + 1}` }));
+  const status = String(request?.status || "Pending");
+  if (status === "Approved") return { steps, currentKey: `step-${total}`, outcome: "done", note: "Phiếu đã được duyệt đủ các cấp." };
+  if (status === "Rejected") {
+    const rejected = normalizeArray(request?.actions).filter((a) => a?.decision === "Rejected").pop();
+    const at = Number(rejected?.stepOrder) || current;
+    return { steps, currentKey: `step-${at}`, outcome: "rejected", note: rejected?.comment ? `Bị từ chối ở cấp ${at}: ${rejected.comment}` : `Bị từ chối ở cấp ${at}.` };
+  }
+  return { steps, currentKey: `step-${current}`, outcome: "", note: `Đang chờ duyệt cấp ${current}/${total}.` };
+}
+
+/** Sự kiện timeline của phiếu duyệt: thời điểm gửi và từng quyết định theo cấp (từ `actions`). */
+export function buildApprovalTimelineEvents(request = {}) {
+  const decisionLabels = { Approved: "Duyệt", Rejected: "Từ chối" };
+  return [
+    { at: request?.createdAt, title: "Gửi yêu cầu duyệt", actor: request?.requester || "" },
+    ...normalizeArray(request?.actions).map((a) => ({
+      at: a?.createdAt,
+      title: `Cấp ${a?.stepOrder ?? "?"}: ${decisionLabels[a?.decision] || a?.decision || ""}`,
+      actor: a?.actor || "",
+      detail: a?.comment || "",
+      tone: a?.decision === "Rejected" ? "danger" : "success"
+    }))
+  ].filter((e) => e.at);
+}
+
 async function renderApprovals(content) {
   setBreadcrumbs("Phê duyệt (DOA)");
   if (!["requests", "workflows"].includes(state.tab)) state.tab = "requests";
   const tabs = [{ label: "Yêu cầu phê duyệt", value: "requests" }, { label: "Cấu hình luồng duyệt (DOA)", value: "workflows" }];
   const btn = state.tab === "requests"
-    ? (hasPermission("approvals", "create") ? `<button class="button button-primary" id="btn-create-apr" type="button">＋ Tạo yêu cầu duyệt</button>` : "")
-    : (hasPermission("approvals", "create") ? `<button class="button button-primary" id="btn-create-wf" type="button">＋ Tạo luồng DOA</button>` : "");
+    ? `<button class="button button-primary" id="btn-create-apr" type="button" ${permAttr("approvals", "create")} data-write-action>＋ Tạo yêu cầu duyệt</button>`
+    : `<button class="button button-primary" id="btn-create-wf" type="button" ${permAttr("approvals", "create")} data-write-action>＋ Tạo luồng DOA</button>`;
   content.innerHTML = `${pageHeading("Phê duyệt đa cấp động (DOA)", "Quản lý phiếu duyệt nhiều cấp và cấu hình quy trình duyệt trên UI.", btn)}${renderTabs(tabs, state.tab)}<div id="apr-region">${loadingPanel()}</div>`;
   const region = $("#apr-region");
+  const actionGuard = createActionGuard();
+  const fieldError = (key) => `<small class="field-error-text" data-field-error="${key}" hidden></small>`;
 
   if (state.tab === "requests") {
+    // Phase 3d: state riêng, phân trang và tìm kiếm phía server (trước đây chỉ thấy 50 phiếu đầu).
+    const view = getViewState("approval-requests", { filters: { status: "", documentType: "" } });
     const approvalStatusOpts = [
       { value: "Pending", label: "Chờ duyệt" },
       { value: "Approved", label: "Đã duyệt" },
       { value: "Rejected", label: "Từ chối" }
     ];
+    const canDecide = () => hasPermission("approvals", "approve") && !isGroupContext();
     const drawRequests = () => {
       renderDataTable(region, {
-        rows: state.pageData, search: state.search,
-        onSearch: (v, cb) => { state.search = v; drawRequests(); cb(); },
-        toolbarHtml: `<select id="apr-st" class="filter-control">${staticOptionsHtml(approvalStatusOpts, state.status || "", "Tất cả trạng thái")}</select>
-          <select id="apr-dt" class="filter-control">${staticOptionsHtml(DOA_DOCUMENT_TYPE_OPTIONS, state.filters?.documentType || "", "Tất cả loại phiếu")}</select>`,
+        rows: view.rows, search: view.search, viewState: view, permResource: "approvals",
+        paginated: true, pageNumber: view.pageNumber, pageSize: view.pageSize, total: view.total,
+        onPageChange: (p) => { view.pageNumber = p; load(); },
+        onPageSizeChange: (n) => { view.pageSize = normalizePageSize(n); view.pageNumber = 1; load(); },
+        onServerSearch: (v) => { view.search = v; view.pageNumber = 1; load(); },
+        toolbarHtml: `<select id="apr-st" class="filter-control" aria-label="${escapeHtml(t("Lọc trạng thái"))}">${staticOptionsHtml(approvalStatusOpts, view.filters.status || "", "Tất cả trạng thái")}</select>
+          <select id="apr-dt" class="filter-control" aria-label="${escapeHtml(t("Lọc loại phiếu"))}">${staticOptionsHtml(DOA_DOCUMENT_TYPE_OPTIONS, view.filters.documentType || "", "Tất cả loại phiếu")}</select>`,
         columns: [
           ["title", "Tiêu đề"], ["documentType", "Loại phiếu", (r) => escapeHtml(t(DOA_DOCUMENT_TYPE_LABELS[r.documentType] || r.documentType || "—"))], ["requester", "Người gửi"],
-          ["currentStep", "Tiến độ cấp", (r) => `Bước ${r.currentStep}/${r.totalSteps}`],
+          ["currentStep", "Tiến độ cấp", (r) => escapeHtml(`Bước ${r.currentStep}/${r.totalSteps}`)],
           ["status", "Trạng thái"], ["createdAt", "Ngày tạo"]
         ],
-        actions: (r) => [{ id: "detail", label: "Chi tiết" }, ...(r.status === "Pending" ? [{ id: "decision", label: "Quyết định" }] : [])]
+        actions: (r) => [{ id: "detail", label: "Chi tiết" }, ...(r.status === "Pending" && canDecide() ? [{ id: "decision", label: "Quyết định" }] : [])]
       });
-      $("#apr-st")?.addEventListener("change", (e) => { state.status = e.target.value; load(); });
-      $("#apr-dt")?.addEventListener("change", (e) => { state.filters = { ...state.filters, documentType: e.target.value }; load(); });
+      $("#apr-st")?.addEventListener("change", (e) => { view.filters.status = e.target.value; view.pageNumber = 1; load(); });
+      $("#apr-dt")?.addEventListener("change", (e) => { view.filters.documentType = e.target.value; view.pageNumber = 1; load(); });
     };
     const load = async () => {
       const loadTicket = beginViewLoad(content, "load");
       try {
-        const params = new URLSearchParams();
-        if (state.status) params.set("status", state.status);
-        if (state.filters?.documentType) params.set("documentType", state.filters.documentType);
-        const rows = normalizeArray(await api(`/api/approvals/requests?${params}`, { signal: loadTicket.signal }));
+        const params = buildListQuery(view, { status: view.filters.status, documentType: view.filters.documentType });
+        const res = await api(`/api/approvals/requests?${params}`, { signal: loadTicket.signal });
         if (!loadTicket.isCurrent()) return;
-        state.pageData = rows;
+        if (res && Array.isArray(res.items)) {
+          view.rows = res.items;
+          view.total = Number(res.total ?? res.items.length);
+        } else {
+          view.rows = normalizeArray(res);
+          view.total = view.rows.length;
+        }
         drawRequests();
-      } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+      } catch (e) {
+        if (!loadTicket.isCurrent()) return;
+        showLoadError(region, e, load);
+      }
     };
     $("#btn-create-apr")?.addEventListener("click", () => {
-      showModal("Tạo yêu cầu phê duyệt", "", `<form id="apr-form"><div class="form-grid">
-        <label class="field full">Tiêu đề *<input name="title" required></label>
+      showModal("Tạo yêu cầu phê duyệt", "", `<form id="apr-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+        <label class="field full">Tiêu đề *<input name="title" required>${fieldError("title")}</label>
         <label class="field">Loại phiếu duyệt *<select name="documentType">${staticOptionsHtml([...DOA_DOCUMENT_TYPE_OPTIONS, { value: "General", label: DOA_DOCUMENT_TYPE_LABELS.General }])}</select></label>
-        <label class="field">Giá trị (nếu có)<input name="amount" type="number" step="any"></label>
+        <label class="field">Giá trị (nếu có)<input name="amount" type="number" step="any">${fieldError("amount")}</label>
         <label class="field full">Nội dung chi tiết<textarea name="payload"></textarea></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Gửi yêu cầu</button></div></form>`);
-      $("#apr-form").addEventListener("submit", async (ev) => {
+      </div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit" data-write-action>Gửi yêu cầu</button></div></form>`);
+      const form = $("#apr-form");
+      form?.addEventListener("submit", (ev) => {
         ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        const dt = fd.get("documentType");
-        try {
-          await api("/api/approvals/requests", { method: "POST", body: { title: fd.get("title"), category: dt, documentType: dt, amount: fd.get("amount") ? Number(fd.get("amount")) : null, payload: fd.get("payload") ? { description: fd.get("payload") } : null } });
-          closeModal(); toast("Đã tạo yêu cầu phê duyệt.", "success"); load();
-        } catch (e) { $("#modal-error").textContent = e.message; }
+        actionGuard.run("create-request", async () => {
+          clearFieldErrors(form);
+          const title = String(form.title.value || "").trim();
+          if (!title) {
+            const errors = { title: t("Vui lòng nhập tiêu đề.") };
+            showFieldErrors(form, errors);
+            showErrorSummary(form, errors);
+            return;
+          }
+          const dt = form.documentType.value;
+          try {
+            await api("/api/approvals/requests", { method: "POST", body: { title, category: dt, documentType: dt, amount: form.amount.value ? Number(form.amount.value) : null, payload: form.payload.value ? { description: form.payload.value } : null } });
+            closeModal(); toast("Đã tạo yêu cầu phê duyệt.", "success"); load();
+          } catch (e) {
+            if (applyApiFieldErrors(form, e)) showErrorSummary(form, e.data.errors);
+            else showErrorSummary(form, {}, e.message);
+          }
+        }, $(`[form="apr-form"][type="submit"]`));
       });
     });
+    const openDecision = (row) => {
+      const stepper = buildApprovalStepper(row);
+      showModal("Quyết định phê duyệt", `Đang ở bước ${row.currentStep}/${row.totalSteps}.`, `${workflowStepperHtml(stepper.steps, stepper.currentKey, { outcome: stepper.outcome, label: "Các cấp duyệt" })}<form id="dec-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+        <label class="field full">Kết quả *<select name="decision" required><option value="Approved">Phê duyệt</option><option value="Rejected">Từ chối</option></select></label>
+        <label class="field full">Nhận xét (bắt buộc khi từ chối)<textarea name="comment"></textarea>${fieldError("comment")}</label>
+      </div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit" data-write-action ${permAttr("approvals", "approve")}>Gửi quyết định</button></div></form>`);
+      const form = $("#dec-form");
+      form?.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        actionGuard.run(`decision:${row.id}`, async () => {
+          clearFieldErrors(form);
+          const decision = form.decision.value;
+          const comment = String(form.comment.value || "").trim();
+          if (decision === "Rejected" && !comment) {
+            const errors = { comment: t("Vui lòng nhập lý do khi từ chối.") };
+            showFieldErrors(form, errors);
+            showErrorSummary(form, errors);
+            return;
+          }
+          try {
+            // expectedStep: BE trả 409 nếu phiếu đã sang cấp khác (bấm trùng, người khác vừa duyệt) thay vì duyệt thêm một cấp.
+            await api(`/api/approvals/requests/${encodeURIComponent(row.id)}/decision`, { method: "POST", body: { decision, comment: comment || null, expectedStep: Number(row.currentStep) || 1 } });
+            closeModal(); toast("Đã xử lý phiếu duyệt.", "success"); load();
+          } catch (e) {
+            showErrorSummary(form, {}, e.message);
+            if (e?.status === 409) load();
+          }
+        }, $(`[form="dec-form"][type="submit"]`));
+      });
+    };
     region.addEventListener("click", (ev) => {
       const btnEl = ev.target.closest("[data-row-action]");
       if (!btnEl) return;
-      const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
+      const row = view.rows.find((x) => String(x.id) === String(btnEl.dataset.id));
       if (!row) return;
       if (btnEl.dataset.rowAction === "detail") {
-        const decLabels = { Approved: "Đã duyệt", Rejected: "Từ chối", Pending: "Chờ duyệt" };
-        const timeline = (row.actions || []).length
-          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Lịch sử duyệt từng cấp</h2></div>${row.actions.map((a) => `<div class="detail-item" style="margin-bottom:6px"><strong>Bước ${a.stepOrder} · ${escapeHtml(a.actor)} (${escapeHtml(t(decLabels[a.decision] || a.decision))})</strong><small>${escapeHtml(a.comment || "")} · ${escapeHtml(formatValue(a.createdAt, "createdAt"))}</small></div>`).join("")}`
-          : "";
-        return showRecordDetailsModal(row, `Phiếu duyệt: ${row.title}`, "ApprovalRequest", timeline);
+        const stepper = buildApprovalStepper(row);
+        const extra = `${workflowStepperHtml(stepper.steps, stepper.currentKey, { outcome: stepper.outcome, note: stepper.note, label: "Các cấp duyệt" })}${auditTimelineHtml(buildApprovalTimelineEvents(row), { title: "Lịch sử duyệt từng cấp", emptyText: "Chưa có quyết định nào." })}`;
+        return showRecordDetailsModal(row, `Phiếu duyệt: ${row.title}`, "ApprovalRequest", extra);
       }
-      if (btnEl.dataset.rowAction === "decision") {
-        showModal("Quyết định phê duyệt", `Đang ở bước ${row.currentStep}/${row.totalSteps}.`, `<form id="dec-form"><div class="form-grid">
-          <label class="field full">Kết quả *<select name="decision" required><option value="Approved">Phê duyệt</option><option value="Rejected">Từ chối</option></select></label>
-          <label class="field full">Nhận xét<textarea name="comment"></textarea></label>
-        </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Gửi quyết định</button></div></form>`);
-        $("#dec-form").addEventListener("submit", async (ev2) => {
-          ev2.preventDefault();
-          const fd = new FormData(ev2.currentTarget);
-          try { await api(`/api/approvals/requests/${encodeURIComponent(row.id)}/decision`, { method: "POST", body: { decision: fd.get("decision"), comment: fd.get("comment") || null } }); closeModal(); toast("Đã xử lý phiếu duyệt.", "success"); load(); }
-          catch (e) { $("#modal-error").textContent = e.message; }
-        });
-      }
+      if (btnEl.dataset.rowAction === "decision" && canDecide()) return openDecision(row);
     });
     await load();
   } else {
+    const view = getViewState("approval-workflows");
     const loadWf = async () => {
       const loadTicket = beginViewLoad(content, "loadWf");
       try {
-        const rows = normalizeArray(await api(withDeletedQuery("/api/approvals/workflows"), { signal: loadTicket.signal }));
+        const rows = normalizeArray(await api(withDeletedQuery("/api/approvals/workflows", Boolean(view.filters.showDeleted)), { signal: loadTicket.signal }));
         if (!loadTicket.isCurrent()) return;
-        state.pageData = rows;
+        view.rows = rows;
         renderDataTable(region, {
-          rows,
-          columns: [["name", "Tên quy trình"], ["documentType", "Loại phiếu", (r) => escapeHtml(t(DOA_DOCUMENT_TYPE_LABELS[r.documentType] || r.documentType || "—"))], ["channel", "Kênh"], ["steps", "Số cấp duyệt", (r) => `${(r.steps || []).length} cấp`], ["isActive", "Trạng thái"]],
+          rows, viewState: view, permResource: "approvals",
+          columns: [["name", "Tên quy trình"], ["documentType", "Loại phiếu", (r) => escapeHtml(t(DOA_DOCUMENT_TYPE_LABELS[r.documentType] || r.documentType || "—"))], ["channel", "Kênh"], ["steps", "Số cấp duyệt", (r) => escapeHtml(`${(r.steps || []).length} cấp`)], ["isActive", "Trạng thái"]],
           actions: [{ id: "detail", label: "Chi tiết" }, { id: "delete", label: "Xóa", danger: true }],
           bulkDeleteUrl: "/api/approvals/workflows",
-          ...trashFilterOptions("approval-workflows", loadWf)
+          ...trashFilterOptions("approval-workflows", loadWf, "approvals", view)
         });
-      } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+      } catch (e) {
+        if (!loadTicket.isCurrent()) return;
+        showLoadError(region, e, loadWf);
+      }
     };
     $("#btn-create-wf")?.addEventListener("click", async () => {
       const roles = normalizeArray(await api("/api/dms/roles").catch(() => []));
       if (!isViewActive(content)) return;
-      showModal("Tạo luồng phê duyệt đa cấp (DOA)", "Thiết lập tuần tự từ cấp 1 đến cấp N.", `<form id="wf-form"><div class="form-grid">
-        <label class="field">Tên quy trình *<input name="name" required></label>
+      showModal("Tạo luồng phê duyệt đa cấp (DOA)", "Thiết lập tuần tự từ cấp 1 đến cấp N.", `<form id="wf-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+        <label class="field">Tên quy trình *<input name="name" required>${fieldError("name")}</label>
         <label class="field">Loại phiếu *<select name="documentType">${staticOptionsHtml(DOA_DOCUMENT_TYPE_OPTIONS)}</select></label>
         <label class="field">Kênh áp dụng<select name="channel"><option value="All">Tất cả kênh</option><option value="GT">GT</option><option value="MT">MT</option></select></label>
       </div>
       <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">Các cấp duyệt</strong><button type="button" class="button button-small" id="btn-add-step">＋ Thêm cấp duyệt</button></div>
       <div id="wf-steps" class="line-items-box"></div>
-      <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu quy trình</button></div></form>`, true);
+      <div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit" data-write-action>Lưu quy trình</button></div></form>`, true);
       const box = $("#wf-steps");
       const addStep = () => {
         const d = document.createElement("div");
         d.className = "line-item-row cols-3";
-        d.innerHTML = `<select class="ws-role">${selectOptionsHtml(roles, "", "Chọn vai trò duyệt", "id", (r) => `${r.name} (${r.code})`)}</select>
+        d.innerHTML = `<select class="ws-role" aria-label="${escapeHtml(t("Vai trò duyệt"))}">${selectOptionsHtml(roles, "", "Chọn vai trò duyệt", "id", (r) => `${r.name} (${r.code})`)}</select>
           <label class="check-inline"><input type="checkbox" class="ws-esc" checked><span>Tự leo cấp nếu vắng</span></label>
-          <button type="button" class="button button-small button-danger ws-del">×</button>`;
+          <button type="button" class="button button-small button-danger ws-del" aria-label="${escapeHtml(t("Xóa cấp duyệt"))}">×</button>`;
         d.querySelector(".ws-del").addEventListener("click", () => {
           if (box.children.length <= 1) return toast("Quy trình cần ít nhất một cấp duyệt.", "warning");
           d.remove();
@@ -409,29 +493,45 @@ async function renderApprovals(content) {
       };
       addStep();
       $("#btn-add-step").addEventListener("click", addStep);
-      $("#wf-form").addEventListener("submit", async (ev) => {
+      const form = $("#wf-form");
+      form.addEventListener("submit", (ev) => {
         ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        const steps = [...box.children].map((r, i) => ({
-          stepOrder: i + 1,
-          approverRoleId: r.querySelector(".ws-role").value || null,
-          approverUserId: null,
-          escalateToParentOnAbsence: r.querySelector(".ws-esc").checked
-        }));
-        try {
-          await api("/api/approvals/workflows", { method: "POST", body: { name: fd.get("name"), documentType: fd.get("documentType"), channel: fd.get("channel"), steps } });
-          closeModal(); toast("Đã tạo luồng DOA.", "success"); loadWf();
-        } catch (e) { $("#modal-error").textContent = e.message; }
+        actionGuard.run("create-workflow", async () => {
+          clearFieldErrors(form);
+          const name = String(form.name.value || "").trim();
+          if (!name) {
+            const errors = { name: t("Vui lòng nhập tên quy trình.") };
+            showFieldErrors(form, errors);
+            showErrorSummary(form, errors);
+            return;
+          }
+          const steps = [...box.children].map((r, i) => ({
+            stepOrder: i + 1,
+            approverRoleId: r.querySelector(".ws-role").value || null,
+            approverUserId: null,
+            escalateToParentOnAbsence: r.querySelector(".ws-esc").checked
+          }));
+          try {
+            await api("/api/approvals/workflows", { method: "POST", body: { name, documentType: form.documentType.value, channel: form.channel.value, steps } });
+            closeModal(); toast("Đã tạo luồng DOA.", "success"); loadWf();
+          } catch (e) {
+            if (applyApiFieldErrors(form, e)) showErrorSummary(form, e.data.errors);
+            else showErrorSummary(form, {}, e.message);
+          }
+        }, $(`[form="wf-form"][type="submit"]`));
       });
     });
     region.addEventListener("click", async (ev) => {
       const btnEl = ev.target.closest("[data-row-action]");
       if (!btnEl) return;
-      const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
+      const row = view.rows.find((x) => String(x.id) === String(btnEl.dataset.id));
       if (btnEl.dataset.rowAction === "detail" && row) return showRecordDetailsModal(row, "Chi tiết luồng DOA", "ApprovalWorkflow");
       if (btnEl.dataset.rowAction === "delete") {
         if (!confirm(t("Xóa luồng DOA này?"))) return;
-        try { await api(`/api/approvals/workflows/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" }); toast("Đã xóa luồng DOA.", "success"); loadWf(); } catch (e) { toast(e.message, "error"); }
+        await actionGuard.run(`delete-wf:${btnEl.dataset.id}`, async () => {
+          try { await api(`/api/approvals/workflows/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" }); toast("Đã xóa luồng DOA.", "success"); loadWf(); }
+          catch (e) { toast(e.message, "error"); }
+        }, btnEl);
       }
     });
     await loadWf();

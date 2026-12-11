@@ -46,8 +46,8 @@ export const state = {
   dashboardFrom: "",
   dashboardTo: "",
   selectedDistributorId: "",
-  selectedWarehouseId: "",
-  selectedOrderType: "SellOut"
+  selectedWarehouseId: ""
+  // Phase 3d: bỏ selectedOrderType; Bảng giá (3a) và Đơn hàng (3d) giữ loại đơn trong state riêng của màn hình.
 };
 
 export const $ = (selector, root = document) => root.querySelector(selector);

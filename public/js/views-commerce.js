@@ -10,7 +10,7 @@ import {
   applyApiFieldErrors, clearFieldErrors, currencyOptionsHtml, customFieldColumns, customFieldDetailHtml, customFieldInputsHtml, formatFieldLabel,
   hasSchemaCapability, isStandardFieldVisible, readCustomFieldValues, renderDataTable, selectOptionsHtml, showFieldErrors, showRecordDetailsModal,
   staticOptionsHtml, trashFilterOptions, bindCustomFieldFilterBar, customFieldFilterBarHtml, showErrorSummary, showLoadError,
-  openPageWorkspace, normalizeSearchText
+  openPageWorkspace, normalizeSearchText, workflowStepperHtml, auditTimelineHtml, createActionGuard
 } from "./ui-table.js";
 import { permAttr } from "./permission-guard.js";
 import { buildListQuery, getViewState, normalizePageSize } from "./view-state.js";
@@ -1176,11 +1176,114 @@ const SELLOUT_FALLBACK_STATUSES = [
   { sequenceOrder: 99, code: "Cancelled", name: "Đã hủy", isEditableByCreator: false, locksOrderEdit: true }
 ];
 
+const SELLIN_STEPS = [
+  { key: "Draft", label: "Nháp" },
+  { key: "Sent", label: "Đã gửi" },
+  { key: "Sale", label: "Đã xác nhận" },
+  { key: "Done", label: "Hoàn thành" }
+];
+// Trạng thái nhánh phụ (không nằm trên đường chính): hiện bằng kết quả/ghi chú của stepper thay vì một bước.
+const SELLOUT_SIDE_STATUSES = ["Returned", "Cancelled", "Cancel", "PartiallyDelivered"];
+
+/**
+ * Mô hình stepper cho một đơn (Phase 3d). Sell-out lấy danh sách bước từ `/api/dms/order-statuses` (cấu hình theo công ty),
+ * bỏ các trạng thái nhánh phụ (Trả lại, Hủy; Giao một phần chỉ hiện khi đơn đang ở đó).
+ * Trả về `{ steps, currentKey, outcome, note }` cho `workflowStepperHtml`.
+ */
+export function buildOrderStepper(order = {}, statusDefs = []) {
+  const status = String(order?.orderStatus || "");
+  if (String(order?.orderType || "") === "SellIn" || (!statusDefs.length && SELLIN_STEPS.some((s) => s.key === status))) {
+    if (status === "Cancel") return { steps: SELLIN_STEPS, currentKey: "", outcome: "cancelled", note: order.cancelReason ? `Đơn đã hủy: ${order.cancelReason}` : "Đơn đã hủy." };
+    if (status === "Sent" && order.reviewStatus === "Rejected") {
+      return { steps: SELLIN_STEPS, currentKey: "Sent", outcome: "rejected", note: order.rejectionReason ? `Bị trả lại: ${order.rejectionReason}` : "Bị trả lại." };
+    }
+    return { steps: SELLIN_STEPS, currentKey: status, outcome: status === "Done" ? "done" : "", note: "" };
+  }
+  const defs = normalizeArray(statusDefs).slice().sort((a, b) => (a.sequenceOrder ?? 0) - (b.sequenceOrder ?? 0));
+  const isCancelledDef = (d) => d?.isCancelled === true || ["Cancelled", "Cancel"].includes(d?.code);
+  const steps = defs
+    .filter((d) => !isCancelledDef(d) && (!SELLOUT_SIDE_STATUSES.includes(d.code) || (d.code === "PartiallyDelivered" && status === "PartiallyDelivered")))
+    .map((d) => ({ key: d.code, label: d.name || d.code }));
+  const currentDef = defs.find((d) => d.code === status);
+  if ((currentDef && isCancelledDef(currentDef)) || status === "Cancelled") {
+    return { steps, currentKey: "", outcome: "cancelled", note: order.cancelReason ? `Đơn đã hủy: ${order.cancelReason}` : "Đơn đã hủy." };
+  }
+  if (status === "Returned") {
+    const from = steps.some((s) => s.key === order.returnedFromStatus) ? order.returnedFromStatus : (steps[0]?.key || "");
+    const reason = order.rejectionReason ? `: ${order.rejectionReason}` : ".";
+    return { steps, currentKey: from, outcome: "returned", note: `Đơn bị trả lại cho người tạo điều chỉnh${reason}` };
+  }
+  const isFinal = currentDef?.isFinal === true || status === "Completed";
+  return { steps, currentKey: status, outcome: isFinal ? "done" : "", note: "" };
+}
+
+/**
+ * Sự kiện timeline của đơn dựng từ các mốc thời gian sẵn có trên đơn và các đợt giao (Phase 3d, không thêm bảng lịch sử).
+ * Mỗi mốc chỉ giữ lần gần nhất (ví dụ đơn trả lại hai lần chỉ thấy lần sau); lịch sử đầy đủ xem ở "Xem lịch sử thay đổi" (audit).
+ */
+export function buildOrderTimelineEvents(order = {}) {
+  const o = order || {};
+  const events = [
+    { at: o.createdAt, title: o.orderType === "SellIn" ? "Tạo đơn sell-in" : "Tạo đơn nháp", actor: o.createdByName || o.createdBy || "" },
+    { at: o.promoCalculatedAt, title: "Tính CTKM" },
+    { at: o.promoConfirmedAt, title: "Áp dụng CTKM" },
+    { at: o.submittedAt, title: "Gửi duyệt" },
+    // Sell-out ghi reviewedAt cùng lúc duyệt đơn; chỉ hiện mốc xét duyệt riêng cho sell-in hoặc khi bị từ chối.
+    { at: o.orderType === "SellIn" || o.reviewStatus === "Rejected" ? o.reviewedAt : null, title: o.reviewStatus === "Rejected" ? "Từ chối đơn" : "Xét duyệt đơn", tone: o.reviewStatus === "Rejected" ? "danger" : "success", detail: o.reviewStatus === "Rejected" ? (o.rejectionReason || "") : "" },
+    { at: o.approvedAt, title: "Duyệt đơn", tone: "success" },
+    { at: o.acceptedAt && o.acceptedAt !== o.approvedAt ? o.acceptedAt : null, title: "Xác nhận đơn", tone: "success" },
+    { at: o.issuedAt, title: "Xuất kho NPP" },
+    { at: o.shippingStartedAt, title: "Bắt đầu giao hàng" },
+    ...normalizeArray(o.deliveries).map((d, i) => ({ at: d?.deliveredAt || d?.createdAt, title: `Giao hàng đợt ${i + 1}`, detail: d?.note || "" })),
+    { at: o.returnedAt, title: "Trả lại đơn", tone: "warning", detail: [o.rejectionReason, o.rejectionNote].filter(Boolean).join(" · ") },
+    { at: o.cancelledAt, title: "Hủy đơn", tone: "danger", detail: o.cancelReason || "" },
+    { at: o.completedAt, title: "Hoàn thành", tone: "success" }
+  ];
+  return events.filter((e) => e.at);
+}
+
+/** Lý do không sửa được đơn (hiển thị trong chi tiết); chuỗi rỗng nếu đơn còn sửa được. */
+export function orderLockReason(order = {}, statusDefs = []) {
+  const status = String(order?.orderStatus || "");
+  if (String(order?.orderType || "") === "SellIn") {
+    if (status === "Draft") return "";
+    if (status === "Cancel") return "Đơn đã hủy, không thể chỉnh sửa.";
+    if (status === "Done") return "Đơn đã hoàn thành, không thể chỉnh sửa.";
+    return "Chỉ đơn ở trạng thái Nháp mới được chỉnh sửa.";
+  }
+  const def = normalizeArray(statusDefs).find((d) => d.code === status);
+  const name = def?.name || status;
+  if (["Completed", "Cancelled"].includes(status) || def?.isFinal || def?.isCancelled) return `Đơn ở trạng thái "${name}" đã kết thúc, không thể chỉnh sửa.`;
+  if (def?.locksOrderEdit || ["Approved", "WarehouseIssued", "Delivering", "PartiallyDelivered"].includes(status)) {
+    return `Đơn ở trạng thái "${name}" đã khóa chỉnh sửa. Cần trả lại đơn để người tạo điều chỉnh.`;
+  }
+  return "";
+}
+
+/** Kiểm tra form tạo/sửa đơn; trả về lỗi theo trường `{ distributorId, currency, outletId, discount, tax, lines }`. */
+export function validateOrderInput(body = {}, { isSellOut = true } = {}) {
+  const errors = {};
+  if (!body.distributorId) errors.distributorId = t("Vui lòng chọn Nhà phân phối.");
+  if (!body.currency) errors.currency = t("Vui lòng chọn Tiền tệ đơn hàng.");
+  if (isSellOut && !body.outletId) errors.outletId = t("Vui lòng chọn Điểm bán.");
+  if (Number(body.discount) < 0 || Number.isNaN(Number(body.discount))) errors.discount = t("Chiết khấu không được âm.");
+  if (Number(body.tax) < 0 || Number.isNaN(Number(body.tax))) errors.tax = t("Thuế không được âm.");
+  const lines = normalizeArray(body.lines);
+  if (!lines.length) errors.lines = t("Đơn hàng cần ít nhất một dòng sản phẩm.");
+  else if (lines.some((l) => !l.productId)) errors.lines = t("Mỗi dòng cần chọn sản phẩm.");
+  else if (lines.some((l) => !(Number(l.quantity) > 0))) errors.lines = t("Số lượng mỗi dòng phải lớn hơn 0.");
+  else if (new Set(lines.map((l) => String(l.productId))).size !== lines.length) errors.lines = t("Một sản phẩm chỉ nên có một dòng; hãy gộp số lượng.");
+  return errors;
+}
+
 async function renderOrdersPage(pageId, content) {
   const isSellIn = pageId === "sellin";
   const isSellOut = !isSellIn;
   const orderType = isSellIn ? "SellIn" : "SellOut";
   setBreadcrumbs(isSellIn ? "Đơn sell-in" : "Đơn sell-out");
+  // Phase 3d: mỗi loại đơn có state riêng (trang, cỡ trang, tìm kiếm, sắp xếp, lọc trạng thái).
+  const view = getViewState(`orders-${orderType}`, { filters: { status: "" } });
+  const actionGuard = createActionGuard();
   const mtBlocked = isMtEmployee();
   const canCreateOrder = !mtBlocked && (hasPermission("orders", "create") || hasSellOutStepPermission("create_own", "create") || hasSellOutStepPermission("create_subordinate", "create"));
 
@@ -1189,7 +1292,7 @@ async function renderOrdersPage(pageId, content) {
     isSellIn
       ? "Đơn nhập hàng vào NPP. Kênh MT không phát sinh đơn hàng."
       : "Nháp (SO-xxx) → Tính CTKM theo ngày tạo → Chọn CTKM → Xác nhận (Chờ duyệt) → Duyệt → Xuất kho → Giao hàng / Giao bù → Hoàn thành (ghi nhận KPI người tạo).",
-    canCreateOrder ? `<button class="button button-primary" id="btn-create-order" type="button">＋ ${escapeHtml(t(isSellIn ? "Tạo đơn sell-in" : "Tạo đơn sell-out"))}</button>` : ""
+    canCreateOrder ? `<button class="button button-primary" id="btn-create-order" type="button" data-write-action>＋ ${escapeHtml(t(isSellIn ? "Tạo đơn sell-in" : "Tạo đơn sell-out"))}</button>` : ""
   )}${mtBlocked ? `<div class="notice-inline" style="margin-bottom:14px">${escapeHtml(t("Tài khoản thuộc kênh MT: hệ thống không hỗ trợ tạo hoặc xử lý đơn sell-in / sell-out cho kênh MT."))}</div>` : ""}<div id="order-region">${loadingPanel()}</div>`;
   const region = $("#order-region");
   if (mtBlocked) {
@@ -1220,18 +1323,32 @@ async function renderOrdersPage(pageId, content) {
     const lbl = def ? `${def.sequenceOrder}. ${def.name}` : r.orderStatus;
     return statusBadge(r.orderStatus, lbl);
   };
+  const fieldError = (key) => `<small class="field-error-text" data-field-error="${key}" hidden></small>`;
+
+  /** Gắn xử lý submit cho form trong popup: chống bấm trùng, lỗi tại field + tóm tắt, giữ dữ liệu đã nhập. */
+  const bindGuardedSubmit = (form, key, handler) => {
+    form?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const button = form.id ? $(`[form="${form.id}"][type="submit"]`) || form.querySelector?.('button[type="submit"]') : form.querySelector?.('button[type="submit"]');
+      actionGuard.run(key, async () => {
+        clearFieldErrors(form);
+        try {
+          await handler(form);
+        } catch (e) {
+          if (isAbortError(e)) return;
+          showFormApiError(form, e);
+        }
+      }, button);
+    });
+  };
 
   async function load() {
     const loadTicket = beginViewLoad(content, "load");
     try {
-      const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize), orderType });
-      if (state.status) params.set("orderStatus", state.status);
-      if (state.search) params.set("search", state.search);
-      if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
+      const params = buildListQuery(view, { orderType, orderStatus: view.filters.status });
       const res = await api(`/api/dms/orders?${params}`, { signal: loadTicket.signal });
       if (!loadTicket.isCurrent()) return;
-      state.pageData = normalizeArray(res);
-      state.total = Number(res?.total ?? state.pageData.length);
+      applyPriceListResult(view, res);
       const sellInStatusOptions = [
         ["Draft", "Nháp"],
         ["Sent", "Đã gửi"],
@@ -1240,14 +1357,16 @@ async function renderOrdersPage(pageId, content) {
         ["Cancel", "Đã hủy"]
       ];
       const statusFilterHtml = isSellOut
-        ? `<select id="ord-status" class="filter-control"><option value="">Tất cả trạng thái</option>${statusDefs.map((s) => `<option value="${escapeHtml(s.code)}" ${state.status === s.code ? "selected" : ""}>${s.sequenceOrder}. ${escapeHtml(s.name)}</option>`).join("")}</select>`
-        : `<select id="ord-status" class="filter-control"><option value="">Tất cả trạng thái</option>${sellInStatusOptions.map(([v, lbl]) => `<option value="${v}" ${state.status === v ? "selected" : ""}>${escapeHtml(t(lbl))}</option>`).join("")}</select>`;
+        ? `<select id="ord-status" class="filter-control" aria-label="${escapeHtml(t("Lọc trạng thái"))}"><option value="">Tất cả trạng thái</option>${statusDefs.map((s) => `<option value="${escapeHtml(s.code)}" ${view.filters.status === s.code ? "selected" : ""}>${s.sequenceOrder}. ${escapeHtml(s.name)}</option>`).join("")}</select>`
+        : `<select id="ord-status" class="filter-control" aria-label="${escapeHtml(t("Lọc trạng thái"))}"><option value="">Tất cả trạng thái</option>${sellInStatusOptions.map(([v, lbl]) => `<option value="${v}" ${view.filters.status === v ? "selected" : ""}>${escapeHtml(t(lbl))}</option>`).join("")}</select>`;
 
-      const draw = () => renderDataTable(region, {
-        rows: state.pageData, search: state.search, paginated: true, pageNumber: state.pageNumber, pageSize: state.pageSize, total: state.total,
-        onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; load(); },
-        onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
-        onSortChange: () => { state.pageNumber = 1; load(); },
+      renderDataTable(region, {
+        rows: view.rows, search: view.search, viewState: view,
+        paginated: true, pageNumber: view.pageNumber, pageSize: view.pageSize, total: view.total,
+        onPageChange: (p) => { view.pageNumber = p; load(); },
+        onPageSizeChange: (n) => { view.pageSize = normalizePageSize(n); view.pageNumber = 1; load(); },
+        onServerSearch: (v) => { view.search = v; view.pageNumber = 1; load(); },
+        onSortChange: () => { view.pageNumber = 1; load(); },
         toolbarHtml: statusFilterHtml,
         columns: isSellOut
           ? [
@@ -1315,18 +1434,27 @@ async function renderOrdersPage(pageId, content) {
           return acts;
         }
       });
-      draw();
-      $("#ord-status")?.addEventListener("change", (e) => { state.status = e.target.value; state.pageNumber = 1; load(); });
-    } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+      $("#ord-status")?.addEventListener("change", (e) => { view.filters.status = e.target.value; view.pageNumber = 1; load(); });
+    } catch (e) {
+      if (!loadTicket.isCurrent()) return;
+      showLoadError(region, e, load);
+    }
   }
 
-  async function openOrderModal(existing = null) {
+  // Phase 3d: form tạo/sửa đơn dài (nhiều dòng sản phẩm) nên mở thành vùng làm việc trong trang thay cho popup.
+  async function openOrderForm(existing = null) {
     const isEdit = Boolean(existing);
-    const [dists, prods, outlets] = await Promise.all([
-      api("/api/dms/distributors").catch(() => []),
-      api(`/api/dms/products?orderType=${orderType}`).catch(() => []),
-      isSellIn ? Promise.resolve([]) : api("/api/dms/outlets?channel=GT&approvalStatus=Approved&page=1&pageSize=200").catch(() => [])
-    ]);
+    let dists, prods, outlets;
+    try {
+      [dists, prods, outlets] = await Promise.all([
+        api("/api/dms/distributors"),
+        fetchAllProducts({ orderType }),
+        isSellIn ? Promise.resolve([]) : api("/api/dms/outlets?channel=GT&approvalStatus=Approved&page=1&pageSize=200")
+      ]);
+    } catch (e) {
+      if (isAbortError(e)) return;
+      return toast(e.message || t("Không tải được dữ liệu cho form đơn hàng."), "error");
+    }
     if (!isViewActive(content)) return;
     const distList = normalizeArray(dists);
     const activeDistId = existing?.distributorId || distList[0]?.id || "";
@@ -1339,6 +1467,7 @@ async function renderOrdersPage(pageId, content) {
       nppPriceMap = new Map(prices.map((pr) => [String(pr.productId || pr.id), pr]));
     };
     await loadNppPrices(activeDistId);
+    if (!isViewActive(content)) return;
     const outletList = normalizeArray(outlets).filter((o) => o.approvalStatus !== "Draft");
     const initialOutlets = activeDistId
       ? outletList.filter((o) => String(o.distributorId) === String(activeDistId))
@@ -1346,27 +1475,37 @@ async function renderOrdersPage(pageId, content) {
     const prodList = normalizeArray(prods);
     const seedLines = existing?.lines?.filter((l) => !l.isFreeGift)?.length
       ? existing.lines.filter((l) => !l.isFreeGift)
-      : [{ productId: prodList[0]?.id || "", quantity: 1 }];
+      : [{ productId: "", quantity: 1 }];
     const initialManualDiscount = existing?.manualDiscount ?? existing?.discount ?? 0;
+    // Một khóa chống trùng cho cả phiên form: bấm lưu lại sau lỗi mạng không tạo thêm đơn.
+    const idempotencyKey = isEdit ? "" : makeIdempotencyKey("ord");
 
-    const modalHint = isSellOut
+    const formHint = isSellOut
       ? (isEdit
           ? "Chỉnh sửa đơn chưa duyệt sẽ đưa đơn về Nháp và hoàn trả toàn bộ tồn giữ chỗ (nếu có)."
           : "Tạo đơn nháp (SO-xxx) ghi nhận cho người tạo đơn & tính KPI khi hoàn thành. Sau khi tạo nháp, nhấn 'Tính CTKM' → 'Chọn & áp CTKM' → 'Xác nhận gửi duyệt'.")
       : "Tạo đơn nhập hàng sell-in vào NPP.";
 
-    showModal(isEdit ? `Sửa đơn ${existing.orderNumber}` : `Tạo đơn nháp ${isSellIn ? "sell-in" : "sell-out"}`, modalHint, `<form id="order-form"><div class="form-grid">
-      <label class="field">Nhà phân phối *<select name="distributorId" id="of-dist" required>${selectOptionsHtml(normalizeArray(dists), existing?.distributorId, "Chọn NPP")}</select></label>
-      <label class="field">Tiền tệ đơn hàng *<select name="currency" id="of-currency" required>${currencyOptionsHtml(existing?.currency || "")}</select></label>
-      ${isSellOut ? `<label class="field full">Điểm bán GT *<select name="outletId" id="of-outlet" required>${selectOptionsHtml(initialOutlets, existing?.outletId, "Chọn điểm bán GT")}</select><small class="field-hint">Đơn hàng ghi nhận theo người tạo (${escapeHtml(state.user?.fullName || state.user?.userName || "tài khoản hiện tại")}); không làm thay đổi SR phụ trách của điểm bán.</small></label>` : ""}
-      <label class="field">Chiết khấu tay<input name="discount" id="of-discount" type="number" step="any" min="0" value="${escapeHtml(initialManualDiscount)}"></label>
-      <label class="field">Thuế<input name="tax" id="of-tax" type="number" step="any" min="0" value="${escapeHtml(existing?.tax ?? 0)}"></label>
+    const workspace = openPageWorkspace(region, {
+      title: isEdit ? `Sửa đơn ${existing.orderNumber}` : `Tạo đơn nháp ${isSellIn ? "sell-in" : "sell-out"}`,
+      note: formHint,
+      bodyHtml: `<form id="order-form" novalidate><div class="form-error" data-error-summary></div><div class="form-grid">
+      <label class="field">Nhà phân phối *<select name="distributorId" id="of-dist" required>${selectOptionsHtml(distList, activeDistId, "Chọn NPP")}</select>${fieldError("distributorId")}</label>
+      <label class="field">Tiền tệ đơn hàng *<select name="currency" id="of-currency" required>${currencyOptionsHtml(existing?.currency || "")}</select>${fieldError("currency")}</label>
+      ${isSellOut ? `<label class="field full">Điểm bán GT *<select name="outletId" id="of-outlet" required>${selectOptionsHtml(initialOutlets, existing?.outletId, "Chọn điểm bán GT")}</select>${fieldError("outletId")}<small class="field-hint">Đơn hàng ghi nhận theo người tạo (${escapeHtml(state.user?.fullName || state.user?.userName || "tài khoản hiện tại")}); không làm thay đổi SR phụ trách của điểm bán.</small></label>` : ""}
+      <label class="field">Chiết khấu tay<input name="discount" id="of-discount" type="number" step="any" min="0" value="${escapeHtml(initialManualDiscount)}">${fieldError("discount")}</label>
+      <label class="field">Thuế<input name="tax" id="of-tax" type="number" step="any" min="0" value="${escapeHtml(existing?.tax ?? 0)}">${fieldError("tax")}</label>
     </div>
-    <div class="form-section-head"><strong>${escapeHtml(t("Danh sách sản phẩm"))}</strong><button type="button" class="button button-small" id="btn-add-oline">＋ Thêm dòng</button></div>
-    <div id="order-lines-box" class="line-items-box"></div>
-    <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">${isEdit ? "Lưu & đưa về nháp" : (isSellIn ? "Tạo đơn nháp" : "Tạo đơn nháp (SO-xxx)")}</button></div></form>`, true);
-
-    const box = $("#order-lines-box");
+    <div class="field full field-no-tooltip">
+      <div class="form-section-head"><strong class="field-label-text">${escapeHtml(t("Danh sách sản phẩm"))}</strong><button type="button" class="button button-small" id="btn-add-oline">＋ Thêm dòng</button></div>
+      <div id="order-lines-box" class="line-items-box"></div>${fieldError("lines")}
+    </div>
+    <div class="modal-actions"><button class="button" type="button" data-workspace-close>Hủy</button><button class="button button-primary" type="submit" data-write-action>${isEdit ? "Lưu & đưa về nháp" : (isSellIn ? "Tạo đơn nháp" : "Tạo đơn nháp (SO-xxx)")}</button></div></form>`
+    });
+    if (!workspace) return;
+    const ws = workspace.element;
+    const form = $("#order-form", ws);
+    const box = $("#order-lines-box", ws);
     const formatProdOption = (p) => {
       const npp = nppPriceMap.get(String(p.id));
       const effPrice = npp ? npp.unitPrice : p.listPrice;
@@ -1374,7 +1513,7 @@ async function renderOrdersPage(pageId, content) {
       return `${p.name} (${p.sku}${p.isCombo ? " · Combo" : ""}) - ${formatValue(effPrice, "price", effCur)}${npp ? " (Giá NPP)" : ""}`;
     };
     const refreshProductDropdownPrices = () => {
-      $$("#order-lines-box .ol-prod").forEach((sel) => {
+      $$(".ol-prod", ws).forEach((sel) => {
         const curVal = sel.value;
         sel.innerHTML = selectOptionsHtml(prodList, curVal, "Chọn sản phẩm", "id", formatProdOption);
       });
@@ -1382,9 +1521,9 @@ async function renderOrdersPage(pageId, content) {
     const addLine = (line = {}) => {
       const div = document.createElement("div");
       div.className = "line-item-row";
-      div.innerHTML = `<select class="ol-prod" required>${selectOptionsHtml(prodList, line.productId, "Chọn sản phẩm", "id", formatProdOption)}</select>
-        <input class="ol-qty" type="number" step="any" min="0.01" value="${escapeHtml(line.quantity ?? 1)}" required>
-        <button type="button" class="button button-small button-danger ol-del">×</button>`;
+      div.innerHTML = `<select class="ol-prod" aria-label="${escapeHtml(t("Sản phẩm"))}">${selectOptionsHtml(prodList, line.productId, "Chọn sản phẩm", "id", formatProdOption)}</select>
+        <input class="ol-qty" type="number" step="any" min="0.01" value="${escapeHtml(line.quantity ?? 1)}" aria-label="${escapeHtml(t("Số lượng"))}">
+        <button type="button" class="button button-small button-danger ol-del" aria-label="${escapeHtml(t("Xóa dòng"))}">×</button>`;
       const syncQtyStep = () => {
         const picked = prodList.find((p) => String(p.id) === String(div.querySelector(".ol-prod").value));
         const qtyInput = div.querySelector(".ol-qty");
@@ -1400,45 +1539,62 @@ async function renderOrdersPage(pageId, content) {
       syncQtyStep();
     };
     seedLines.forEach(addLine);
-    $("#btn-add-oline").addEventListener("click", () => addLine({ quantity: 1 }));
+    $("#btn-add-oline", ws)?.addEventListener("click", () => addLine({ quantity: 1 }));
 
-    $("#of-dist")?.addEventListener("change", async (e) => {
+    $("#of-dist", ws)?.addEventListener("change", async (e) => {
       await loadNppPrices(e.target.value);
+      if (!isViewActive(content)) return;
       refreshProductDropdownPrices();
       if (isSellIn) return;
       const filtered = e.target.value
         ? normalizeArray(await api(`/api/dms/outlets?channel=GT&approvalStatus=Approved&distributorId=${encodeURIComponent(e.target.value)}&page=1&pageSize=200`).catch(() => [])).filter((o) => o.approvalStatus !== "Draft")
         : outletList;
-      $("#of-outlet").innerHTML = selectOptionsHtml(filtered, "", "Chọn điểm bán GT");
+      if (!isViewActive(content)) return;
+      const outletSelect = $("#of-outlet", ws);
+      if (outletSelect) outletSelect.innerHTML = selectOptionsHtml(filtered, "", "Chọn điểm bán GT");
     });
-    $("#of-outlet")?.addEventListener("change", (e) => {
+    $("#of-outlet", ws)?.addEventListener("change", (e) => {
       const picked = outletList.find((o) => String(o.id) === String(e.target.value));
-      if (picked?.distributorId && !$("#of-dist").value) $("#of-dist").value = picked.distributorId;
+      const distSelect = $("#of-dist", ws);
+      if (picked?.distributorId && distSelect && !distSelect.value) distSelect.value = picked.distributorId;
     });
 
-    $("#order-form").addEventListener("submit", async (ev) => {
+    form?.addEventListener("submit", (ev) => {
       ev.preventDefault();
-      const fd = new FormData(ev.currentTarget);
-      const lines = [...box.children].map((r) => ({ productId: r.querySelector(".ol-prod").value, quantity: Number(r.querySelector(".ol-qty").value) }));
-      const body = {
-        orderType, distributorId: fd.get("distributorId"),
-        currency: fd.get("currency") || getDefaultCurrencyCode(),
-        outletId: isSellIn ? null : (fd.get("outletId") || null),
-        discount: Number(fd.get("discount") || 0),
-        tax: Number(fd.get("tax") || 0),
-        selectedPromotionIds: [],
-        lines
-      };
-      try {
-        await api(isEdit ? `/api/dms/orders/${encodeURIComponent(existing.id)}` : "/api/dms/orders", {
-          method: isEdit ? "PUT" : "POST",
-          headers: isEdit ? {} : { "Idempotency-Key": makeIdempotencyKey("ord") },
-          body
-        });
-        closeModal();
-        toast(isEdit ? "Đã cập nhật đơn và chuyển về Nháp (giải phóng tồn giữ)." : "Đã tạo đơn nháp mới.", "success");
-        load();
-      } catch (e) { $("#modal-error").textContent = e.message; }
+      const button = form.querySelector('button[type="submit"]');
+      actionGuard.run("order-form", async () => {
+        clearFieldErrors(form);
+        const lines = [...box.children].map((r) => ({ productId: r.querySelector(".ol-prod").value, quantity: Number(r.querySelector(".ol-qty").value) }));
+        const body = {
+          orderType, distributorId: form.distributorId.value,
+          currency: form.currency.value || getDefaultCurrencyCode(),
+          outletId: isSellIn ? null : (form.outletId?.value || null),
+          discount: Number(form.discount.value || 0),
+          tax: Number(form.tax.value || 0),
+          selectedPromotionIds: [],
+          lines
+        };
+        const errors = validateOrderInput(body, { isSellOut });
+        if (Object.keys(errors).length) {
+          showFieldErrors(form, errors);
+          showErrorSummary(form, errors);
+          return;
+        }
+        try {
+          await api(isEdit ? `/api/dms/orders/${encodeURIComponent(existing.id)}` : "/api/dms/orders", {
+            method: isEdit ? "PUT" : "POST",
+            headers: isEdit ? {} : { "Idempotency-Key": idempotencyKey },
+            body
+          });
+          if (!isViewActive(content)) return;
+          workspace.close();
+          toast(isEdit ? "Đã cập nhật đơn và chuyển về Nháp (giải phóng tồn giữ)." : "Đã tạo đơn nháp mới.", "success");
+          load();
+        } catch (e) {
+          if (isAbortError(e)) return;
+          showFormApiError(form, e);
+        }
+      }, button);
     });
   }
 
@@ -1500,10 +1656,10 @@ async function renderOrdersPage(pageId, content) {
       `<form id="apply-promo-form">
         <div class="switch-grid">${promoCardsHtml}</div>
         ${unqualifiedHtml}
-        <div class="form-error" id="modal-error" style="margin-top:10px"></div>
+        <div class="form-error" id="modal-error" data-error-summary style="margin-top:10px"></div>
         <div class="modal-actions">
           <button class="button" type="button" data-action="close-modal">Đóng</button>
-          <button class="button button-primary" type="submit">Xác nhận áp dụng CTKM</button>
+          <button class="button button-primary" type="submit" data-write-action>Xác nhận áp dụng CTKM</button>
         </div>
       </form>`,
       true
@@ -1528,18 +1684,15 @@ async function renderOrdersPage(pageId, content) {
     syncStackRules();
     $$("#apply-promo-form input[name='selectedPromoIds']").forEach((cb) => cb.addEventListener("change", syncStackRules));
 
-    $("#apply-promo-form")?.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
+    bindGuardedSubmit($("#apply-promo-form"), `apply-promo:${orderId}`, async () => {
       const selectedPromotionIds = $$("#apply-promo-form input[name='selectedPromoIds']:checked:not(:disabled)").map((c) => c.value);
-      try {
-        await api(`/api/dms/orders/${encodeURIComponent(orderId)}/apply-promotions`, {
-          method: "POST",
-          body: { selectedPromotionIds }
-        });
-        closeModal();
-        toast("Đã áp dụng CTKM thành công. Hãy kiểm tra và xác nhận đơn gửi duyệt.", "success");
-        load();
-      } catch (e) { $("#modal-error").textContent = e.message; }
+      await api(`/api/dms/orders/${encodeURIComponent(orderId)}/apply-promotions`, {
+        method: "POST",
+        body: { selectedPromotionIds }
+      });
+      closeModal();
+      toast("Đã áp dụng CTKM thành công. Hãy kiểm tra và xác nhận đơn gửi duyệt.", "success");
+      load();
     });
   }
 
@@ -1547,21 +1700,24 @@ async function renderOrdersPage(pageId, content) {
     showModal(
       `Trả lại đơn hàng ${ord.orderNumber}`,
       "Trả đơn về trạng thái Trả lại đơn kèm lý do để người tạo điều chỉnh và giải phóng tồn giữ/xuất kho.",
-      `<form id="ret-ord-form"><div class="form-grid">
-        <label class="field full">Lý do trả đơn (bắt buộc) *<input name="reason" required placeholder="VD: Sai số lượng SKU, khách đổi địa chỉ..."></label>
+      `<form id="ret-ord-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+        <label class="field full">Lý do trả đơn (bắt buộc) *<input name="reason" required placeholder="VD: Sai số lượng SKU, khách đổi địa chỉ...">${fieldError("reason")}</label>
         <label class="field full">Ghi chú bổ sung<textarea name="note"></textarea></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Xác nhận trả đơn</button></div></form>`
+      </div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit" data-write-action>Xác nhận trả đơn</button></div></form>`
     );
-    $("#ret-ord-form")?.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(ev.currentTarget);
-      try {
-        await api(`/api/dms/orders/${encodeURIComponent(ord.id)}/return`, {
-          method: "POST",
-          body: { reason: fd.get("reason"), note: fd.get("note") || null }
-        });
-        closeModal(); toast("Đã trả lại đơn cho người tạo điều chỉnh.", "success"); load();
-      } catch (e) { $("#modal-error").textContent = e.message; }
+    bindGuardedSubmit($("#ret-ord-form"), `return:${ord.id}`, async (form) => {
+      const reason = String(form.reason.value || "").trim();
+      if (!reason) {
+        const errors = { reason: t("Vui lòng nhập lý do trả đơn.") };
+        showFieldErrors(form, errors);
+        showErrorSummary(form, errors);
+        return;
+      }
+      await api(`/api/dms/orders/${encodeURIComponent(ord.id)}/return`, {
+        method: "POST",
+        body: { reason, note: form.note.value || null }
+      });
+      closeModal(); toast("Đã trả lại đơn cho người tạo điều chỉnh.", "success"); load();
     });
   }
 
@@ -1569,175 +1725,217 @@ async function renderOrdersPage(pageId, content) {
     showModal(
       `Hủy đơn hàng ${ord.orderNumber}`,
       "Chỉ tài khoản được phân quyền hủy đơn mới thực hiện được thao tác này.",
-      `<form id="can-ord-form"><div class="form-grid">
-        <label class="field full">Lý do hủy đơn<input name="reason" placeholder="Nhập lý do hủy đơn"></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Đóng</button><button class="button button-danger" type="submit">Xác nhận hủy đơn</button></div></form>`
+      `<form id="can-ord-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+        <label class="field full">Lý do hủy đơn<input name="reason" placeholder="Nhập lý do hủy đơn">${fieldError("reason")}</label>
+      </div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Đóng</button><button class="button button-danger" type="submit" data-write-action>Xác nhận hủy đơn</button></div></form>`
     );
-    $("#can-ord-form")?.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(ev.currentTarget);
-      try {
-        await api(`/api/dms/orders/${encodeURIComponent(ord.id)}/cancel`, {
-          method: "POST",
-          body: { reason: fd.get("reason") || null }
-        });
-        closeModal(); toast("Đã hủy đơn hàng.", "success"); load();
-      } catch (e) { $("#modal-error").textContent = e.message; }
+    bindGuardedSubmit($("#can-ord-form"), `cancel:${ord.id}`, async (form) => {
+      await api(`/api/dms/orders/${encodeURIComponent(ord.id)}/cancel`, {
+        method: "POST",
+        body: { reason: form.reason.value || null }
+      });
+      closeModal(); toast("Đã hủy đơn hàng.", "success"); load();
     });
   }
 
-  $("#btn-create-order")?.addEventListener("click", () => openOrderModal(null));
+  async function showOrderDetail(id) {
+    const ord = await api(`/api/dms/orders/${encodeURIComponent(id)}`);
+    if (!isViewActive(content)) return;
+    const appliedPromos = (() => {
+      if (!ord.appliedPromotionsJson) return [];
+      try { const p = JSON.parse(ord.appliedPromotionsJson); return Array.isArray(p) ? p : []; } catch { return []; }
+    })();
+    const promoHtml = appliedPromos.length
+      ? `<div class="panel-header" style="margin:16px 0 8px"><h2>${escapeHtml(t("CTKM đã áp dụng"))}</h2></div>${appliedPromos.map((p) => {
+        const pName = p.name || p.Name || "CTKM";
+        const pCode = p.code || p.Code || "";
+        const pMult = p.multiplier ?? p.Multiplier ?? 1;
+        const pDisc = Number(p.discountAmount ?? p.DiscountAmount ?? 0);
+        const pPts = Number(p.pointsEarned ?? p.PointsEarned ?? 0);
+        const pShip = Boolean(p.freeShipping ?? p.FreeShipping);
+        const pPosm = p.posmItem || p.PosmItem || "";
+        const pGifts = normalizeArray(p.gifts || p.Gifts);
+        const giftsText = pGifts.length ? ` · Tặng: ${pGifts.map((g) => `${g.name || g.Name || g.sku || g.Sku} × ${g.quantity ?? g.Quantity}`).join(", ")}` : "";
+        return `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(pName)}${pCode ? ` (${escapeHtml(pCode)})` : ""}</strong><small>×${escapeHtml(String(pMult))}${pDisc ? ` · -${formatValue(pDisc, "discount", ord.currency)}` : ""}${pPts ? ` · +${pPts} điểm` : ""}${pShip ? " · Miễn phí ship" : ""}${pPosm ? ` · POSM: ${escapeHtml(pPosm)}` : ""}${escapeHtml(giftsText)}</small></div>`;
+      }).join("")}`
+      : "";
+    const deliveredMap = computeOrderDeliveredByLine(ord);
+    const linesHtml = (ord.lines || []).length
+      ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Chi tiết dòng hàng</h2></div>${ord.lines.map((l) => {
+        let comboSub = "";
+        if (l.comboComponentsJson) {
+          try {
+            const comps = JSON.parse(l.comboComponentsJson);
+            if (Array.isArray(comps) && comps.length) {
+              comboSub = ` · Combo: ${comps.map((c) => `${c.componentSku || c.ComponentSku || c.componentName || c.ComponentName}×${c.quantity ?? c.Quantity}`).join(", ")}`;
+            }
+          } catch { /* bỏ qua JSON combo lỗi */ }
+        }
+        const deliveredQty = deliveredMap.get(String(l.id)) ?? Number(l.deliveredQuantity || 0);
+        return `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(l.productName)} (${escapeHtml(l.productCode)})</strong><small>Đặt: ${escapeHtml(l.quantity)} · Đã giao: ${escapeHtml(deliveredQty)} × ${escapeHtml(formatValue(l.unitPrice, "price", ord.currency))} = ${escapeHtml(formatValue(l.lineTotal, "total", ord.currency))}${l.isFreeGift ? " · Hàng KM" : ""}${escapeHtml(comboSub)}</small></div>`;
+      }).join("")}`
+      : "";
+    // Phase 3d: stepper theo cấu hình trạng thái, lý do khóa chỉnh sửa và timeline các mốc xử lý.
+    const stepper = buildOrderStepper({ ...ord, orderType: ord.orderType || orderType }, isSellOut ? statusDefs : []);
+    const stepperHtml = workflowStepperHtml(stepper.steps, stepper.currentKey, { outcome: stepper.outcome, note: stepper.note, label: "Tiến trình đơn hàng" });
+    const lockReason = orderLockReason({ ...ord, orderType: ord.orderType || orderType }, statusDefs);
+    const lockHtml = lockReason ? `<div class="notice-inline order-lock-reason" role="note">${escapeHtml(t(lockReason))}</div>` : "";
+    const timelineHtml = auditTimelineHtml(buildOrderTimelineEvents({ ...ord, orderType: ord.orderType || orderType }), { title: "Dòng thời gian xử lý đơn" });
+    const canEditDetail = isSellOut ? (isOrderCreatorOrAdmin(ord) && isUnapprovedSellOut(ord) && (hasPermission("orders", "update") || hasSellOutStepPermission("create_own", "update"))) : (ord.orderStatus === "Draft" && hasPermission("orders", "update"));
+    return showRecordDetailsModal(ord, `Đơn hàng ${ord.orderNumber}`, "DmsOrder", `${stepperHtml}${lockHtml}${linesHtml}${promoHtml}${timelineHtml}`, canEditDetail ? { onEdit: () => { closeModal(); openOrderForm(ord); } } : null);
+  }
+
+  async function openIssueWarehouse(row) {
+    const whs = normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(row.distributorId)}`).catch(() => []));
+    if (!isViewActive(content)) return;
+    showModal(`Thủ kho xác nhận xuất kho — ${row.orderNumber}`, "Trừ tồn thực tế tại kho NPP theo lô FEFO (nếu bật) và chuyển sang Đã xuất kho.", `<form id="iss-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+      <label class="field full">Kho xuất NPP *<select name="warehouseId" required>${selectOptionsHtml(whs, "", "Chọn kho NPP")}</select>${fieldError("warehouseId")}</label>
+      <label class="field full">Ghi chú xuất kho<input name="note" placeholder="Số phiếu xuất / người nhận kho..."></label>
+    </div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit" data-write-action>Xác nhận xuất kho</button></div></form>`);
+    bindGuardedSubmit($("#iss-form"), `issue-wh:${row.id}`, async (form) => {
+      if (!form.warehouseId.value) {
+        const errors = { warehouseId: t("Vui lòng chọn kho xuất.") };
+        showFieldErrors(form, errors);
+        showErrorSummary(form, errors);
+        return;
+      }
+      await api(`/api/dms/orders/${encodeURIComponent(row.id)}/issue-warehouse`, { method: "POST", body: { warehouseId: form.warehouseId.value, note: form.note.value || null } });
+      closeModal(); toast("Đã xác nhận xuất kho NPP.", "success"); load();
+    });
+  }
+
+  function openSellInReview(row) {
+    showModal(`Duyệt / từ chối đơn ${row?.orderNumber || ""}`, "", `<form id="rev-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+      <label class="field full">Quyết định *<select name="decision" id="rev-dec" required><option value="Accepted">Phê duyệt</option><option value="Rejected">Trả lại</option></select></label>
+      <label class="field full">Lý do từ chối (bắt buộc khi trả lại)<input name="rejectionReason" id="rev-reason">${fieldError("rejectionReason")}</label>
+      <label class="field full">Ghi chú<textarea name="rejectionNote"></textarea></label>
+    </div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit" data-write-action>Xác nhận</button></div></form>`);
+    bindGuardedSubmit($("#rev-form"), `review:${row.id}`, async (form) => {
+      const decision = form.decision.value;
+      const rejectionReason = String(form.rejectionReason.value || "").trim();
+      if (decision === "Rejected" && !rejectionReason) {
+        const errors = { rejectionReason: t("Vui lòng nhập lý do khi trả lại đơn.") };
+        showFieldErrors(form, errors);
+        showErrorSummary(form, errors);
+        return;
+      }
+      await api(`/api/dms/orders/${encodeURIComponent(row.id)}/review`, { method: "POST", body: { decision, rejectionReason: rejectionReason || null, rejectionNote: form.rejectionNote.value || null } });
+      closeModal(); toast("Đã xử lý duyệt đơn.", "success"); load();
+    });
+  }
+
+  async function openDelivery(id) {
+    const ord = await api(`/api/dms/orders/${encodeURIComponent(id)}`);
+    if (!isViewActive(content)) return;
+    const whs = normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(ord.distributorId)}`).catch(() => []));
+    if (!isViewActive(content)) return;
+    const isPartial = ord.orderStatus === "PartiallyDelivered";
+    const deadlineNotice = isPartial && ord.partialDeliveryDeadlineAt
+      ? `Đơn đang ở trạng thái Đã giao một phần — chỉ cho phép giao bù phần còn lại trước ${formatValue(ord.partialDeliveryDeadlineAt, "partialDeliveryDeadlineAt")} (không tính lại đơn; quá hạn sẽ tự hủy).`
+      : "Nếu giao chưa đủ 100% SKU hoặc số lượng, đơn sẽ chuyển Đã giao một phần (chỉ cho giao bù tiếp). Giao đủ 100% sẽ Hoàn thành & ghi nhận KPI.";
+    const deliveredMap = computeOrderDeliveredByLine(ord);
+    const linesHtml = (ord.lines || []).map((l) => {
+      const alreadyDelivered = deliveredMap.get(String(l.id)) ?? Number(l.deliveredQuantity || 0);
+      const remaining = Math.max(0, Number(l.quantity || 0) - alreadyDelivered);
+      return `<div class="line-item-row"><span>${escapeHtml(l.productName)}${l.isFreeGift ? " (KM)" : ""} (Còn lại: ${escapeHtml(remaining)} / Đặt: ${escapeHtml(l.quantity)})</span><input type="number" class="dlv-qty" data-lid="${escapeHtml(l.id)}" step="${l.comboComponentsJson ? "1" : "any"}" min="0" max="${escapeHtml(remaining)}" value="${escapeHtml(remaining)}" aria-label="${escapeHtml(t("Số lượng giao"))}"><span></span></div>`;
+    }).join("");
+    showModal(isPartial ? `Giao bù đơn ${ord.orderNumber}` : `Xác nhận giao hàng — ${ord.orderNumber}`, deadlineNotice, `<form id="dlv-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+      <label class="field full">Kho xuất NPP *<select name="warehouseId" required>${selectOptionsHtml(whs, ord.issuedWarehouseId || "", "Chọn kho NPP")}</select>${fieldError("warehouseId")}</label>
+      <label class="field full">Ghi chú giao hàng<input name="note"></label>
+    </div>
+    <div class="field full field-no-tooltip">
+      <div class="form-section-head"><strong class="field-label-text">${escapeHtml(t("Số lượng giao đợt này (còn lại)"))}</strong></div>
+      <div class="line-items-box">${linesHtml}</div>${fieldError("lines")}
+    </div>
+    <div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit" data-write-action>Xác nhận giao hàng</button></div></form>`, true);
+    bindGuardedSubmit($("#dlv-form"), `deliver:${id}`, async (form) => {
+      const lines = $$("#dlv-form .dlv-qty").map((inp) => ({ orderLineId: inp.dataset.lid, deliveredQuantity: Number(inp.value || 0) })).filter((x) => x.deliveredQuantity > 0);
+      const errors = {};
+      if (!form.warehouseId.value) errors.warehouseId = t("Vui lòng chọn kho xuất.");
+      if (!lines.length) errors.lines = t("Nhập số lượng giao lớn hơn 0 cho ít nhất một dòng.");
+      if (Object.keys(errors).length) {
+        showFieldErrors(form, errors);
+        showErrorSummary(form, errors);
+        return;
+      }
+      const dlvRes = await api(`/api/dms/orders/${encodeURIComponent(id)}/deliveries`, { method: "POST", body: { warehouseId: form.warehouseId.value, note: form.note.value || null, lines } });
+      closeModal();
+      const newStatus = dlvRes?.order?.orderStatus;
+      toast(newStatus === "Completed" ? "Giao hàng thành công 100% — đơn Hoàn thành & đã ghi nhận KPI!" : "Đã ghi nhận giao một phần (cần giao bù phần còn lại trong hạn).", "success");
+      load();
+    });
+  }
+
+  /** Thao tác chuyển trạng thái một bước (không có form): xác nhận, gọi API, tải lại danh sách. */
+  const runTransition = (button, id, actionKey, confirmText, path, successText) => {
+    if (confirmText && !confirm(t(confirmText))) return;
+    return actionGuard.run(`${actionKey}:${id}`, async () => {
+      try {
+        await api(`/api/dms/orders/${encodeURIComponent(id)}/${path}`, { method: "POST", body: {} });
+        if (!isViewActive(content)) return;
+        toast(successText, "success");
+        load();
+      } catch (e) {
+        if (!isAbortError(e)) toast(e.message, "error");
+      }
+    }, button);
+  };
+
+  $("#btn-create-order")?.addEventListener("click", () => openOrderForm(null));
   region.addEventListener("click", async (ev) => {
-    const step = ev.target.closest("[data-page-step]");
-    if (step) { state.pageNumber = Math.max(1, state.pageNumber + Number(step.dataset.pageStep)); return load(); }
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
     const { rowAction, id } = btn.dataset;
-    const row = state.pageData.find((x) => String(x.id) === String(id));
+    const row = view.rows.find((x) => String(x.id) === String(id));
     if (rowAction === "detail") {
-      try {
-        const ord = await api(`/api/dms/orders/${encodeURIComponent(id)}`);
-        if (!isViewActive(content)) return;
-        const appliedPromos = (() => {
-          if (!ord.appliedPromotionsJson) return [];
-          try { const p = JSON.parse(ord.appliedPromotionsJson); return Array.isArray(p) ? p : []; } catch { return []; }
-        })();
-        const promoHtml = appliedPromos.length
-          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>${escapeHtml(t("CTKM đã áp dụng"))}</h2></div>${appliedPromos.map((p) => {
-            const pName = p.name || p.Name || "CTKM";
-            const pCode = p.code || p.Code || "";
-            const pMult = p.multiplier ?? p.Multiplier ?? 1;
-            const pDisc = Number(p.discountAmount ?? p.DiscountAmount ?? 0);
-            const pPts = Number(p.pointsEarned ?? p.PointsEarned ?? 0);
-            const pShip = Boolean(p.freeShipping ?? p.FreeShipping);
-            const pPosm = p.posmItem || p.PosmItem || "";
-            const pGifts = normalizeArray(p.gifts || p.Gifts);
-            const giftsText = pGifts.length ? ` · Tặng: ${pGifts.map((g) => `${g.name || g.Name || g.sku || g.Sku} × ${g.quantity ?? g.Quantity}`).join(", ")}` : "";
-            return `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(pName)}${pCode ? ` (${escapeHtml(pCode)})` : ""}</strong><small>×${escapeHtml(String(pMult))}${pDisc ? ` · -${formatValue(pDisc, "discount", ord.currency)}` : ""}${pPts ? ` · +${pPts} điểm` : ""}${pShip ? " · Miễn phí ship" : ""}${pPosm ? ` · POSM: ${escapeHtml(pPosm)}` : ""}${escapeHtml(giftsText)}</small></div>`;
-          }).join("")}`
-          : "";
-        const deliveredMap = computeOrderDeliveredByLine(ord);
-        const linesHtml = (ord.lines || []).length
-          ? `<div class="panel-header" style="margin:16px 0 8px"><h2>Chi tiết dòng hàng</h2></div>${ord.lines.map((l) => {
-            let comboSub = "";
-            if (l.comboComponentsJson) {
-              try {
-                const comps = JSON.parse(l.comboComponentsJson);
-                if (Array.isArray(comps) && comps.length) {
-                  comboSub = ` · Combo: ${comps.map((c) => `${c.componentSku || c.ComponentSku || c.componentName || c.ComponentName}×${c.quantity ?? c.Quantity}`).join(", ")}`;
-                }
-              } catch { /* ignore */ }
-            }
-            const deliveredQty = deliveredMap.get(String(l.id)) ?? Number(l.deliveredQuantity || 0);
-            return `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(l.productName)} (${escapeHtml(l.productCode)})</strong><small>Đặt: ${l.quantity} · Đã giao: ${deliveredQty} × ${formatValue(l.unitPrice, "price", ord.currency)} = ${formatValue(l.lineTotal, "total", ord.currency)}${l.isFreeGift ? " · Hàng KM" : ""}${escapeHtml(comboSub)}</small></div>`;
-          }).join("")}`
-          : "";
-        const canEditDetail = isSellOut ? (isOrderCreatorOrAdmin(ord) && isUnapprovedSellOut(ord) && (hasPermission("orders", "update") || hasSellOutStepPermission("create_own", "update"))) : (ord.orderStatus === "Draft" && hasPermission("orders", "update"));
-        return showRecordDetailsModal(ord, `Đơn hàng ${ord.orderNumber}`, "DmsOrder", `${linesHtml}${promoHtml}`, canEditDetail ? { onEdit: () => openOrderModal(ord) } : null);
-      } catch (e) { return toast(e.message, "error"); }
+      return actionGuard.run(`detail:${id}`, async () => {
+        try { await showOrderDetail(id); } catch (e) { if (!isAbortError(e)) toast(e.message, "error"); }
+      }, btn);
     }
-    if (rowAction === "edit" && row) return openOrderModal(row);
+    if (rowAction === "edit" && row) {
+      return actionGuard.run(`edit:${id}`, async () => {
+        try {
+          const ord = await api(`/api/dms/orders/${encodeURIComponent(id)}`);
+          if (!isViewActive(content)) return;
+          await openOrderForm(ord);
+        } catch (e) { if (!isAbortError(e)) toast(e.message, "error"); }
+      }, btn);
+    }
     if (rowAction === "calc-promo" || rowAction === "apply-promo") {
-      try {
-        const calcPayload = await api(`/api/dms/orders/${encodeURIComponent(id)}/calculate-promotions`, { method: "POST", body: {} });
-        load();
-        openApplyPromoModal(id, calcPayload);
-      } catch (e) { toast(e.message, "error"); }
+      return actionGuard.run(`calc-promo:${id}`, async () => {
+        try {
+          const calcPayload = await api(`/api/dms/orders/${encodeURIComponent(id)}/calculate-promotions`, { method: "POST", body: {} });
+          if (!isViewActive(content)) return;
+          load();
+          openApplyPromoModal(id, calcPayload);
+        } catch (e) { if (!isAbortError(e)) toast(e.message, "error"); }
+      }, btn);
     }
     if (rowAction === "submit") {
       const confirmMsg = isSellIn
         ? "Xác nhận gửi duyệt đơn sell-in này?"
         : "Xác nhận đơn để gửi duyệt NPP? Tồn kho khả dụng sẽ được giữ chỗ cho đơn.";
-      if (!confirm(t(confirmMsg))) return;
-      try { await api(`/api/dms/orders/${encodeURIComponent(id)}/submit`, { method: "POST", body: {} }); toast("Đã xác nhận gửi duyệt đơn.", "success"); load(); }
-      catch (e) { toast(e.message, "error"); }
+      return runTransition(btn, id, "submit", confirmMsg, "submit", "Đã xác nhận gửi duyệt đơn.");
     }
     if (rowAction === "approve") {
-      if (!confirm(t("Duyệt đơn hàng Sell-out này? Sau khi duyệt, người tạo không thể chỉnh sửa đơn nữa."))) return;
-      try { await api(`/api/dms/orders/${encodeURIComponent(id)}/approve`, { method: "POST", body: {} }); toast("Đã duyệt đơn thành công.", "success"); load(); }
-      catch (e) { toast(e.message, "error"); }
+      return runTransition(btn, id, "approve", "Duyệt đơn hàng Sell-out này? Sau khi duyệt, người tạo không thể chỉnh sửa đơn nữa.", "approve", "Đã duyệt đơn thành công.");
+    }
+    if (rowAction === "start-dlv") {
+      return runTransition(btn, id, "start-dlv", "Xác nhận đơn đã rời kho và đang giao hàng?", "start-delivery", "Đơn hàng đã chuyển sang Đang giao hàng.");
     }
     if (rowAction === "return-ord" && row) return openReturnOrderModal(row);
     if (rowAction === "cancel" && row) {
-      if (isSellIn) {
-        if (!confirm(t("Hủy đơn này?"))) return;
-        try { await api(`/api/dms/orders/${encodeURIComponent(id)}/cancel`, { method: "POST", body: {} }); toast("Đã hủy đơn.", "success"); load(); }
-        catch (e) { toast(e.message, "error"); }
-      } else {
-        openCancelOrderModal(row);
-      }
+      if (isSellIn) return runTransition(btn, id, "cancel", "Hủy đơn này?", "cancel", "Đã hủy đơn.");
+      return openCancelOrderModal(row);
     }
     if (rowAction === "issue-wh" && row) {
-      const whs = normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(row.distributorId)}`).catch(() => []));
-      if (!isViewActive(content)) return;
-      showModal(`Thủ kho xác nhận xuất kho — ${row.orderNumber}`, "Trừ tồn thực tế tại kho NPP theo lô FEFO (nếu bật) và chuyển sang Đã xuất kho.", `<form id="iss-form"><div class="form-grid">
-        <label class="field full">Kho xuất NPP *<select name="warehouseId" required>${selectOptionsHtml(whs, "", "Chọn kho NPP")}</select></label>
-        <label class="field full">Ghi chú xuất kho<input name="note" placeholder="Số phiếu xuất / người nhận kho..."></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Xác nhận xuất kho</button></div></form>`);
-      $("#iss-form")?.addEventListener("submit", async (ev2) => {
-        ev2.preventDefault();
-        const fd = new FormData(ev2.currentTarget);
-        try {
-          await api(`/api/dms/orders/${encodeURIComponent(id)}/issue-warehouse`, { method: "POST", body: { warehouseId: fd.get("warehouseId"), note: fd.get("note") || null } });
-          closeModal(); toast("Đã xác nhận xuất kho NPP.", "success"); load();
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
+      return actionGuard.run(`issue-wh-open:${id}`, () => openIssueWarehouse(row), btn);
     }
-    if (rowAction === "start-dlv") {
-      if (!confirm(t("Xác nhận đơn đã rời kho và đang giao hàng?"))) return;
-      try { await api(`/api/dms/orders/${encodeURIComponent(id)}/start-delivery`, { method: "POST", body: {} }); toast("Đơn hàng đã chuyển sang Đang giao hàng.", "success"); load(); }
-      catch (e) { toast(e.message, "error"); }
-    }
-    if (rowAction === "review") {
-      showModal(`Duyệt / từ chối đơn ${row?.orderNumber || ""}`, "", `<form id="rev-form"><div class="form-grid">
-        <label class="field full">Quyết định *<select name="decision" id="rev-dec" required><option value="Accepted">Phê duyệt</option><option value="Rejected">Trả lại</option></select></label>
-        <label class="field full">Lý do từ chối (bắt buộc khi trả lại)<input name="rejectionReason" id="rev-reason"></label>
-        <label class="field full">Ghi chú<textarea name="rejectionNote"></textarea></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Xác nhận</button></div></form>`);
-      $("#rev-form")?.addEventListener("submit", async (ev2) => {
-        ev2.preventDefault();
-        const fd = new FormData(ev2.currentTarget);
-        try {
-          await api(`/api/dms/orders/${encodeURIComponent(id)}/review`, { method: "POST", body: { decision: fd.get("decision"), rejectionReason: fd.get("rejectionReason") || null, rejectionNote: fd.get("rejectionNote") || null } });
-          closeModal(); toast("Đã xử lý duyệt đơn.", "success"); load();
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    }
+    if (rowAction === "review" && row) return openSellInReview(row);
     if (rowAction === "deliver" && row) {
-      try {
-        const ord = await api(`/api/dms/orders/${encodeURIComponent(id)}`);
-        const whs = normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(ord.distributorId)}`).catch(() => []));
-        const isPartial = ord.orderStatus === "PartiallyDelivered";
-        const deadlineNotice = isPartial && ord.partialDeliveryDeadlineAt
-          ? `Đơn đang ở trạng thái Đã giao một phần — chỉ cho phép giao bù phần còn lại trước ${formatValue(ord.partialDeliveryDeadlineAt, "partialDeliveryDeadlineAt")} (không tính lại đơn; quá hạn sẽ tự hủy).`
-          : "Nếu giao chưa đủ 100% SKU hoặc số lượng, đơn sẽ chuyển Đã giao một phần (chỉ cho giao bù tiếp). Giao đủ 100% sẽ Hoàn thành & ghi nhận KPI.";
-        showModal(isPartial ? `Giao bù đơn ${ord.orderNumber}` : `Xác nhận giao hàng — ${ord.orderNumber}`, deadlineNotice, `<form id="dlv-form"><div class="form-grid">
-          <label class="field full">Kho xuất NPP *<select name="warehouseId" required>${selectOptionsHtml(whs, ord.issuedWarehouseId || "", "Chọn kho NPP")}</select></label>
-          <label class="field full">Ghi chú giao hàng<input name="note"></label>
-        </div>
-        <div class="form-section-head"><strong>${escapeHtml(t("Số lượng giao đợt này (còn lại)"))}</strong></div>
-        <div class="line-items-box">${(() => {
-          const deliveredMap = computeOrderDeliveredByLine(ord);
-          return (ord.lines || []).map((l) => {
-            const alreadyDelivered = deliveredMap.get(String(l.id)) ?? Number(l.deliveredQuantity || 0);
-            const remaining = Math.max(0, Number(l.quantity || 0) - alreadyDelivered);
-            return `<div class="line-item-row"><span>${escapeHtml(l.productName)}${l.isFreeGift ? " (KM)" : ""} (Còn lại: ${remaining} / Đặt: ${l.quantity})</span><input type="number" class="dlv-qty" data-lid="${escapeHtml(l.id)}" step="${l.comboComponentsJson ? "1" : "any"}" min="0" max="${remaining}" value="${remaining}"><span></span></div>`;
-          }).join("");
-        })()}</div>
-        <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Xác nhận giao hàng</button></div></form>`, true);
-        $("#dlv-form").addEventListener("submit", async (ev2) => {
-          ev2.preventDefault();
-          const fd = new FormData(ev2.currentTarget);
-          const lines = $$("#dlv-form .dlv-qty").map((inp) => ({ orderLineId: inp.dataset.lid, deliveredQuantity: Number(inp.value || 0) })).filter((x) => x.deliveredQuantity > 0);
-          try {
-            const dlvRes = await api(`/api/dms/orders/${encodeURIComponent(id)}/deliveries`, { method: "POST", body: { warehouseId: fd.get("warehouseId"), note: fd.get("note") || null, lines } });
-            closeModal();
-            const newStatus = dlvRes?.order?.orderStatus;
-            toast(newStatus === "Completed" ? "Giao hàng thành công 100% — đơn Hoàn thành & đã ghi nhận KPI!" : "Đã ghi nhận giao một phần (cần giao bù phần còn lại trong hạn).", "success");
-            load();
-          } catch (e) { $("#modal-error").textContent = e.message; }
-        });
-      } catch (e) { toast(e.message, "error"); }
+      return actionGuard.run(`deliver-open:${id}`, async () => {
+        try { await openDelivery(id); } catch (e) { if (!isAbortError(e)) toast(e.message, "error"); }
+      }, btn);
     }
   });
   await load();

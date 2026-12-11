@@ -69,6 +69,10 @@ Mỗi thay đổi API phải ghi:
 | 3c | `GET /api/dms/prices` | Thêm `page`, `pageSize`, `search`, `sortBy`/`sortDir`; chỉ khi có `page` mới trả dạng phân trang. Dòng dữ liệu giữ đúng tên field. | Không gửi tham số mới thì vẫn là mảng, cùng thứ tự. |
 | 3c | `GET /api/dms/products` | Thêm `kind=simple|template|variant|combo`. | Không gửi thì như cũ. |
 | 3c | `data-transfer/prices` (template/export/import) | API mới cho Web. | Không. |
+| 3d | `POST /api/dms/outlets/{id}/submit` | Gửi lại nháp đang `PendingApproval` hoặc đã `Approved` trả `200` kèm `{ outlet, approval }` với yêu cầu duyệt đang có, không tạo yêu cầu mới (trước đây tạo thêm yêu cầu trùng). Người dùng chốt 2026-12-11. | Có lợi: retry từ hàng đợi offline không tạo yêu cầu duyệt trùng; client đọc `approval` như cũ. |
+| 3d | `POST /api/dms/outlets/drafts`, `POST /api/dms/outlets` (`approvalStatus = Draft`), import dòng `Draft` | Tài khoản không gắn nhân sự (`employeeId` trong token) nhận `422` (`errors.createdByEmployeeId`); `/drafts` ở chế độ tập đoàn trả `409`. Người dùng chốt 2026-12-11. | Nhân viên bán hàng trên Mobile luôn gắn nhân sự nên chạy như cũ. Tài khoản Mobile không gắn nhân sự (nếu có) không tạo được nháp. |
+| 3d | `POST /api/approvals/requests/{id}/decision` | Bắt buộc quyền `approvals:approve` (trước đây không kiểm tra quyền, ai trong công ty cũng duyệt được); chế độ tập đoàn `409`. Body thêm `expectedStep` tùy chọn: lệch `currentStep` trả `409` kèm `currentStep`, `totalSteps`. Người dùng chốt 2026-12-11. | **Đổi hành vi:** người duyệt trên Mobile phải có vai trò mang quyền `approvals:approve`, nếu không nhận `403`. Client không gửi `expectedStep` chạy như cũ. Cần owner Mobile xác nhận (theo dõi ở Phase 4). |
+| 3d | `GET /api/approvals/requests` | Thêm `search` (tiêu đề, người gửi). | Không gửi thì như cũ. |
 
 ## Thay đổi contract đang chờ quyết định
 
@@ -76,6 +80,4 @@ Theo dõi chi tiết trong [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
 
 | Phase dự kiến | API | Vấn đề | Ảnh hưởng Mobile |
 |---|---|---|---|
-| 3d | `POST /api/dms/outlets/{id}/submit` | Gửi lại nháp đang `PendingApproval` hoặc đã `Approved` tạo thêm yêu cầu duyệt. Đề xuất trả `200` kèm yêu cầu đang có (idempotent). | Retry từ hàng đợi offline hiện có thể tạo yêu cầu duyệt trùng. |
-| 3c | `PUT /api/dms/prices` | Nhánh `wip/be-chua-commit-20261211` thêm `items[]` (nhiều SKU). Nếu lấy vào phải giữ payload đơn lẻ cũ. | Không nếu giữ payload cũ. |
 | 3f | `POST /api/dms/visits/check-in`, `/{id}/check-out` | Nhánh `wip` thêm idempotent theo `clientReferenceId`/`clientOccurredAt`. Client không gửi phải chạy như cũ. | Có lợi cho đồng bộ offline. |

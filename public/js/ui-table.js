@@ -228,7 +228,8 @@ function canUserAccessTrash(trashResource, explicitPermResource = "") {
 const DELETE_ACTION_IDS = ["delete", "del-uom", "del-conv", "delete-wa", "cancel"];
 // Phase 3b: "submit-doa" (gửi duyệt điểm bán nháp) và "coverage" (vùng phủ NPP) là thao tác ghi, cần quyền update của màn hình.
 const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register", "submit-doa", "coverage"];
-const APPROVE_ACTION_IDS = ["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver"];
+// Phase 3d: "decision" (quyết định phiếu DOA) cần quyền approve, ẩn ở chế độ tập đoàn.
+const APPROVE_ACTION_IDS = ["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver", "decision"];
 
 function isActionAllowedByPermission(actId, permKey) {
   // Chế độ xem toàn tập đoàn chỉ đọc: ẩn sửa, xóa, duyệt với mọi người dùng (BE trả 409 nếu vẫn gửi).
@@ -1645,4 +1646,86 @@ export function openPageWorkspace(listRegion, { title = "", note = "", bodyHtml 
 export function closePageWorkspace(listRegion) {
   const close = listRegion?.__pageWorkspace;
   if (typeof close === "function") close();
+}
+
+// ===== Phase 3d: workflow stepper, audit timeline và chống bấm trùng dùng chung =====
+
+const STEPPER_OUTCOMES = ["", "done", "returned", "rejected", "cancelled"];
+
+/**
+ * Thanh tiến trình quy trình (đơn hàng, phiếu duyệt nhiều cấp).
+ * `steps`: `[{ key, label }]` theo thứ tự; `currentKey`: bước đang đứng.
+ * `outcome`: "" (đang chạy), "done" (đã xong toàn bộ), "returned" (bị trả lại tại bước hiện tại),
+ * "rejected" (bị từ chối tại bước hiện tại), "cancelled" (đã hủy). `note` hiện dưới thanh bước.
+ * Danh sách bước do nơi gọi lấy từ cấu hình BE (ví dụ `/api/dms/order-statuses`), không hard-code tại đây.
+ */
+export function workflowStepperHtml(steps = [], currentKey = "", { outcome = "", note = "", label = "Tiến trình xử lý" } = {}) {
+  const list = normalizeArray(steps).filter((s) => s && s.key !== undefined && s.key !== null && s.key !== "");
+  if (!list.length) return "";
+  const result = STEPPER_OUTCOMES.includes(outcome) ? outcome : "";
+  const currentIndex = list.findIndex((s) => String(s.key) === String(currentKey));
+  const items = list.map((step, index) => {
+    let cls = "is-todo";
+    let stateText = t("Chưa tới");
+    if (result === "done" || (currentIndex >= 0 && index < currentIndex)) {
+      cls = "is-done";
+      stateText = t("Đã xong");
+    } else if (index === currentIndex) {
+      const map = {
+        returned: ["is-returned", "Bị trả lại"],
+        rejected: ["is-rejected", "Bị từ chối"],
+        cancelled: ["is-cancelled", "Đã hủy"],
+        "": ["is-current", "Đang xử lý"]
+      };
+      [cls, stateText] = map[result] || map[""];
+      stateText = t(stateText);
+    }
+    const current = index === currentIndex && result !== "done" ? ' aria-current="step"' : "";
+    return `<li class="workflow-step ${cls}"${current} data-step-key="${escapeHtml(step.key)}"><span class="workflow-step-dot" aria-hidden="true">${index + 1}</span><span class="workflow-step-label">${escapeHtml(t(step.label || step.key))}</span><span class="sr-only"> (${escapeHtml(stateText)})</span></li>`;
+  }).join("");
+  const noteHtml = note ? `<p class="workflow-stepper-note${result && result !== "done" ? ` is-${escapeHtml(result)}` : ""}">${escapeHtml(t(note))}</p>` : "";
+  return `<div class="workflow-stepper" data-workflow-stepper${result ? ` data-outcome="${escapeHtml(result)}"` : ""}><ol aria-label="${escapeHtml(t(label))}">${items}</ol>${noteHtml}</div>`;
+}
+
+/**
+ * Dòng thời gian sự kiện (cũ trước, mới sau). `events`: `[{ at, title, detail, actor, tone }]`;
+ * sự kiện không có thời điểm hợp lệ bị bỏ qua. `tone`: "", "success", "warning", "danger".
+ */
+export function auditTimelineHtml(events = [], { title = "Dòng thời gian", emptyText = "Chưa có sự kiện nào." } = {}) {
+  const list = normalizeArray(events)
+    .filter((e) => e && e.at && !Number.isNaN(new Date(e.at).getTime()))
+    .map((e, index) => ({ ...e, index, time: new Date(e.at).getTime() }))
+    .sort((a, b) => a.time - b.time || a.index - b.index);
+  const heading = `<div class="panel-header audit-timeline-head"><h2>${escapeHtml(t(title))}</h2></div>`;
+  if (!list.length) return `<div class="audit-timeline-wrap" data-audit-timeline>${heading}<div class="empty-state">${escapeHtml(t(emptyText))}</div></div>`;
+  const items = list.map((e) => {
+    const tone = ["success", "warning", "danger"].includes(e.tone) ? ` is-${e.tone}` : "";
+    const meta = [formatValue(e.at, "createdAt"), e.actor ? String(e.actor) : ""].filter(Boolean).join(" · ");
+    return `<li class="audit-timeline-item${tone}"><span class="audit-timeline-dot" aria-hidden="true"></span><div><strong>${escapeHtml(t(e.title || ""))}</strong><small>${escapeHtml(meta)}</small>${e.detail ? `<p>${escapeHtml(String(e.detail))}</p>` : ""}</div></li>`;
+  }).join("");
+  return `<div class="audit-timeline-wrap" data-audit-timeline>${heading}<ol class="audit-timeline">${items}</ol></div>`;
+}
+
+/**
+ * Chạy thao tác ghi một lần cho mỗi khóa: bấm lại khi lượt trước chưa xong thì bỏ qua (trả `undefined`).
+ * Nút (nếu có) bị khóa trong lúc chạy. Dùng cho chuyển trạng thái, lưu form, gửi quyết định duyệt.
+ */
+export function createActionGuard() {
+  const running = new Set();
+  return {
+    isRunning: (key) => running.has(String(key)),
+    async run(key, fn, button = null) {
+      const k = String(key);
+      if (running.has(k)) return undefined;
+      running.add(k);
+      const wasDisabled = button ? button.disabled : false;
+      if (button) { button.disabled = true; button.setAttribute?.("aria-busy", "true"); }
+      try {
+        return await fn();
+      } finally {
+        running.delete(k);
+        if (button) { button.disabled = wasDisabled; button.removeAttribute?.("aria-busy"); }
+      }
+    }
+  };
 }

@@ -2085,3 +2085,31 @@ body.sidebar-collapsed .user-card { justify-content: center; padding: 10px 0 0; 
 .page-workspace .modal-actions { position: sticky; bottom: 0; background: var(--surface, #fff); padding-top: 10px; }
 .page-workspace .line-items-box { max-height: none; }
 .field-has-error input.pf-sku-price, input.pf-sku-price.input-invalid { border-color: var(--red); }
+
+/* Phase 3d: workflow stepper và audit timeline */
+.workflow-stepper { margin: 4px 0 16px; }
+.workflow-stepper ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 4px; }
+.workflow-step { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12px; position: relative; }
+.workflow-step-dot { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 11px; background: var(--surface); border: 1px solid var(--border); }
+.workflow-step.is-done { color: var(--text); }
+.workflow-step.is-done .workflow-step-dot { background: var(--success, #16a34a); border-color: transparent; color: #fff; }
+.workflow-step.is-current { color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--primary, #2563eb); }
+.workflow-step.is-current .workflow-step-dot { background: var(--primary, #2563eb); border-color: transparent; color: #fff; }
+.workflow-step.is-returned .workflow-step-dot { background: var(--warning, #d97706); border-color: transparent; color: #fff; }
+.workflow-step.is-rejected .workflow-step-dot,
+.workflow-step.is-cancelled .workflow-step-dot { background: var(--danger, #dc2626); border-color: transparent; color: #fff; }
+.workflow-stepper-note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.workflow-stepper-note.is-returned { color: var(--warning, #b45309); }
+.workflow-stepper-note.is-rejected, .workflow-stepper-note.is-cancelled { color: var(--danger, #b91c1c); }
+.audit-timeline-wrap { margin-top: 16px; }
+.audit-timeline-head { margin: 0 0 8px; }
+.audit-timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--border); }
+.audit-timeline-item { position: relative; display: flex; gap: 10px; padding: 0 0 12px 4px; }
+.audit-timeline-dot { position: absolute; left: -21px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--primary, #2563eb); border: 2px solid var(--surface); }
+.audit-timeline-item.is-success .audit-timeline-dot { background: var(--success, #16a34a); }
+.audit-timeline-item.is-warning .audit-timeline-dot { background: var(--warning, #d97706); }
+.audit-timeline-item.is-danger .audit-timeline-dot { background: var(--danger, #dc2626); }
+.audit-timeline-item strong { display: block; font-size: 13px; }
+.audit-timeline-item small { color: var(--muted); font-size: 12px; }
+.audit-timeline-item p { margin: 4px 0 0; font-size: 12px; }
+.order-lock-reason { margin: 0 0 12px; }
