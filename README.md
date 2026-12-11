@@ -35,7 +35,7 @@ If `API_BASE_URL` is unset, the site displays a configuration notice and API req
 
 ## Included screens (v2 Multi-Company GT & MT)
 
-- **Đăng nhập, Kiểm soát Web FE, Đa công ty & Tập đoàn**: `/api/auth/login` (gửi `clientType: "web"` + `X-Client-App: web`, chặn `403` nếu tài khoản chưa bật `CanAccessWebPortal`), `/api/auth/me` (trả `canAccessWebPortal` và ma trận 8 quyền thực thi từ DB), `/api/dms/navigation` (lọc menu theo `canSee`), chuyển đổi công ty (`X-Company-Id`) hoặc xem hợp nhất toàn tập đoàn (`X-Company-Group-Id`), ô biểu tượng/logo riêng cho từng công ty (`/api/platform/companies`).
+- **Đăng nhập, Kiểm soát Web FE, Đa công ty & Tập đoàn**: `/api/auth/login` (gửi `clientType: "web"` + `X-Client-App: web`, chặn `403` nếu tài khoản chưa bật `CanAccessWebPortal`), `/api/auth/me` (trả `canAccessWebPortal` và ma trận 8 quyền thực thi từ DB), `/api/dms/navigation` (lọc menu theo `canSee`), chuyển đổi công ty (`X-Company-Id`) hoặc xem hợp nhất toàn tập đoàn (`X-Company-Group-Id`), ô biểu tượng/logo riêng cho từng công ty (`/api/platform/companies`). Chế độ toàn tập đoàn chỉ đọc: quyền đọc lấy từ ma trận BE, ẩn mọi thao tác ghi, bảng gộp có cột Công ty (Phase 1.3).
 - **Tổng quan**: `/api/dms/reports/overview`, thống kê đơn hàng Sell-in / Sell-out theo ngày, kênh GT/MT, phê duyệt chờ xử lý.
 - **Phân phối & Dữ liệu nền**:
   - Nhà phân phối & Vùng phủ địa bàn GT (`/api/dms/distributors`, `/{id}/coverage`)

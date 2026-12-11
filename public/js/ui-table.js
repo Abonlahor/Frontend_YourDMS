@@ -1,4 +1,4 @@
-import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state, toast, hasPermission, isAdminUser } from "./core.js";
+import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state, toast, hasPermission, isAdminUser, isGroupContext, getCompanyNameById } from "./core.js";
 import { t } from "./i18n.js";
 
 export function bindChannelTargets(channelEl, {
@@ -223,17 +223,23 @@ function canUserAccessTrash(trashResource, explicitPermResource = "") {
   return hasPermission(resKey, "restore");
 }
 
+const DELETE_ACTION_IDS = ["delete", "del-uom", "del-conv", "delete-wa", "cancel"];
+const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register"];
+const APPROVE_ACTION_IDS = ["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver"];
+
 function isActionAllowedByPermission(actId, permKey) {
+  // Chế độ xem toàn tập đoàn chỉ đọc: ẩn sửa, xóa, duyệt với mọi người dùng (BE trả 409 nếu vẫn gửi).
+  if (isGroupContext() && [...DELETE_ACTION_IDS, ...UPDATE_ACTION_IDS, ...APPROVE_ACTION_IDS].includes(actId)) return false;
   if (!permKey || isAdminUser()) return true;
   const perms = state.user?.permissions || state.permissions;
   if (!perms || typeof perms !== "object") return true;
-  if (["delete", "del-uom", "del-conv", "delete-wa", "cancel"].includes(actId)) {
+  if (DELETE_ACTION_IDS.includes(actId)) {
     return hasPermission(permKey, "delete");
   }
-  if (["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register"].includes(actId)) {
+  if (UPDATE_ACTION_IDS.includes(actId)) {
     return hasPermission(permKey, "update");
   }
-  if (["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver"].includes(actId)) {
+  if (APPROVE_ACTION_IDS.includes(actId)) {
     return hasPermission(permKey, "approve");
   }
   if (actId === "export") {
@@ -259,6 +265,20 @@ export function trashFilterOptions(trashResource, onRefresh, permResource = "") 
     },
     onRefresh
   };
+}
+
+/**
+ * Ở chế độ xem toàn tập đoàn, danh sách gộp dữ liệu nhiều công ty con: thêm cột "Công ty" ở đầu bảng
+ * khi dòng dữ liệu có companyId (hoặc companyName) và màn hình chưa tự khai báo cột này.
+ */
+export function withGroupCompanyColumn(columns = [], rows = []) {
+  if (!isGroupContext()) return columns;
+  const hasCompanyColumn = columns.some(([key]) => /^company(Id|Name)$/i.test(String(key)));
+  if (hasCompanyColumn) return columns;
+  const hasCompanyData = Array.isArray(rows) && rows.some((row) => row && (row.companyName || row.companyId));
+  if (!hasCompanyData) return columns;
+  const companyColumn = ["companyName", "Công ty", (row) => escapeHtml(row?.companyName || getCompanyNameById(row?.companyId) || "—")];
+  return [companyColumn, ...columns];
 }
 
 export function renderDataTable(region, opts = {}) {
@@ -302,10 +322,11 @@ export function renderDataTable(region, opts = {}) {
   const canRestoreTrash = canUserAccessTrash(trashResource, resolvedPermKey);
   const isDeletedView = Boolean(showDeleted && canRestoreTrash);
 
-  const existingKeys = new Set(columns.map(([k]) => String(k).toLowerCase()));
+  const tableColumns = withGroupCompanyColumn(columns, rows);
+  const existingKeys = new Set(tableColumns.map(([k]) => String(k).toLowerCase()));
   const baseAllColumns = includeAuditColumns
-    ? [...columns, ...DEFAULT_AUDIT_COLUMNS.filter(([k]) => !existingKeys.has(k.toLowerCase()))]
-    : [...columns];
+    ? [...tableColumns, ...DEFAULT_AUDIT_COLUMNS.filter(([k]) => !existingKeys.has(k.toLowerCase()))]
+    : [...tableColumns];
   const allColumns = isDeletedView
     ? [...baseAllColumns, ...DEFAULT_TRASH_COLUMNS.filter(([k]) => !baseAllColumns.some(([bk]) => String(bk).toLowerCase() === k.toLowerCase()))]
     : baseAllColumns;

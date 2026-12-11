@@ -21,6 +21,7 @@
 
 - **Đa công ty & Tập đoàn (`X-Company-Id` / `X-Company-Group-Id`)**:
   - **Cách ly tuyệt đối giữa các công ty**: Mỗi công ty chỉ nhìn thấy dữ liệu của chính mình. Proxy Node.js (`server.js`) chuyển tiếp `Authorization`, `X-Company-Id`, `X-Company-Group-Id`, và `Idempotency-Key`.
+  - **Chế độ xem toàn tập đoàn chỉ đọc (Phase 1.3)**: `/api/auth/me` ở `X-Company-Group-Id` trả ma trận chỉ-đọc theo vai trò của tài khoản ở các công ty con (tài khoản không phải Admin), `enabledModules` và `/api/dms/company-modules` là hợp phân hệ công ty con đang bật. FE chặn mọi hành động ghi (`create`/`update`/`delete`/`restore`/`approve`) ở chế độ tập đoàn kể cả với Admin (`isWriteBlockedInGroup`), ẩn nút tạo trên tiêu đề trang và nút sửa/xóa/duyệt trên bảng; bảng gộp tự thêm cột **Công ty** từ `companyId` (`withGroupCompanyColumn`). BE vẫn chặn ghi bằng `409`.
   - **Từ Tập đoàn xuống công ty con**: User cấp Tập đoàn (`userCompanyGroupId`) hoặc `PlatformAdmin` có thể chọn chế độ **Toàn tập đoàn** (`X-Company-Group-Id`) để xem hợp nhất dữ liệu các công ty con, hoặc chọn từng công ty con (`X-Company-Id`). Tài khoản công ty con bị chặn tuyệt đối không xem được dữ liệu Tập đoàn hay công ty khác.
 - **Biểu tượng/Logo công ty & Giao diện chuẩn Bento Executive (Mặc định Dạng bảng)**:
   - Mỗi công ty có `logoUrl` riêng hiển thị tại ô biểu tượng công ty trên Sidebar (thu gọn được mở rộng/chỉ icon), Topbar (kèm badge Tập đoàn/Độc lập và ô tìm nhanh lệnh `Ctrl+K`) và Dashboard Bento.

@@ -170,6 +170,8 @@ Nguồn: `backend_YourDMS` commit `fabc9f2`, chỉ đọc, chưa sửa. File ch�
 
 ### Quyết định cần chốt (đề xuất)
 
+> Cập nhật 2026-12-11: người dùng đã chốt cả 3 quyết định (phân hệ: tập đoàn chỉ thấy phân hệ mà ít nhất một công ty con bật). Đã thực hiện ở Phase 1.3, xem [PHASE_1_3_GROUP_CONTEXT.md](./PHASE_1_3_GROUP_CONTEXT.md).
+
 1. **Quyền đọc của tài khoản tập đoàn không phải Admin** — đề xuất: BE trả ma trận quyền chỉ-đọc (`canSee/canView/canExport`) tính từ vai trò cấp tập đoàn trong `/api/auth/me`, và bỏ nhánh `IsGroupContext → true` trong `HasViewOrLegacyAsync`/`HasViewPermissionAsync` để FE và BE dùng chung một nguồn. Thay đổi giá trị trả về nhưng không đổi field.
 2. **Phân hệ ở group context** — đề xuất: `/api/dms/company-modules` trả **hợp** phân hệ đang bật của công ty con (khớp bộ lọc module).
 3. **Nhãn công ty trong danh sách gộp** — đề xuất: bổ sung (additive) `companyId`, `companyName` vào DTO danh sách khi ở group context.

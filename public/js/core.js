@@ -403,8 +403,24 @@ export function isAdminUser() {
   return role === "admin" || role === "platformadmin" || Boolean(state.user?.isPlatformAdmin);
 }
 
+/** Hành động ghi dữ liệu: luôn bị chặn ở chế độ xem toàn tập đoàn (BE trả 409). */
+export const GROUP_BLOCKED_ACTIONS = Object.freeze(["create", "update", "delete", "restore", "approve"]);
+
+/** Ở chế độ tập đoàn, hành động ghi không được phép với mọi người dùng, kể cả Admin. */
+export function isWriteBlockedInGroup(action) {
+  return isGroupContext() && GROUP_BLOCKED_ACTIONS.includes(String(action || "").toLowerCase());
+}
+
+/** Tên công ty con theo companyId, dùng cho cột "Công ty" trên danh sách gộp ở chế độ tập đoàn. */
+export function getCompanyNameById(companyId) {
+  if (!companyId) return "";
+  const company = (state.companies || []).find((c) => String(c.id) === String(companyId));
+  return company?.name || "";
+}
+
 /** Kiểm tra người dùng hiện tại có quyền thực hiện hành động (see, view, create, update, delete, restore, approve, export) trên phân hệ. */
 export function hasPermission(resource, action = "view") {
+  if (isWriteBlockedInGroup(action)) return false;
   if (isAdminUser()) return true;
   if (!resource) return true;
 

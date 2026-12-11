@@ -1,4 +1,4 @@
-import { escapeHtml } from "./core.js";
+import { escapeHtml, isGroupContext } from "./core.js";
 import { t } from "./i18n.js";
 
 const svg = (paths) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
@@ -337,8 +337,30 @@ export const AUDIT_ENTITY_TYPE_LABELS = {
 
 export const AUDIT_ENTITY_TYPES = Object.entries(AUDIT_ENTITY_TYPE_LABELS).map(([value, label]) => ({ value, label }));
 
+/**
+ * Nút ghi dữ liệu nghiệp vụ trên tiêu đề trang. Ở chế độ xem toàn tập đoàn các nút này bị ẩn vì BE chặn ghi (409);
+ * nút quản trị nền tảng (công ty, tập đoàn, người dùng, menu) không nằm trong danh sách.
+ */
+export const GROUP_HIDDEN_HEADING_BUTTON_IDS = Object.freeze([
+  "btn-create-apr", "btn-create-att", "btn-create-attr", "btn-create-automation", "btn-create-chain",
+  "btn-create-contact", "btn-create-conv", "btn-create-dist", "btn-create-draft", "btn-create-emp",
+  "btn-create-inv", "btn-create-kpi", "btn-create-lead", "btn-create-mcp", "btn-create-msg",
+  "btn-create-order", "btn-create-outlet", "btn-create-posm", "btn-create-prod", "btn-create-promo",
+  "btn-create-role", "btn-create-route", "btn-create-terr", "btn-create-uom", "btn-create-wf", "btn-create-wp",
+  "btn-inv-create-rec", "btn-inv-create-rule", "btn-inv-create-wh", "btn-inv-create-wht", "btn-inv-declare-lot",
+  "btn-inv-export-convert", "btn-auto-apply-defaults", "btn-assign-role", "btn-checkin", "btn-run-autocancel",
+  "btn-set-price", "btn-transfer-route", "btn-save-sellout-wf"
+]);
+
+/** Bỏ các nút ghi dữ liệu khỏi vùng thao tác của tiêu đề trang khi đang ở chế độ xem toàn tập đoàn. */
+export function filterGroupHeadingActions(action = "") {
+  if (!action || !isGroupContext()) return action;
+  return String(action).replace(/<button\b[^>]*\bid="(btn-[a-z0-9-]+)"[^>]*>[\s\S]*?<\/button>/g,
+    (match, id) => (GROUP_HIDDEN_HEADING_BUTTON_IDS.includes(id) ? "" : match));
+}
+
 export function pageHeading(title, subtitle, action = "") {
-  return `<div class="page-heading"><div><h1>${escapeHtml(t(title))}</h1><p>${escapeHtml(t(subtitle))}</p></div><div class="heading-actions">${action}</div></div>`;
+  return `<div class="page-heading"><div><h1>${escapeHtml(t(title))}</h1><p>${escapeHtml(t(subtitle))}</p></div><div class="heading-actions">${filterGroupHeadingActions(action)}</div></div>`;
 }
 
 export function setBreadcrumbs(label) {
