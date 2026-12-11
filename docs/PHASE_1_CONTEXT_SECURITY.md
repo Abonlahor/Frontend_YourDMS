@@ -152,9 +152,26 @@ Bài học đã đưa vào quy trình: test hiện tại không import `app.js` 
 Đã xử lý trong Phase 1.2: selector toàn cục sau `await` (guard), hủy request ở tầng mạng, thông báo đổi công ty, hai lượt tải liên tiếp ghi đè nhau (lượt tải theo màn hình), nút "Phân hệ" và các thao tác quản trị bỏ qua kết quả tải context.
 
 1. **Chuyển sang Phase 3:** object state riêng cho từng màn hình (`pageData`, `pageNumber`, `search`, `filters`...) và selector trong phạm vi `content`, gắn vào component bảng/bộ lọc dùng chung (lý do ở mục "Quyết định phạm vi" của Phase 1.2c).
-2. **Contract group data scope cần backend xác nhận** (không sửa FE khi chưa có câu trả lời):
-   - Khi gửi `X-Company-Group-Id`, mỗi endpoint danh sách trả dữ liệu gộp của mọi công ty con hay chỉ công ty mặc định? Có trường nào cho biết bản ghi thuộc công ty nào không?
-   - Ma trận quyền (`/api/auth/me` → `permissions`) ở group context được tính theo vai trò nào: vai trò ở tập đoàn, hay giao của các công ty con?
-   - Endpoint nào **không** hỗ trợ group context (thao tác ghi, cấu hình công ty, phân hệ)? Backend trả mã lỗi gì (403 hay 400) để FE hiển thị đúng?
-   - `/api/dms/company-modules` ở group context trả phân hệ của tập đoàn hay hợp/giao phân hệ của công ty con?
-   - Mobile app có dùng `X-Company-Group-Id` không; nếu có, contract có đổi theo phiên bản không (xem `docs/API_MOBILE_COMPATIBILITY.md`)?
+2. **Contract group data scope**: đã đối chiếu mã nguồn backend (xem mục dưới); còn 3 quyết định cần chốt trước khi sửa BE/FE.
+
+## Contract group data scope — đối chiếu backend (2026-12-11)
+
+Nguồn: `backend_YourDMS` commit `fabc9f2`, chỉ đọc, chưa sửa. File chính: `Main/YourDms.Api/Modules/Platform/TenantContext.cs`, `DmsAccess.cs`, `AuthEndpoints.cs`, `PlatformEndpoints.cs`, `YourDms.BuildingBlocks/Web/RequireModuleEndpointFilter.cs`.
+
+| Câu hỏi | Hành vi backend hiện tại |
+|---|---|
+| Ai được vào group context? | Chỉ PlatformAdmin hoặc tài khoản cấp tập đoàn (`UserAccount.CompanyGroupId` khớp, tập đoàn đang hoạt động). Tài khoản công ty con gửi `X-Company-Group-Id` → không resolve được tenant → 403. Gửi cả hai header thì `X-Company-Id` thắng. |
+| Danh sách trả dữ liệu gì? | Gộp mọi **công ty con đang hoạt động** của tập đoàn (`VisibleCompanyIds`), lọc `CompanyId ∈ VisibleCompanyIds` ở khoảng 100 chỗ truy vấn. Một số cấu hình riêng công ty trả mặc định/rỗng (ví dụ `order-statuses` trả trạng thái mặc định, `order-workflow-steps` trả mảng rỗng). |
+| Có biết bản ghi thuộc công ty nào? | **Không.** Hầu hết DTO danh sách không trả `companyId`/`companyName` (chỉ Automation có `CompanyName`). Ở chế độ tập đoàn người dùng không phân biệt được dòng của công ty nào. |
+| Quyền ở group context | Role `Admin`/`PlatformAdmin` → `/api/auth/me` trả `permissions = { "*": toàn quyền }`. Tài khoản tập đoàn **không** phải Admin → `permissions = {}` và `HasPermissionAsync` = false, nhưng `HasViewOrLegacyAsync` và `DmsAccess.HasViewPermissionAsync` trả **true** (BE cho đọc). FE Phase 1 fail-closed theo `permissions` nên **ẩn toàn bộ menu** → lệch FE/BE. |
+| Thao tác ghi | Bị chặn ở khoảng 60 endpoint bằng `TenantContext.GroupWriteNotAllowed()` → **409 Conflict**, body `{ error: "Đang ở chế độ xem toàn tập đoàn. Vui lòng chọn một công ty con cụ thể để tạo hoặc chỉnh sửa dữ liệu." }`. FE đã hiển thị được qua `extractErrorMessage()`, nhưng vẫn hiện nút tạo/sửa/xóa ở chế độ tập đoàn. |
+| `/api/dms/company-modules` | Ở group context trả **mọi module nạp trên host** (`isGroupContext: true`), không phải hợp phân hệ của công ty con. Bộ lọc module của endpoint lại chỉ cho qua khi **ít nhất một công ty con** bật module, ngược lại 409. → FE có thể hiện menu của module mà không công ty con nào bật, mở ra bị 409. |
+| Mobile | BE không có nhánh riêng cho Mobile ở group context; `X-Client-App` chỉ dùng để chặn Web khi thiếu `CanAccessWebPortal`. Thư mục Flutter `E:\github\YourDMS` trên máy chỉ có 3 file Dart (màn hình đăng nhập), chưa gọi API, nên **chưa xác nhận được** Mobile có dùng `X-Company-Group-Id` hay không. |
+
+### Quyết định cần chốt (đề xuất)
+
+1. **Quyền đọc của tài khoản tập đoàn không phải Admin** — đề xuất: BE trả ma trận quyền chỉ-đọc (`canSee/canView/canExport`) tính từ vai trò cấp tập đoàn trong `/api/auth/me`, và bỏ nhánh `IsGroupContext → true` trong `HasViewOrLegacyAsync`/`HasViewPermissionAsync` để FE và BE dùng chung một nguồn. Thay đổi giá trị trả về nhưng không đổi field.
+2. **Phân hệ ở group context** — đề xuất: `/api/dms/company-modules` trả **hợp** phân hệ đang bật của công ty con (khớp bộ lọc module).
+3. **Nhãn công ty trong danh sách gộp** — đề xuất: bổ sung (additive) `companyId`, `companyName` vào DTO danh sách khi ở group context.
+
+Việc FE không cần chờ quyết định: ở chế độ tập đoàn ẩn nút tạo/sửa/xóa/duyệt và hiển thị gợi ý "Chọn công ty con để thao tác"; ghi nhận cho Phase 3 (permission guard dùng chung).
