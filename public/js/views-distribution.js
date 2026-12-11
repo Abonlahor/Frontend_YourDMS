@@ -1,5 +1,5 @@
 import {
-  $, $$, api, escapeHtml, formatDateInput, formatValue, getValue,
+  $, $$, api, beginViewLoad, isViewActive, escapeHtml, formatDateInput, formatValue, getValue,
   hasPermission, isAdminUser, normalizeArray, showModal, closeModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
@@ -176,11 +176,13 @@ async function renderDistributors(content) {
   }
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(withDeletedQuery(`/api/dms/distributors?${params}`));
+      const res = await api(withDeletedQuery(`/api/dms/distributors?${params}`), { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       // Hỗ trợ cả dạng paginated { total, items } lẫn mảng thẳng
       if (res && Array.isArray(res.items)) {
         state.pageData = res.items;
@@ -198,6 +200,7 @@ async function renderDistributors(content) {
   async function openDistForm(row = null) {
     const isEdit = Boolean(row);
     const provs = normalizeArray(await api("/api/dms/master/provinces").catch(() => []));
+    if (!isViewActive(content)) return;
     showModal(isEdit ? "Cập nhật nhà phân phối" : "Thêm nhà phân phối", isEdit ? "Cập nhật thông tin NPP thuộc công ty hiện tại." : "Tạo NPP mới thuộc công ty hiện tại.", `<form id="dist-form"><div class="form-grid">
       <label class="field">Mã NPP *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"}></label>
       <label class="field">Tên NPP *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
@@ -251,6 +254,7 @@ async function renderDistributors(content) {
           api("/api/dms/territories?channel=GT"),
           api(`/api/dms/distributors/${encodeURIComponent(id)}/coverage`)
         ]);
+        if (!isViewActive(content)) return;
         const selectedIds = new Set(normalizeArray(current).map((x) => String(x.territoryId)));
         const gtTerritories = normalizeArray(allTerritories);
         showModal("Vùng phủ địa bàn GT", `NPP: ${row?.name || ""}`, `<form id="cov-form"><div class="switch-grid">${gtTerritories.map((t) =>
@@ -278,11 +282,13 @@ async function renderChains(content) {
   const region = $("#chain-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(withDeletedQuery(`/api/dms/chains?${params}`));
+      const res = await api(withDeletedQuery(`/api/dms/chains?${params}`), { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       state.pageData = normalizeArray(res);
       state.totalCount = Number(res?.total ?? state.pageData.length);
       const draw = () => renderDataTable(region, {
@@ -351,11 +357,14 @@ async function renderTerritories(content) {
   const region = $("#terr-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
-      const all = normalizeArray(await api("/api/dms/territories"));
+      const all = normalizeArray(await api("/api/dms/territories", { signal: loadTicket.signal }));
+      if (!loadTicket.isCurrent()) return;
       state.allTerritories = all;
       if (isWardAssignTab) {
-        const waRows = normalizeArray(await api(withDeletedQuery("/api/dms/ward-assignments")));
+        const waRows = normalizeArray(await api(withDeletedQuery("/api/dms/ward-assignments"), { signal: loadTicket.signal }));
+        if (!loadTicket.isCurrent()) return;
         state.pageData = waRows;
         const drawWa = () => renderDataTable(region, {
           rows: state.pageData, search: state.search,
@@ -377,8 +386,9 @@ async function renderTerritories(content) {
         return;
       }
       const terrList = state.filters?.showDeleted
-        ? normalizeArray(await api("/api/dms/territories?onlyDeleted=true"))
+        ? normalizeArray(await api("/api/dms/territories?onlyDeleted=true", { signal: loadTicket.signal }))
         : all;
+        if (!loadTicket.isCurrent()) return;
       const rows = terrList.filter((x) => x.level === state.territoryTab);
       state.pageData = rows;
       const cols = state.territoryTab === "Địa bàn"
@@ -402,6 +412,7 @@ async function renderTerritories(content) {
       api("/api/dms/employees?channel=GT").catch(() => []),
       api("/api/dms/territories?level=Địa bàn&channel=GT").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     const distList = normalizeArray(dists);
     const empList = normalizeArray(emps);
     const areaList = normalizeArray(terrs);
@@ -480,6 +491,7 @@ async function renderTerritories(content) {
       api("/api/dms/employees").catch(() => []),
       isArea ? api("/api/dms/master/provinces").catch(() => []) : Promise.resolve([])
     ]);
+    if (!isViewActive(content)) return;
     const parentLevel = level === "Miền" ? "Vùng" : "Miền";
     const allParents = (state.allTerritories || []).filter((t) => t.level === parentLevel);
     const initialChannel = row?.channel || "GT";
@@ -651,13 +663,15 @@ async function renderRoutes(content) {
   const region = $("#route-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const ch = state.filters?.channel || "";
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (ch) params.set("channel", ch);
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(withDeletedQuery(`/api/dms/routes?${params}`));
+      const res = await api(withDeletedQuery(`/api/dms/routes?${params}`), { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       state.pageData = normalizeArray(res);
       state.totalCount = Number(res?.total ?? state.pageData.length);
       const draw = () => renderDataTable(region, {
@@ -687,6 +701,7 @@ async function renderRoutes(content) {
       api("/api/dms/employees").catch(() => []),
       isEdit ? Promise.resolve([]) : api("/api/dms/routes").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     const areas = normalizeArray(terrs).filter((t) => t.level === "Địa bàn");
     const allTerrs = areas.length ? areas : normalizeArray(terrs);
     const allEmps = normalizeArray(emps);
@@ -798,6 +813,7 @@ async function renderRoutes(content) {
       api("/api/dms/outlets?page=1&pageSize=200").catch(() => []),
       api("/api/dms/routes").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     showModal("Yêu cầu điều chuyển tuyến (DOA)", "Gửi phiếu duyệt điều chuyển điểm bán sang tuyến mới.", `<form id="trf-form"><div class="form-grid">
       <label class="field full">Điểm bán *<select name="outletId" required>${selectOptionsHtml(normalizeArray(outlets), "", "Chọn điểm bán", "id", (o) => `${o.name} (${o.channel})`)}</select></label>
       <label class="field full">Tuyến đích (cùng kênh) *<select name="targetRouteId" required>${selectOptionsHtml(normalizeArray(routes), "", "Chọn tuyến đích", "id", (r) => `${r.name} (${r.channel})`)}</select></label>
@@ -822,6 +838,7 @@ async function renderRoutes(content) {
       let detail = row;
       try {
         const fetched = await api(`/api/dms/routes/${encodeURIComponent(id)}`);
+        if (!isViewActive(content)) return;
         if (fetched) detail = fetched;
       } catch { /* fallback to row */ }
 
@@ -875,6 +892,7 @@ async function renderRoutes(content) {
         api(`/api/dms/routes/${encodeURIComponent(id)}/outlets`).catch(() => []),
         api(`/api/dms/outlets?channel=${encodeURIComponent(row.channel)}&page=1&pageSize=200`).catch(() => [])
       ]);
+      if (!isViewActive(content)) return;
       const assignedMap = new Map(normalizeArray(assigned).map((x) => [String(x.outletId), x]));
       const items = normalizeArray(allOutlets);
       showModal(`Gán điểm bán & tần suất trên tuyến: ${row.name}`, `Chỉ hiển thị điểm bán thuộc kênh ${row.channel}. Tần suất lưu trực tiếp trên tuyến để tính lịch hôm nay động.`, `<form id="ro-form"><div style="max-height:380px;overflow:auto;display:grid;gap:8px">${items.map((o, i) => {
@@ -919,6 +937,7 @@ async function renderOutlets(content) {
   const region = $("#outlet-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const ch = state.filters?.channel || "";
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
@@ -927,7 +946,8 @@ async function renderOutlets(content) {
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
       const endpoint = withDeletedQuery(state.tab === "drafts" ? `/api/dms/outlets/drafts?${params}` : `/api/dms/outlets?${params}`);
-      const res = await api(endpoint);
+      const res = await api(endpoint, { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       state.pageData = normalizeArray(res);
       state.total = Number(res?.total ?? state.pageData.length);
       const OUTLET_TYPE_OPTIONS = [
@@ -974,6 +994,7 @@ async function renderOutlets(content) {
       api("/api/dms/master/provinces").catch(() => []),
       isEdit ? api("/api/dms/visit-plans").catch(() => []) : Promise.resolve([])
     ]);
+    if (!isViewActive(content)) return;
     const existingPlan = isEdit
       ? normalizeArray(visitPlans).find((p) => String(p.outletId) === String(row.id) && p.isActive !== false) || null
       : null;
@@ -1169,6 +1190,7 @@ async function renderOutlets(content) {
     if (rowAction === "detail") {
       try {
         const full = await api(`/api/dms/outlets/${encodeURIComponent(id)}`);
+        if (!isViewActive(content)) return;
         return showRecordDetailsModal(full, "Chi tiết điểm bán", "Outlet", "", { onEdit: () => openOutletForm(full.status === "Draft", full) });
       }
       catch (e) { return toast(e.message, "error"); }
@@ -1207,11 +1229,13 @@ async function renderEmployeesAndKpi(content) {
 
   if (state.tab === "employees") {
     const loadEmp = async () => {
+      const loadTicket = beginViewLoad(content, "loadEmp");
       try {
         const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
         if (state.search) params.set("search", state.search);
         if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-        const res = await api(withDeletedQuery(`/api/dms/employees?${params}`));
+        const res = await api(withDeletedQuery(`/api/dms/employees?${params}`), { signal: loadTicket.signal });
+        if (!loadTicket.isCurrent()) return;
         state.pageData = normalizeArray(res);
         state.totalCount = Number(res?.total ?? state.pageData.length);
         const draw = () => renderDataTable(region, {
@@ -1239,6 +1263,7 @@ async function renderEmployeesAndKpi(content) {
         api("/api/dms/chains").catch(() => []),
         api("/api/dms/territories").catch(() => [])
       ]);
+      if (!isViewActive(content)) return;
       const chVal = row?.businessChannel || "GT";
       showModal(isEdit ? "Cập nhật nhân sự" : "Thêm nhân sự DMS", "Gắn vai trò động (hoặc mã vai trò), kênh GT/MT/Shared và quản lý trực tiếp (kế thừa cha–con).", `<form id="emp-form"><div class="form-grid">
         <label class="field">Mã nhân viên *<input name="employeeNumber" value="${escapeHtml(row?.employeeNumber || "")}" ${isEdit ? "readonly" : "required"}></label>
@@ -1313,6 +1338,7 @@ async function renderEmployeesAndKpi(content) {
             api("/api/dms/distributors"),
             api("/api/dms/territories")
           ]);
+          if (!isViewActive(content)) return;
           const curDist = new Set((cur.distributors || []).map((x) => String(x.distributorId)));
           const defDist = (cur.distributors || []).find((x) => x.isDefault)?.distributorId || "";
           const curTerr = new Set((cur.territories || []).map((x) => String(x.territoryId)));
@@ -1360,8 +1386,10 @@ async function renderEmployeesAndKpi(content) {
       actions: [{ id: "detail", label: "Chi tiết" }, { id: "version", label: "Tạo phiên bản +1" }]
     });
     const loadConfigs = async () => {
+      const loadTicket = beginViewLoad(content, "loadConfigs");
       try {
-        state.pageData = normalizeArray(await api("/api/dms/kpi-configurations"));
+        state.pageData = normalizeArray(await api("/api/dms/kpi-configurations", { signal: loadTicket.signal }));
+        if (!loadTicket.isCurrent()) return;
         drawConfigs();
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
     };
@@ -1374,6 +1402,7 @@ async function renderEmployeesAndKpi(content) {
         api("/api/dms/chains").catch(() => []),
         api("/api/dms/territories").catch(() => [])
       ]);
+      if (!isViewActive(content)) return;
       const variables = varsRes.variables || [];
       const operators = varsRes.operators || ["(", ")", "+", "-", "*", "/"];
       const today = formatDateInput(new Date());
@@ -1493,6 +1522,7 @@ async function renderEmployeesAndKpi(content) {
     const to = state.filters?.to || formatDateInput(new Date());
     try {
       const res = await api(`/api/dms/reports/team-kpis?${new URLSearchParams({ from, to })}`);
+      if (!isViewActive(content)) return;
       const rows = normalizeArray(res.employees || []);
       state.pageData = rows;
       renderDataTable(region, {
@@ -1556,19 +1586,22 @@ async function renderAttendanceAndWorkPlans(content) {
       });
     };
     const loadAtt = async () => {
+      const loadTicket = beginViewLoad(content, "loadAtt");
       try {
         const params = new URLSearchParams({
           from: new Date(`${from}T00:00:00Z`).toISOString(),
           to: new Date(`${to}T23:59:59Z`).toISOString()
         });
         if (state.filters?.employeeId) params.set("employeeId", state.filters.employeeId);
-        state.pageData = normalizeArray(await api(`/api/dms/attendance?${params}`));
+        state.pageData = normalizeArray(await api(`/api/dms/attendance?${params}`, { signal: loadTicket.signal }));
+        if (!loadTicket.isCurrent()) return;
         drawAtt();
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
     };
 
     $("#btn-create-att")?.addEventListener("click", async () => {
       const emps = normalizeArray(await api("/api/dms/employees").catch(() => []));
+      if (!isViewActive(content)) return;
       const allowOffline = state.companySettings?.allowOfflineCheckIn !== false;
       showModal("Ghi nhận chấm công", allowOffline ? "Hỗ trợ chấm công tại văn phòng và ngoại tuyến." : "Chế độ ngoại tuyến đang tắt trong cấu hình công ty.", `<form id="att-form"><div class="form-grid">
         <label class="field">Nhân viên *<select name="employeeId" required>${selectOptionsHtml(emps, state.user?.employeeId || "", "Chọn nhân viên", "id", (e) => `${e.fullName} (${e.employeeNumber})`)}</select></label>
@@ -1609,14 +1642,17 @@ async function renderAttendanceAndWorkPlans(content) {
       actions: (r) => [{ id: "detail", label: "Chi tiết / lịch sử" }, ...(r.status === "Approved" ? [{ id: "report", label: "Thêm báo cáo" }] : [])]
     });
     const loadWp = async () => {
+      const loadTicket = beginViewLoad(content, "loadWp");
       try {
-        state.pageData = normalizeArray(await api("/api/dms/work-plans"));
+        state.pageData = normalizeArray(await api("/api/dms/work-plans", { signal: loadTicket.signal }));
+        if (!loadTicket.isCurrent()) return;
         drawWp();
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
     };
 
     $("#btn-create-wp")?.addEventListener("click", async () => {
       const [emps, dists] = await Promise.all([api("/api/dms/employees").catch(() => []), api("/api/dms/distributors").catch(() => [])]);
+      if (!isViewActive(content)) return;
       const today = formatDateInput(new Date());
       const maxTrip = state.companySettings?.maxBusinessTripDaysPerMonth ?? 10;
       const lockDay = state.companySettings?.workPlanLockDayOfMonth ?? 8;

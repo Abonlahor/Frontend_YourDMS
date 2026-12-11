@@ -1,5 +1,5 @@
 import {
-  $, $$, api, closeModal, escapeHtml, normalizeArray, showModal, state, toast
+  $, $$, api, beginViewLoad, isViewActive, closeModal, escapeHtml, normalizeArray, showModal, state, toast
 } from "./core.js";
 import { t } from "./i18n.js";
 import { loadingPanel, navigationGroups, pageHeading, setBreadcrumbs } from "./pages-config.js";
@@ -225,8 +225,10 @@ export async function renderDynamicMenuPage(content) {
   }
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
-      data = await api("/api/dms/company-menus/");
+      data = await api("/api/dms/company-menus/", { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       const rows = flattenMenuTreeWithDepth(data.tree || []);
       const pageLabelMap = new Map(KNOWN_SYSTEM_PAGES.map((p) => [p.pageKey, p.label]));
       const siblingBounds = new Map();

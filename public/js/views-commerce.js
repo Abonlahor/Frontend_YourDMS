@@ -1,9 +1,10 @@
 import {
-  $, $$, api, escapeHtml, formatDateInput, formatValue, getDefaultCurrencyCode, getValue,
+  $, $$, api, beginViewLoad, isViewActive, escapeHtml, formatDateInput, formatValue, getDefaultCurrencyCode, getValue,
   hasPermission, hasSellOutStepPermission, isAdminUser, isMtEmployee, makeIdempotencyKey, normalizeArray, showModal, closeModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import { POSM_MATERIAL_OPTIONS, PRODUCT_CATEGORY_OPTIONS, PRODUCT_INDUSTRY_OPTIONS, PRODUCT_UNIT_OPTIONS, VISIT_PURPOSE_OPTIONS, pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
+import { bindDataTransferToolbar, dataTransferButtonsHtml } from "./data-transfer.js";
 import { bindLogoPicker, isSafeLogoUrl, renderCompanyLogoBox, renderLogoPickerHtml } from "./theme.js";
 import { currencyOptionsHtml, formatFieldLabel, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions } from "./ui-table.js";
 
@@ -112,6 +113,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
       api(`/api/dms/products/${encodeURIComponent(parentRow.id)}/variants`).catch(() => []),
       api("/api/dms/product-attributes").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     const existingVariants = normalizeArray(variantsRes);
     const attributes = normalizeArray(attrsRes);
 
@@ -256,11 +258,13 @@ async function renderProductsAndPrices(content, pageId = "products") {
   if (state.tab === "products") {
     state.filters.prodKind = state.filters.prodKind || "all";
     const load = async () => {
+      const loadTicket = beginViewLoad(content, "load");
       try {
         const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
         if (state.search) params.set("search", state.search);
         if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-        const res = await api(withDeletedQuery(`/api/dms/products?${params}`));
+        const res = await api(withDeletedQuery(`/api/dms/products?${params}`), { signal: loadTicket.signal });
+        if (!loadTicket.isCurrent()) return;
         if (res && Array.isArray(res.items)) {
           state.pageData = res.items;
           state.totalCount = res.total ?? res.items.length;
@@ -326,6 +330,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
         api(`/api/dms/products/${encodeURIComponent(comboRow.id)}/combo-items`).catch(() => ({ items: comboRow.comboItems || [] })),
         api("/api/dms/products?onlyTemplates=false&onlyCombos=false").catch(() => [])
       ]);
+      if (!isViewActive(content)) return;
       const leafSkus = normalizeArray(physicalProds).filter((p) => !p.isVariantTemplate && !p.isCombo && String(p.id) !== String(comboRow.id));
       const seedItems = normalizeArray(comboDetail?.items || comboRow.comboItems);
       showModal(`Định mức thành phần combo: ${comboRow.name}`, "Mô hình Phantom BOM: chưa bán chưa trừ kho; khi giao combo sẽ trừ đồng bộ từng SKU thành phần.", `<form id="combo-items-form">
@@ -501,8 +506,10 @@ async function renderProductsAndPrices(content, pageId = "products") {
     await load();
   } else if (state.tab === "attributes") {
     const loadAttrs = async () => {
+      const loadTicket = beginViewLoad(content, "loadAttrs");
       try {
-        const rows = normalizeArray(await api(withDeletedQuery("/api/dms/product-attributes")));
+        const rows = normalizeArray(await api(withDeletedQuery("/api/dms/product-attributes"), { signal: loadTicket.signal }));
+        if (!loadTicket.isCurrent()) return;
         state.pageData = rows;
         const draw = () => renderDataTable(region, {
           rows: state.pageData, search: state.search,
@@ -642,11 +649,13 @@ async function renderProductsAndPrices(content, pageId = "products") {
     };
 
     const loadUomAndConversions = async () => {
+      const loadTicket = beginViewLoad(content, "loadUomAndConversions");
       const [uoms, convs, prods] = await Promise.all([
-        api(withDeletedQuery("/api/dms/uoms")).catch(() => []),
-        api(withDeletedQuery("/api/dms/product-unit-conversions")).catch(() => []),
-        api("/api/dms/products").catch(() => [])
+        api(withDeletedQuery("/api/dms/uoms"), { signal: loadTicket.signal }).catch(() => []),
+        api(withDeletedQuery("/api/dms/product-unit-conversions"), { signal: loadTicket.signal }).catch(() => []),
+        api("/api/dms/products", { signal: loadTicket.signal }).catch(() => [])
       ]);
+      if (!loadTicket.isCurrent()) return;
       uomList = normalizeArray(uoms);
       convList = normalizeArray(convs);
       prodList = normalizeArray(prods).filter((p) => !p.isVariantTemplate);
@@ -718,6 +727,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
       api("/api/dms/distributors").then(normalizeArray).catch(() => []),
       api("/api/dms/territories").then(normalizeArray).catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     const regions = territories.filter((x) => String(x.level || "").toLowerCase() === "vùng");
     const areas = territories.filter((x) => String(x.level || "").toLowerCase() === "miền");
     const getFilteredAreas = (regId) => (regId ? areas.filter((a) => String(a.parentId || "") === String(regId)) : areas);
@@ -730,7 +740,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
         toolbarHtml: `<select id="pr-type" class="filter-control"><option value="SellOut" ${state.selectedOrderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${state.selectedOrderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select>
           <select id="pr-region" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Vùng</option>${selectOptionsHtml(regions, state.priceRegionId || "", null)}</select>
           <select id="pr-area" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Miền</option>${selectOptionsHtml(visibleAreas, state.priceAreaId || "", null)}</select>
-          <select id="pr-dist" class="filter-control" title="Xem nhanh đơn giá hiệu lực thực tế theo NPP"><option value="">-- Theo cấu hình Vùng / Miền --</option>${selectOptionsHtml(dists, state.pricePreviewDistId || "", null)}</select>`,
+          <select id="pr-dist" class="filter-control" title="Xem nhanh đơn giá hiệu lực thực tế theo NPP"><option value="">-- Theo cấu hình Vùng / Miền --</option>${selectOptionsHtml(dists, state.pricePreviewDistId || "", null)}</select>
+          ${dataTransferButtonsHtml("prices")}`,
         columns: [
           ["sku", "SKU"],
           ["name", "Sản phẩm"],
@@ -747,6 +758,13 @@ async function renderProductsAndPrices(content, pageId = "products") {
         ],
         actions: isPreviewingDist ? [] : [{ id: "delete", label: "Xóa", danger: true }]
       });
+      const exportParams = new URLSearchParams({ orderType: state.selectedOrderType || "SellOut" });
+      if (state.pricePreviewDistId) exportParams.set("distributorId", state.pricePreviewDistId);
+      else {
+        if (state.priceRegionId) exportParams.set("regionId", state.priceRegionId);
+        if (state.priceAreaId) exportParams.set("areaId", state.priceAreaId);
+      }
+      bindDataTransferToolbar(region, "prices", { onImported: loadPrices, exportQuery: exportParams.toString() });
       $("#pr-type")?.addEventListener("change", (e) => { state.selectedOrderType = e.target.value; loadPrices(); });
       $("#pr-region")?.addEventListener("change", (e) => {
         state.priceRegionId = e.target.value;
@@ -760,6 +778,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
     };
 
     const loadPrices = async () => {
+      const loadTicket = beginViewLoad(content, "loadPrices");
       try {
         const params = new URLSearchParams({ orderType: state.selectedOrderType || "SellOut" });
         if (state.pricePreviewDistId) {
@@ -768,7 +787,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
           if (state.priceRegionId) params.set("regionId", state.priceRegionId);
           if (state.priceAreaId) params.set("areaId", state.priceAreaId);
         }
-        const rows = normalizeArray(await api(`/api/dms/prices?${params.toString()}`));
+        const rows = normalizeArray(await api(`/api/dms/prices?${params.toString()}`, { signal: loadTicket.signal }));
+        if (!loadTicket.isCurrent()) return;
         state.pageData = rows;
         drawPrices();
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -787,21 +807,94 @@ async function renderProductsAndPrices(content, pageId = "products") {
 
     $("#btn-set-price")?.addEventListener("click", async () => {
       const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false").catch(() => []));
+      if (!isViewActive(content)) return;
       const nowIso = new Date().toISOString().slice(0, 16);
       const initRegionId = state.priceRegionId || "";
       const initAreaList = getFilteredAreas(initRegionId);
-      showModal("Thiết lập bảng giá", "Chọn Vùng và/hoặc Miền áp dụng; để trống cả hai để áp dụng cho tất cả. Khi lên đơn sẽ ưu tiên Miền → Vùng → Tất cả.", `<form id="price-form"><div class="form-grid">
+      const skuRowsHtml = prods.map((p) => `
+        <tr data-pf-row="${escapeHtml(p.id)}" data-pf-search="${escapeHtml(`${p.sku || ""} ${p.name || ""}`.toLowerCase())}">
+          <td style="width:40px;text-align:center"><input type="checkbox" class="pf-sku-cb" data-prod-id="${escapeHtml(p.id)}"></td>
+          <td><code>${escapeHtml(p.sku || "")}</code></td>
+          <td><strong>${escapeHtml(p.name || "")}</strong><div class="cell-secondary">${escapeHtml(p.unit || "")} · Niêm yết: ${escapeHtml(formatValue(p.listPrice, "listPrice"))} ${escapeHtml(p.currency || getDefaultCurrencyCode())}</div></td>
+          <td style="width:160px"><input type="number" step="any" min="0" class="pf-sku-price" data-prod-id="${escapeHtml(p.id)}" value="${escapeHtml(String(p.listPrice ?? 0))}" disabled></td>
+        </tr>`).join("");
+
+      showModal("Thiết lập bảng giá", "Chọn Vùng và/hoặc Miền áp dụng (để trống = Tất cả), sau đó tích chọn 1 hoặc nhiều SKU bên dưới. Khi lên đơn sẽ ưu tiên Miền → Vùng → Tất cả.", `<form id="price-form"><div class="form-grid">
         <label class="field">Vùng (để trống = Tất cả Vùng)<select name="regionTerritoryId" id="pf-region"><option value="">-- Tất cả Vùng (áp dụng toàn hệ thống) --</option>${selectOptionsHtml(regions, initRegionId, null)}</select></label>
         <label class="field">Miền (để trống = Toàn Vùng / Tất cả)<select name="areaTerritoryId" id="pf-area"><option value="">-- Tất cả Miền --</option>${selectOptionsHtml(initAreaList, state.priceAreaId || "", null)}</select></label>
-        <label class="field">Sản phẩm / biến thể SKU *<select name="productId" required>${selectOptionsHtml(prods, "", "Chọn sản phẩm", "id", (p) => `${p.name} (${p.sku} · ${p.currency || getDefaultCurrencyCode()})`)}</select></label>
         <label class="field">Loại đơn *<select name="orderType"><option value="SellOut" ${state.selectedOrderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${state.selectedOrderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select></label>
         <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml()}</select></label>
-        <label class="field">Đơn giá *<input name="unitPrice" type="number" step="any" min="0" required></label>
         <label class="field">Hiệu lực từ *<input name="effectiveFrom" type="datetime-local" value="${nowIso}" required></label>
         <label class="field">Hiệu lực đến<input name="effectiveTo" type="datetime-local"></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu bảng giá</button></div></form>`);
+        <div class="field full field-no-tooltip">
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+              <input id="pf-sku-search" class="search-control" type="search" placeholder="Tìm mã SKU / tên sản phẩm..." style="width:220px">
+              <input id="pf-bulk-price" type="number" step="any" min="0" placeholder="Đơn giá chung..." style="width:140px;min-height:36px">
+              <button type="button" class="button button-small" id="pf-apply-bulk">Áp giá chung</button>
+              <button type="button" class="button button-small" id="pf-select-all">Chọn tất cả</button>
+              <button type="button" class="button button-small" id="pf-clear-all">Bỏ chọn hết</button>
+            </div>
+            <span class="badge badge-info" id="pf-selected-count">Đang chọn 0 / ${prods.length} SKU</span>
+          </div>
+          <div class="table-wrap" style="max-height:290px;overflow:auto;border:1px solid var(--line);border-radius:10px">
+            <table class="perm-table">
+              <thead><tr><th style="width:40px;text-align:center">Chọn</th><th>SKU</th><th>Sản phẩm &amp; niêm yết</th><th style="width:160px">Đơn giá áp dụng *</th></tr></thead>
+              <tbody>${skuRowsHtml || `<tr><td colspan="4" class="empty-state">Chưa có SKU sản phẩm hoạt động.</td></tr>`}</tbody>
+            </table>
+          </div>
+        </div>
+      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu bảng giá</button></div></form>`, true);
+
       const regionSel = $("#pf-region");
       const areaSel = $("#pf-area");
+      const countBadge = $("#pf-selected-count");
+      const cbs = Array.from($$("#price-form .pf-sku-cb"));
+      const priceInputByProd = new Map(Array.from($$("#price-form .pf-sku-price")).map((inp) => [inp.dataset.prodId, inp]));
+      const syncSelectedCount = () => {
+        let count = 0;
+        for (const cb of cbs) {
+          const inp = priceInputByProd.get(cb.dataset.prodId);
+          if (inp) inp.disabled = !cb.checked;
+          if (cb.checked) count++;
+        }
+        if (countBadge) countBadge.textContent = `Đang chọn ${count} / ${cbs.length} SKU`;
+      };
+
+      cbs.forEach((cb) => cb.addEventListener("change", syncSelectedCount));
+      $("#pf-select-all")?.addEventListener("click", () => {
+        cbs.forEach((cb) => {
+          const tr = cb.closest("tr");
+          if (!tr?.hidden) cb.checked = true;
+        });
+        syncSelectedCount();
+      });
+      $("#pf-clear-all")?.addEventListener("click", () => {
+        cbs.forEach((cb) => { cb.checked = false; });
+        syncSelectedCount();
+      });
+      $("#pf-apply-bulk")?.addEventListener("click", () => {
+        const val = $("#pf-bulk-price")?.value;
+        if (val === "" || Number(val) < 0 || Number.isNaN(Number(val))) {
+          toast("Nhập đơn giá chung hợp lệ (>= 0) trước khi áp.", "warning");
+          return;
+        }
+        let applied = 0;
+        for (const cb of cbs) {
+          if (!cb.checked) continue;
+          const inp = priceInputByProd.get(cb.dataset.prodId);
+          if (inp) { inp.value = String(val); applied++; }
+        }
+        if (applied === 0) toast("Tích chọn ít nhất 1 SKU để áp đơn giá chung.", "warning");
+        else toast(`Đã áp đơn giá cho ${applied} SKU đang chọn.`, "success");
+      });
+      $("#pf-sku-search")?.addEventListener("input", (ev) => {
+        const q = String(ev.currentTarget.value || "").trim().toLowerCase();
+        $$("#price-form tbody tr[data-pf-row]").forEach((tr) => {
+          tr.hidden = Boolean(q && !(tr.dataset.pfSearch || "").includes(q));
+        });
+      });
+
       regionSel?.addEventListener("change", () => {
         if (!areaSel) return;
         const filteredAreas = getFilteredAreas(regionSel.value);
@@ -818,18 +911,36 @@ async function renderProductsAndPrices(content, pageId = "products") {
       $("#price-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.currentTarget);
+        const items = [];
+        for (const cb of cbs) {
+          if (!cb.checked) continue;
+          const inp = priceInputByProd.get(cb.dataset.prodId);
+          const unitPrice = Number(inp?.value);
+          if (inp?.value === "" || Number.isNaN(unitPrice) || unitPrice < 0) {
+            $("#modal-error").textContent = t("Đơn giá của các SKU đã chọn phải là số >= 0.");
+            return;
+          }
+          items.push({ productId: cb.dataset.prodId, unitPrice });
+        }
+        if (items.length === 0) {
+          $("#modal-error").textContent = t("Vui lòng tích chọn ít nhất 1 sản phẩm / biến thể SKU.");
+          return;
+        }
         const body = {
           regionTerritoryId: fd.get("regionTerritoryId") || null,
           areaTerritoryId: fd.get("areaTerritoryId") || null,
-          productId: fd.get("productId"),
           orderType: fd.get("orderType"),
-          unitPrice: Number(fd.get("unitPrice")),
           currency: fd.get("currency") || getDefaultCurrencyCode(),
           effectiveFrom: new Date(fd.get("effectiveFrom")).toISOString(),
-          effectiveTo: fd.get("effectiveTo") ? new Date(fd.get("effectiveTo")).toISOString() : null
+          effectiveTo: fd.get("effectiveTo") ? new Date(fd.get("effectiveTo")).toISOString() : null,
+          items
         };
-        try { await api("/api/dms/prices", { method: "PUT", body }); closeModal(); toast("Đã cập nhật bảng giá.", "success"); loadPrices(); }
-        catch (e) { $("#modal-error").textContent = e.message; }
+        try {
+          await api("/api/dms/prices", { method: "PUT", body });
+          closeModal();
+          toast(`Đã lưu bảng giá cho ${items.length} SKU.`, "success");
+          loadPrices();
+        } catch (e) { $("#modal-error").textContent = e.message; }
       });
     });
     await loadPrices();
@@ -888,6 +999,7 @@ async function renderOrdersPage(pageId, content) {
   let statusDefs = [...SELLOUT_FALLBACK_STATUSES];
   if (isSellOut) {
     const fetchedStatuses = normalizeArray(await api("/api/dms/order-statuses").catch(() => []));
+    if (!isViewActive(content)) return;
     if (fetchedStatuses.length) statusDefs = fetchedStatuses.sort((a, b) => (a.sequenceOrder ?? 0) - (b.sequenceOrder ?? 0));
   }
   const statusMap = new Map(statusDefs.map((s) => [s.code, s]));
@@ -909,12 +1021,14 @@ async function renderOrdersPage(pageId, content) {
   };
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize), orderType });
       if (state.status) params.set("orderStatus", state.status);
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(`/api/dms/orders?${params}`);
+      const res = await api(`/api/dms/orders?${params}`, { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       state.pageData = normalizeArray(res);
       state.total = Number(res?.total ?? state.pageData.length);
       const sellInStatusOptions = [
@@ -1012,12 +1126,15 @@ async function renderOrdersPage(pageId, content) {
       api(`/api/dms/products?orderType=${orderType}`).catch(() => []),
       isSellIn ? Promise.resolve([]) : api("/api/dms/outlets?channel=GT&approvalStatus=Approved&page=1&pageSize=200").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     const distList = normalizeArray(dists);
     const activeDistId = existing?.distributorId || distList[0]?.id || "";
     let nppPriceMap = new Map();
     const loadNppPrices = async (distId) => {
+      const loadTicket = beginViewLoad(content, "loadNppPrices");
       if (!distId) { nppPriceMap = new Map(); return; }
-      const prices = normalizeArray(await api(`/api/dms/prices?distributorId=${encodeURIComponent(distId)}&orderType=${orderType}`).catch(() => []));
+      const prices = normalizeArray(await api(`/api/dms/prices?distributorId=${encodeURIComponent(distId)}&orderType=${orderType}`, { signal: loadTicket.signal }).catch(() => []));
+      if (!loadTicket.isCurrent()) return;
       nppPriceMap = new Map(prices.map((pr) => [String(pr.productId || pr.id), pr]));
     };
     await loadNppPrices(activeDistId);
@@ -1279,6 +1396,7 @@ async function renderOrdersPage(pageId, content) {
     if (rowAction === "detail") {
       try {
         const ord = await api(`/api/dms/orders/${encodeURIComponent(id)}`);
+        if (!isViewActive(content)) return;
         const appliedPromos = (() => {
           if (!ord.appliedPromotionsJson) return [];
           try { const p = JSON.parse(ord.appliedPromotionsJson); return Array.isArray(p) ? p : []; } catch { return []; }
@@ -1350,6 +1468,7 @@ async function renderOrdersPage(pageId, content) {
     }
     if (rowAction === "issue-wh" && row) {
       const whs = normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(row.distributorId)}`).catch(() => []));
+      if (!isViewActive(content)) return;
       showModal(`Thủ kho xác nhận xuất kho — ${row.orderNumber}`, "Trừ tồn thực tế tại kho NPP theo lô FEFO (nếu bật) và chuyển sang Đã xuất kho.", `<form id="iss-form"><div class="form-grid">
         <label class="field full">Kho xuất NPP *<select name="warehouseId" required>${selectOptionsHtml(whs, "", "Chọn kho NPP")}</select></label>
         <label class="field full">Ghi chú xuất kho<input name="note" placeholder="Số phiếu xuất / người nhận kho..."></label>
@@ -1432,11 +1551,13 @@ async function renderPromotions(content) {
   const region = $("#promo-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(withDeletedQuery(`/api/dms/promotions?${params}`));
+      const res = await api(withDeletedQuery(`/api/dms/promotions?${params}`), { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       state.pageData = normalizeArray(res);
       state.totalCount = Number(res?.total ?? state.pageData.length);
       const promoTypeLabels = {
@@ -1486,6 +1607,7 @@ async function renderPromotions(content) {
   async function openPromoForm(row = null) {
     const isEdit = Boolean(row);
     const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false").catch(() => []));
+    if (!isViewActive(content)) return;
     const today = formatDateInput(new Date());
     const seedRules = normalizeArray(row?.ruleItems);
     const seedRewards = normalizeArray(row?.rewardItems).length
@@ -1648,6 +1770,7 @@ async function renderPromotions(content) {
     if (rowAction === "audit") {
       try {
         const logs = normalizeArray(await api(`/api/dms/promotions/${encodeURIComponent(id)}/audit`));
+        if (!isViewActive(content)) return;
         showModal(`Lịch sử thay đổi CTKM: ${row?.name || ""}`, "Lịch sử chỉnh sửa từng trường.", logs.length
           ? logs.map((l) => `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:8px"><strong>${escapeHtml(formatFieldLabel(l.fieldName))} · ${escapeHtml(l.actor)}</strong><small>${escapeHtml(formatValue(l.changedAt, "changedAt"))}</small><div style="font-size:13px;margin-top:4px">${escapeHtml(l.oldValue || "—")} → <strong>${escapeHtml(l.newValue || "—")}</strong></div></div>`).join("")
           : `<div class="empty-state">Chưa có thay đổi nào được ghi nhận.</div>`);
@@ -1655,6 +1778,7 @@ async function renderPromotions(content) {
     }
     if (rowAction === "register") {
       const outlets = normalizeArray(await api("/api/dms/outlets?channel=GT&approvalStatus=Approved&page=1&pageSize=200").catch(() => [])).filter((o) => o.approvalStatus !== "Draft");
+      if (!isViewActive(content)) return;
       showModal(`Đăng ký suất CTKM: ${row?.name || ""}`, `Tối đa ${row?.maxRegistrationsPerOutlet || 1} suất/outlet.`, `<form id="regp-form"><div class="form-grid">
         <label class="field full">Điểm bán GT *<select name="outletId" required>${selectOptionsHtml(outlets, "", "Chọn điểm bán GT")}</select></label>
         <label class="field full">Số suất đăng ký *<input name="slots" type="number" min="1" value="1" required></label>
@@ -1684,6 +1808,7 @@ async function renderInventoryWorkspace(content) {
     { label: "Min/max & cảnh báo", value: "minmax" }
   ];
   const dists = normalizeArray(await api("/api/dms/distributors").catch(() => []));
+  if (!isViewActive(content)) return;
   if (!state.selectedDistributorId && dists.length) state.selectedDistributorId = dists[0].id;
 
   const topAction = state.tab === "stock"
@@ -1709,6 +1834,7 @@ async function renderInventoryWorkspace(content) {
       api(`/api/dms/inventory?distributorId=${encodeURIComponent(state.selectedDistributorId)}`),
       api(`/api/dms/inventory/combos?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     state.pageData = normalizeArray(rows).map((r) => ({ ...r, id: r.id || `${r.warehouseId}::${r.productId}` }));
     region.innerHTML = `<div id="inv-stock-table"></div><div id="inv-combo-section" style="margin-top:18px"></div>`;
     const drawStock = () => {
@@ -1727,6 +1853,7 @@ async function renderInventoryWorkspace(content) {
         api(`/api/dms/warehouses?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => []),
         api("/api/dms/product-unit-conversions").catch(() => [])
       ]);
+      if (!isViewActive(content)) return;
       const warehouses = normalizeArray(warehousesRes);
       const convs = normalizeArray(convsRes);
       const stockProducts = Array.from(new Map(state.pageData.map((s) => [s.productId, s])).values());
@@ -1826,6 +1953,7 @@ async function renderInventoryWorkspace(content) {
     });
   } else if (state.tab === "receipts") {
     const rows = normalizeArray(await api("/api/dms/inventory/receipts"));
+    if (!isViewActive(content)) return;
     state.pageData = rows;
     const receiptSourceLabels = { Manual: "Nhập thủ công", Api: "Đồng bộ hệ thống" };
     const drawReceipts = () => renderDataTable(region, {
@@ -1837,6 +1965,7 @@ async function renderInventoryWorkspace(content) {
     drawReceipts();
     $("#btn-inv-create-rec")?.addEventListener("click", async () => {
       const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false&onlyCombos=false").catch(() => []));
+      if (!isViewActive(content)) return;
       const firstDist = dists[0]?.id || "";
       const whs = firstDist ? normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(firstDist)}`).catch(() => [])) : [];
       showModal("Tạo phiếu nhập kho sell-in", "Trạng thái nháp chưa cộng tồn cho tới khi bấm Ghi tăng tồn.", `<form id="rec-form"><div class="form-grid">
@@ -1900,6 +2029,7 @@ async function renderInventoryWorkspace(content) {
       state.selectedDistributorId ? api(`/api/dms/warehouses?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => []) : Promise.resolve([]),
       api("/api/dms/warehouse-types").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     state.pageData = normalizeArray(whs);
     renderDataTable(region, {
       rows: state.pageData,
@@ -1938,8 +2068,10 @@ async function renderInventoryWorkspace(content) {
       return;
     }
     const whs = state.selectedDistributorId ? normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => [])) : [];
+    if (!isViewActive(content)) return;
     if (!state.selectedWarehouseId && whs.length) state.selectedWarehouseId = whs[0].id;
     const rows = state.selectedWarehouseId ? normalizeArray(await api(`/api/dms/inventory/lots?warehouseId=${encodeURIComponent(state.selectedWarehouseId)}`).catch(() => [])) : [];
+    if (!isViewActive(content)) return;
     renderDataTable(region, {
       rows,
       toolbarHtml: `<select id="lot-dist" class="filter-control">${selectOptionsHtml(dists, state.selectedDistributorId, null)}</select><select id="lot-wh" class="filter-control">${selectOptionsHtml(whs, state.selectedWarehouseId, "Chọn kho")}</select>`,
@@ -1975,6 +2107,7 @@ async function renderInventoryWorkspace(content) {
       api("/api/dms/inventory/min-max-rules").catch(() => []),
       api("/api/dms/inventory/alerts").catch(() => ({ overMaxAlerts: [], missingRuleAlerts: [] }))
     ]);
+    if (!isViewActive(content)) return;
     region.innerHTML = `<div class="stats-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:16px">
       <article class="stat-card"><div class="stat-top"><span>Vượt ngưỡng tối đa × 1.5</span></div><div class="stat-number">${(alerts.overMaxAlerts || []).length}</div></article>
       <article class="stat-card"><div class="stat-top"><span>SKU có tồn chưa cài mức tối thiểu</span></div><div class="stat-number">${(alerts.missingRuleAlerts || []).length}</div></article>
@@ -1986,6 +2119,7 @@ async function renderInventoryWorkspace(content) {
     });
     $("#btn-inv-create-rule")?.addEventListener("click", async () => {
       const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false&onlyCombos=false").catch(() => []));
+      if (!isViewActive(content)) return;
       const today = formatDateInput(new Date());
       showModal("Thêm ngưỡng tồn kho tối thiểu/tối đa", "", `<form id="mm-form"><div class="form-grid">
         <label class="field">NPP (để trống = tất cả)<select name="distributorId">${selectOptionsHtml(dists, "", "Tất cả NPP")}</select></label>
@@ -2027,6 +2161,7 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
 
   if (state.tab === "plans") {
     const rows = normalizeArray(await api("/api/dms/visit-plans").catch(() => []));
+    if (!isViewActive(content)) return;
     state.pageData = rows;
     const freqLabels = { Weekly: "Hàng tuần", Biweekly: "2 tuần/lần", Monthly: "Hàng tháng" };
     const drawPlans = () => renderDataTable(region, {
@@ -2055,6 +2190,7 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
         api("/api/dms/outlets?page=1&pageSize=200").catch(() => []),
         api("/api/dms/employees").catch(() => [])
       ]);
+      if (!isViewActive(content)) return;
       const today = formatDateInput(new Date());
       showModal("Tạo kế hoạch MCP", "Hàng tuần / 2 tuần: chọn thứ trong tuần; hàng tháng: chọn ngày 1–28.", `<form id="mcp-form"><div class="form-grid">
         <label class="field">Điểm bán *<select name="outletId" required>${selectOptionsHtml(normalizeArray(outlets), "", "Chọn điểm bán", "id", (o) => `${o.name} (${o.channel})`)}</select></label>
@@ -2104,6 +2240,7 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
     const from = state.filters?.from || todayStr;
     const to = state.filters?.to || todayStr;
     const res = await api(`/api/dms/visits/planned?${new URLSearchParams({ from, to })}`).catch(() => ({ plannedVisits: [] }));
+    if (!isViewActive(content)) return;
     const rows = normalizeArray(res.plannedVisits || []).map((r, idx) => ({ ...r, id: r.id || `${r.plannedFor}-${r.outletId}-${idx}` }));
     const openCheckInForPlanned = (plannedRow) => {
       showModal(`Check-in nhanh: ${plannedRow.outletName || ""}`, "Chỉ tạo bản ghi viếng thăm cho chính người check-in (SR đi tuyến hoặc SS+ đi tuyến cùng).", `<form id="ci-quick-form"><div class="form-grid">
@@ -2140,6 +2277,7 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
     });
   } else {
     const rows = normalizeArray(await api("/api/dms/visits").catch(() => []));
+    if (!isViewActive(content)) return;
     state.pageData = rows;
     const visitModeLabel = (m) => (m === "SupervisorVisit" || m === "SupervisorCoVisit") ? "Quản lý (SS+) đi tuyến" : "SR đi tuyến";
     const outcomeLabels = { WithOrder: "Có đơn hàng", WithoutOrder: "Không phát sinh đơn", Completed: "Hoàn thành", InProgress: "Đang viếng thăm" };
@@ -2153,6 +2291,7 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
 
     $("#btn-checkin")?.addEventListener("click", async () => {
       const [outlets, emps] = await Promise.all([api("/api/dms/outlets?page=1&pageSize=200").catch(() => []), api("/api/dms/employees").catch(() => [])]);
+      if (!isViewActive(content)) return;
       showModal("Check-in điểm bán GPS", `Bán kính cho phép: ${state.companySettings?.gpsRadiusMeters ?? 200}m · Thời gian viếng thăm tối thiểu: ${state.companySettings?.minTimeVisitMinutes ?? 0} phút.`, `<form id="ci-form"><div class="form-grid">
         <label class="field">Điểm bán *<select name="outletId" required>${selectOptionsHtml(normalizeArray(outlets), "", "Chọn điểm bán", "id", (o) => `${o.name} (${o.channel})`)}</select></label>
         <label class="field">Nhân sự<select name="employeeId">${selectOptionsHtml(normalizeArray(emps), state.user?.employeeId || "", "Mặc định bản thân", "id", (e) => e.fullName)}</select></label>
@@ -2181,6 +2320,7 @@ async function renderVisitsWorkspace(content, pageId = "visits") {
         const allOrders = isMt || !row.outletId
           ? []
           : normalizeArray(await api(`/api/dms/orders?orderType=SellOut&outletId=${encodeURIComponent(row.outletId)}&page=1&pageSize=100`).catch(() => []));
+          if (!isViewActive(content)) return;
         const orders = allOrders.filter((o) => (!o.salesRepresentativeId || !row.employeeId || String(o.salesRepresentativeId) === String(row.employeeId)));
         showModal("Check-out viếng thăm", isMt ? "Kênh MT: không liên kết đơn hàng sell-out." : `Thời gian tối thiểu cấu hình: ${row.minTimeVisitMinutes} phút.`, `<form id="co-form"><div class="form-grid">
           <label class="field">Vĩ độ *<input name="latitude" type="number" step="any" value="${row.checkInLatitude}" required></label>
@@ -2208,9 +2348,11 @@ async function renderPosmPage(content) {
   const region = $("#posm-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const qs = state.status ? `?status=${encodeURIComponent(state.status)}` : "";
-      const rows = normalizeArray(await api(`/api/dms/posm${qs}`));
+      const rows = normalizeArray(await api(`/api/dms/posm${qs}`, { signal: loadTicket.signal }));
+      if (!loadTicket.isCurrent()) return;
       state.pageData = rows;
       const posmStatusLabels = { Planned: "Dự kiến", Installed: "Đã lắp đặt", Removed: "Đã gỡ bỏ" };
       region.innerHTML = `<div class="table-panel" style="margin-bottom:14px"><div class="map-layout"><div class="map-placeholder"><div class="map-message">Vị trí hiển thị theo tọa độ điểm bán từ API (${rows.length} điểm POSM).</div>${rows.slice(0, 20).map((r, i) => {
@@ -2235,6 +2377,7 @@ async function renderPosmPage(content) {
 
   $("#btn-create-posm")?.addEventListener("click", async () => {
     const outlets = normalizeArray(await api("/api/dms/outlets?page=1&pageSize=200").catch(() => []));
+    if (!isViewActive(content)) return;
     showModal("Thêm vị trí POSM", "", `<form id="posm-form"><div class="form-grid">
       <label class="field full">Điểm bán *<select name="outletId" required>${selectOptionsHtml(outlets, "", "Chọn điểm bán", "id", (o) => `${o.name} (${o.channel})`)}</select></label>
       <label class="field">Loại vật phẩm *<select name="materialType" required>${staticOptionsHtml(POSM_MATERIAL_OPTIONS, "Kệ trưng bày")}</select></label>

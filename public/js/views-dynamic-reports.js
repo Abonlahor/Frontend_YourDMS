@@ -1,5 +1,5 @@
 import {
-  $, $$, api, closeModal, escapeHtml, extractErrorMessage, formatValue, hasPermission, normalizeArray, showModal, state, statusBadge, toast, withDeletedQuery
+  $, $$, api, isViewActive, closeModal, escapeHtml, extractErrorMessage, formatValue, hasPermission, normalizeArray, showModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import { loadingPanel, pageHeading, renderTabs, setBreadcrumbs } from "./pages-config.js";
@@ -190,6 +190,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       api("/api/dms/report-templates").catch(() => []),
       api("/api/dms/report-templates/export-jobs").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     REPORT_STATE.datasets = normalizeArray(datasets);
     REPORT_STATE.templates = normalizeArray(templates);
     REPORT_STATE.jobs = normalizeArray(jobs);
@@ -210,6 +211,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
   async function refreshJobsOnly(showFeedback = false) {
     try {
       const jobs = normalizeArray(await api("/api/dms/report-templates/export-jobs"));
+      if (!isViewActive(content)) return;
       REPORT_STATE.jobs = jobs;
       const queueBox = $("#export-queue-panel-body");
       if (queueBox) {
@@ -228,7 +230,8 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     const hasActive = REPORT_STATE.jobs.some((j) => j.status === "Queued" || j.status === "Processing");
     if (hasActive && !REPORT_STATE.pollTimer) {
       REPORT_STATE.pollTimer = setInterval(() => {
-        if (!document.getElementById("dynamic-reports-body")) {
+        // Dừng polling khi màn hình báo cáo không còn hiển thị (đã chuyển trang hoặc mở lại màn hình).
+        if (!isViewActive(content) || !document.getElementById("dynamic-reports-body")) {
           stopExportPolling();
           return;
         }
@@ -330,6 +333,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       await runExecuteReport().catch((err) => {
         REPORT_STATE.execution = { error: err.message };
       });
+      if (!isViewActive(content)) return;
     }
 
     const exec = REPORT_STATE.execution;
@@ -459,6 +463,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       REPORT_STATE.pageSize = Number($("#rpt-page-size")?.value || 50);
       if (resetPage) REPORT_STATE.page = 1;
       await runExecuteReport().catch((err) => { REPORT_STATE.execution = { error: err.message }; });
+      if (!isViewActive(content)) return;
       await drawViewerTab(host);
     };
 
@@ -898,6 +903,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
 
   async function drawQueueTab(host) {
     await refreshJobsOnly();
+    if (!isViewActive(content)) return;
     host.innerHTML = `
       <div class="panel">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
@@ -924,6 +930,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
   }
 
   await refreshMetadata();
+  if (!isViewActive(content)) return;
   renderTabsHeader();
   await drawCurrentTab();
 }

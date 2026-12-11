@@ -5,7 +5,19 @@
 > - [E:\github\backend_YourDMS\docs\ARCHITECTURE.md](file:///E:/github/backend_YourDMS/docs/ARCHITECTURE.md)
 > - [E:\github\backend_YourDMS\docs\brd\BRD_YourDMS_Tong_The.md](file:///E:/github/backend_YourDMS/docs/brd/BRD_YourDMS_Tong_The.md)
 
-## 1. Kiến trúc & Nguyên tắc tích hợp
+> Tài liệu tái cấu trúc:
+> - [Kế hoạch PO theo phase](./docs/PO_RESTRUCTURE_PLAN.md)
+> - [Tương thích Web FE và Mobile app](./docs/API_MOBILE_COMPATIBILITY.md)
+> - [Mô hình master data đa ngành](./docs/MASTER_DATA_TARGET.md)
+> - [Baseline Phase 0](./docs/PHASE_0_BASELINE.md)
+
+## Quy tắc context và entitlement ở FE
+
+- FE không được fail-open khi `enabledModules` bị thiếu, `null` hoặc mảng rỗng; chỉ render module sau khi bootstrap workspace thành công.
+- `isCompanyAdmin` không tự động thay thế ma trận 8 quyền; backend vẫn là nguồn quyết định quyền thực thi.
+- Group context không đồng nghĩa với quyền xem mọi resource; backend phải trả data scope/aggregation scope phù hợp.
+- Khi đổi công ty hoặc tập đoàn, response của workspace context cũ không được cập nhật state hoặc DOM hiện tại.
+
 
 - **Đa công ty & Tập đoàn (`X-Company-Id` / `X-Company-Group-Id`)**:
   - **Cách ly tuyệt đối giữa các công ty**: Mỗi công ty chỉ nhìn thấy dữ liệu của chính mình. Proxy Node.js (`server.js`) chuyển tiếp `Authorization`, `X-Company-Id`, `X-Company-Group-Id`, và `Idempotency-Key`.
@@ -56,7 +68,7 @@
    - `GET/POST/PUT/DELETE /api/dms/automation/flows`, `POST /api/dms/automation/flows/auto-apply-defaults`, `POST /api/dms/automation/flows/{id}/run`, `POST /api/dms/automation/flows/{id}/toggle`, `GET /api/dms/automation/logs` (chuẩn Odoo `base.automation` + `ir.cron`)
 4. **Sản phẩm, Biến thể, Combo, Giá, Kho & Module tùy chọn**:
    - `GET/POST/PUT/DELETE /api/dms/product-attributes` (khai báo thuộc tính sản phẩm đa ngành nghề & giá trị)
-   - `GET/POST/PUT/DELETE /api/dms/products`, `GET/PUT /api/dms/products/{id}/combo-items` (định mức Phantom BOM cho sản phẩm Combo), `GET/POST /api/dms/products/{id}/variants`, `POST /api/dms/products/{id}/variants/generate`, `GET/PUT/DELETE /api/dms/prices` (cấu trúc theo **Vùng / Miền / Tất cả**; khi lên đơn hoặc lọc theo NPP ưu tiên **Miền → Vùng → Tất cả**)
+   - `GET/POST/PUT/DELETE /api/dms/products`, `GET/PUT /api/dms/products/{id}/combo-items` (định mức Phantom BOM cho sản phẩm Combo), `GET/POST /api/dms/products/{id}/variants`, `POST /api/dms/products/{id}/variants/generate`, `GET/PUT/DELETE /api/dms/prices` (cấu trúc theo **Vùng / Miền / Tất cả**, hỗ trợ lưu nhiều SKU cùng lúc qua `items[]`; khi lên đơn hoặc lọc theo NPP ưu tiên **Miền → Vùng → Tất cả**), `GET /api/dms/data-transfer/prices/{template|export}`, `POST /api/dms/data-transfer/prices/import`
    - `GET/POST /api/dms/warehouses`, `PUT /api/dms/warehouses/{id}/types`, `GET/POST /api/dms/warehouse-types`
    - `GET/PUT /api/dms/inventory`, `GET /api/dms/inventory/combos?distributorId=` (tồn khả dụng tính động cho Combo), `GET/POST /api/dms/inventory/receipts`, `POST /api/dms/inventory/receipts/{id}/post`
    - `GET/PUT /api/dms/inventory/lots`, `GET/POST /api/dms/inventory/min-max-rules`, `GET /api/dms/inventory/alerts`

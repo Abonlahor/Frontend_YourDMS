@@ -1,5 +1,5 @@
 import {
-  $, api, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, getValue, hasPermission, isGroupContext, normalizeArray,
+  $, api, beginViewLoad, isViewActive, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, getValue, hasPermission, isGroupContext, normalizeArray,
   state, getCurrentWeekRange, isValidDateRange, diffDays, formatDateDisplay, formatDateInput, isMtEmployee, statusBadge, toast
 } from "./core.js";
 import { t } from "./i18n.js";
@@ -83,7 +83,7 @@ export async function renderDashboard(content) {
     chip.addEventListener("click", () => {
       applyDashboardPreset(chip.dataset.rangeChip);
       content.querySelectorAll("[data-range-chip]").forEach((c) => c.classList.toggle("active", c === chip));
-      loadDashboardData();
+      loadDashboardData(content);
     });
   });
   const clearActiveChip = () => content.querySelectorAll("[data-range-chip]").forEach((c) => c.classList.remove("active"));
@@ -99,13 +99,14 @@ export async function renderDashboard(content) {
     state.dashboardRange = "custom";
     state.dashboardFrom = from;
     state.dashboardTo = to;
-    loadDashboardData();
+    loadDashboardData(content);
   });
 
-  await loadDashboardData();
+  await loadDashboardData(content);
 }
 
-async function loadDashboardData() {
+async function loadDashboardData(content) {
+  const loadTicket = beginViewLoad(content, "loadDashboardData");
   const from = state.dashboardFrom;
   const to = state.dashboardTo;
   if (!isValidDateRange(from, to, 366)) {
@@ -124,6 +125,7 @@ async function loadDashboardData() {
       canViewOrders ? fetchAllFilteredOrders("SellIn", paramsFrom, paramsTo).catch(() => []) : Promise.resolve([]),
       canViewOrders ? fetchAllFilteredOrders("SellOut", paramsFrom, paramsTo).catch(() => []) : Promise.resolve([])
     ]);
+    if (!loadTicket.isCurrent()) return;
     const sellInValue = sellIn.reduce((s, o) => s + Number(getValue(o, "total") || 0), 0);
     const sellOutValue = sellOut.reduce((s, o) => s + Number(getValue(o, "total") || 0), 0);
     if ($("#dash-period-pill")) $("#dash-period-pill").textContent = t("Không gian làm việc theo phân quyền");
@@ -137,11 +139,12 @@ async function loadDashboardData() {
 
   try {
     const [overview, pendingApprovals, sellIn, sellOut] = await Promise.all([
-      api("/api/dms/reports/overview"),
-      canViewApprovals ? api("/api/approvals/requests?status=Pending").catch(() => []) : Promise.resolve([]),
+      api("/api/dms/reports/overview", { signal: loadTicket.signal }),
+      canViewApprovals ? api("/api/approvals/requests?status=Pending", { signal: loadTicket.signal }).catch(() => []) : Promise.resolve([]),
       canViewOrders ? fetchAllFilteredOrders("SellIn", paramsFrom, paramsTo) : Promise.resolve([]),
       canViewOrders ? fetchAllFilteredOrders("SellOut", paramsFrom, paramsTo) : Promise.resolve([])
     ]);
+    if (!loadTicket.isCurrent()) return;
 
     const sellInValue = sellIn.reduce((s, o) => s + Number(getValue(o, "total") || 0), 0);
     const sellOutValue = sellOut.reduce((s, o) => s + Number(getValue(o, "total") || 0), 0);
@@ -236,6 +239,7 @@ async function loadDashboardData() {
       renderSalesChart($("#dashboard-chart"), { from, to, sellIn, sellOut });
     }
   } catch (error) {
+    if (!loadTicket.isCurrent()) return;
     $("#dashboard-stats").innerHTML = `<div class="error-state" style="grid-column:1/-1">${escapeHtml(error.message)}</div>`;
     $("#dashboard-chart").innerHTML = `<div class="error-state">${escapeHtml(error.message)}</div>`;
   }
@@ -375,6 +379,7 @@ export async function renderAttendanceOverviewDashboard(content) {
   `;
 
   const loadAttendanceDashboard = async () => {
+    const loadTicket = beginViewLoad(content, "loadAttendanceDashboard");
     const from = $("#att-from")?.value || today;
     const to = $("#att-to")?.value || from;
     const role = $("#att-role-filter")?.value || "";
@@ -390,7 +395,8 @@ export async function renderAttendanceOverviewDashboard(content) {
     if (role) params.set("dmsRole", role);
 
     try {
-      const data = await api(`/api/dms/reports/attendance-overview?${params.toString()}`);
+      const data = await api(`/api/dms/reports/attendance-overview?${params.toString()}`, { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       const s = data.summary || {};
       const cards = [
         { featured: true, label: "Tổng nhân sự trong phạm vi", val: String(s.totalEmployees ?? 0), icon: "♙", color: "orange" },
@@ -441,6 +447,7 @@ export async function renderAttendanceOverviewDashboard(content) {
         ]
       });
     } catch (e) {
+      if (!loadTicket.isCurrent()) return;
       $("#att-dash-table").innerHTML = `<div class="error-state">${escapeHtml(e.message)}</div>`;
     }
   };
@@ -469,12 +476,14 @@ export async function renderSalesReport(content) {
   try {
     if (state.tab === "grid") {
       const dists = normalizeArray(await api("/api/dms/distributors").catch(() => []));
+      if (!isViewActive(content)) return;
       const from = state.filters?.from || defaultFrom;
       const to = state.filters?.to || defaultTo;
       const distributorId = state.filters?.distributorId || "";
       const params = new URLSearchParams({ from, to });
       if (distributorId) params.set("distributorId", distributorId);
       const res = await api(`/api/dms/reports/sales-out-grid?${params}`);
+      if (!isViewActive(content)) return;
       const rows = normalizeArray(res.rows || res.Rows || []);
       renderDataTable(region, {
         rows,
@@ -500,6 +509,7 @@ export async function renderSalesReport(content) {
       });
       if (orderType) params.set("orderType", orderType);
       const res = await api(`/api/dms/reports/orders?${params}`);
+      if (!isViewActive(content)) return;
       const rows = normalizeArray(res.groups || res.Groups || []);
       renderDataTable(region, {
         rows,
@@ -516,6 +526,7 @@ export async function renderSalesReport(content) {
       });
     } else if (state.tab === "leads") {
       const data = await api("/api/dms/reports/leads");
+      if (!isViewActive(content)) return;
       const depts = normalizeArray(data.byDepartment || []);
       region.innerHTML = `<div class="stats-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
         <article class="stat-card"><div class="stat-top"><span>Tổng lead</span></div><div class="stat-number">${data.total ?? 0}</div></article>
@@ -530,6 +541,7 @@ export async function renderSalesReport(content) {
       });
     } else if (state.tab === "birthdays") {
       const data = await api("/api/dms/reports/birthdays");
+      if (!isViewActive(content)) return;
       const upcoming = normalizeArray(data.upcoming || []);
       renderDataTable(region, {
         rows: upcoming,
@@ -541,6 +553,7 @@ export async function renderSalesReport(content) {
       });
     }
   } catch (error) {
+    if (!isViewActive(content)) return;
     region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(error.message)}<br><button class="button" data-action="retry">Thử lại</button></div></div>`;
   }
 }

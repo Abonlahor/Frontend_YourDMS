@@ -115,6 +115,23 @@ test("hasPermission & navigation tree kiểm soát chính xác quyền canSee (t
   assert.deepEqual(cmds.map((c) => c.id), ["outlets"]);
 });
 
+
+test("Company Admin không tự động bypass ma trận quyền và module rỗng phải fail-closed", async () => {
+  installTestDom();
+  const { state, hasPermission } = await import("../public/js/core.js");
+  const { isModuleEnabled, isNavItemVisible } = await import("../public/js/pages-config.js");
+
+  state.user = { role: "User", isPlatformAdmin: false, isCompanyAdmin: true };
+  state.permissions = { products: { canSee: true, canView: true, canCreate: false } };
+
+  assert.equal(hasPermission("products", "view"), true);
+  assert.equal(hasPermission("products", "create"), false);
+  assert.equal(hasPermission("orders", "view"), false);
+  assert.equal(isModuleEnabled(null, "channel.gt"), false);
+  assert.equal(isModuleEnabled([], "channel.gt"), false);
+  assert.equal(isNavItemVisible({ id: "sellout", moduleKey: "channel.gt" }, null), false);
+});
+
 test("Màn hình Người dùng (views-crm-admin.js) tích hợp đầy đủ Web FE Access, RoleIds và 8 cột ma trận quyền", () => {
   const src = fs.readFileSync(new URL("../public/js/views-crm-admin.js", import.meta.url), "utf8");
   assert.match(src, /\/api\/auth\/users/);
@@ -154,4 +171,9 @@ test("Bảng giá hỗ trợ cấu trúc Vùng / Miền / Tất cả và form Th
   const priceFormBlock = commerceSrc.match(/<form id="price-form">[\s\S]*?<\/form>/)?.[0] || "";
   assert.ok(priceFormBlock.length > 0);
   assert.doesNotMatch(priceFormBlock, /name="distributorId"/);
+  assert.match(commerceSrc, /dataTransferButtonsHtml\("prices"\)/);
+  assert.match(commerceSrc, /bindDataTransferToolbar\(region,\s*"prices"/);
+  assert.match(commerceSrc, /class="pf-sku-cb"/);
+  assert.match(priceFormBlock, /id="pf-apply-bulk"/);
+  assert.match(commerceSrc, /\bitems\b[\s\S]{0,60}await api\("\/api\/dms\/prices"/);
 });

@@ -1,5 +1,5 @@
 import {
-  $, api, closeModal, escapeHtml, hasPermission, initFieldTooltipObserver, isAdminUser, isGroupContext, isMtEmployee, loadCompaniesAndSettings, normalizeArray, state, toast
+  $, api, closeModal, escapeHtml, hasPermission, initFieldTooltipObserver, isAbortError, isAdminUser, isGroupContext, isMtEmployee, isViewActive, loadCompaniesAndSettings, mountPageView, normalizeArray, state, toast
 } from "./js/core.js";
 import { applyDomTranslations, getLang, getLocale, installDomTranslator, setLang, t } from "./js/i18n.js";
 import { applyCachedCompanyTheme, applyCompanyThemeFromSettings, openThemeStudioModal } from "./js/theme.js";
@@ -222,8 +222,21 @@ function setPage(id) {
 }
 
 async function renderPage() {
-  const content = $("#page-content");
-  if (!content) return;
+  const host = $("#page-content");
+  if (!host) return;
+  // Mỗi lần render dùng khung trang mới; request của màn hình cũ không ghi đè được màn hình hiện tại.
+  const { view: content } = mountPageView(host);
+  try {
+    return await renderPageContent(content);
+  } catch (error) {
+    // Màn hình cũ bị hủy khi người dùng chuyển trang: bỏ qua, không phát sinh lỗi chưa xử lý.
+    if (isAbortError(error) || !isViewActive(content)) return undefined;
+    throw error;
+  }
+}
+
+/** Chọn màn hình nghiệp vụ theo trang hiện tại và render vào khung trang đã mở. */
+async function renderPageContent(content) {
   if (state.page === "overview") return renderDashboard(content);
   if (state.page === "attendance-overview") return renderAttendanceOverviewDashboard(content);
   if (state.page === "sales-report") return renderSalesReport(content);
@@ -251,7 +264,7 @@ async function renderPage() {
 async function enrichEmployeeChannel() {
   if (!state.user?.employeeId) return;
   try {
-    const emps = normalizeArray(await api("/api/dms/employees"));
+    const emps = normalizeArray(await api("/api/dms/employees", { pageScoped: false }));
     const me = emps.find((e) => String(e.id) === String(state.user.employeeId));
     if (me?.businessChannel) state.user.businessChannel = me.businessChannel;
     if (me?.dmsRole) state.user.dmsRole = me.dmsRole;
@@ -285,18 +298,45 @@ async function showApp(user) {
   $("#user-avatar").textContent = name.charAt(0).toUpperCase();
   renderTodayLabel();
 
-  await Promise.all([loadCompaniesAndSettings(), enrichEmployeeChannel()]);
-  ensureActivePageAllowed();
-  renderNavigation();
-  renderPage();
-  applyDomTranslations(document.body);
+  const [loaded] = await Promise.all([loadCompaniesAndSettings(), enrichEmployeeChannel()]);
+  if (renderWorkspaceAfterLoad(loaded)) applyDomTranslations(document.body);
+}
+
+/** Hiển thị trạng thái không tải được workspace: không render menu và màn hình nghiệp vụ. */
+function renderWorkspaceUnavailable() {
+  const message = state.contextError || t("Không thể tải cấu hình workspace. Vui lòng thử lại.");
+  const notice = $("#app-notice");
+  if (notice) {
+    notice.hidden = false;
+    notice.textContent = t(message);
+  }
+  $("#navigation").innerHTML = `<div class="nav-empty">${escapeHtml(t(message))}</div>`;
+  const { view: errorView } = mountPageView($("#page-content"));
+  if (errorView) errorView.innerHTML = `<div class="error-state"><strong>${escapeHtml(t(message))}</strong><button class="button" type="button" data-action="retry">${escapeHtml(t("Thử lại"))}</button></div>`;
+}
+
+/**
+ * Render sau khi tải workspace context.
+ * - Thành công: render menu và trang hiện tại.
+ * - Không khả dụng: hiển thị lỗi, không render nghiệp vụ.
+ * - Bị lần tải mới hơn thay thế (đổi công ty liên tục): bỏ qua, lần tải mới hơn sẽ tự render.
+ */
+function renderWorkspaceAfterLoad(loaded) {
+  if (loaded) {
+    ensureActivePageAllowed();
+    renderNavigation();
+    renderPage();
+    return true;
+  }
+  if (state.contextStatus === "unavailable") renderWorkspaceUnavailable();
+  return false;
 }
 
 document.addEventListener("yourdms:unauthorized", () => {
   showLogin("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
 });
 
-document.addEventListener("click", (event) => {
+document.addEventListener("click", async (event) => {
   const groupToggle = event.target.closest("[data-nav-group]");
   if (groupToggle) {
     const groupId = groupToggle.dataset.navGroup;
@@ -353,7 +393,17 @@ document.addEventListener("click", (event) => {
     const action = actionButton.dataset.action;
     if (action === "close-modal") closeModal();
     if (action === "backdrop" && event.target === actionButton) closeModal();
-    if (action === "retry") renderPage();
+    if (action === "retry") {
+      if (state.contextStatus !== "ready") {
+        const loaded = await loadCompaniesAndSettings();
+        renderWorkspaceAfterLoad(loaded);
+        if (!loaded && state.contextStatus === "unavailable") {
+          toast(state.contextError || "Không thể tải cấu hình workspace. Vui lòng thử lại.", "error");
+        }
+      } else {
+        renderPage();
+      }
+    }
     if (action === "toggle-password") {
       const input = $('input[name="password"]');
       const reveal = input.type === "password";
@@ -429,29 +479,56 @@ $("#company-switcher")?.addEventListener("change", async (event) => {
     state.companyId = "";
     localStorage.setItem("yourdms_group_id", state.groupId);
     localStorage.removeItem("yourdms_company_id");
-    toast("Đã chuyển sang chế độ xem toàn tập đoàn.", "success");
   } else {
     state.groupId = "";
     state.companyId = val;
     localStorage.setItem("yourdms_company_id", state.companyId);
     localStorage.removeItem("yourdms_group_id");
-    toast("Đã chuyển công ty làm việc.", "success");
   }
+  const switchedToGroup = Boolean(state.groupId);
   state.selectedDistributorId = "";
   state.selectedWarehouseId = "";
   state.openNavGroup = "";
   state.openSubmenus = new Set();
   state.pageNumber = 1;
-  await loadCompaniesAndSettings();
-  ensureActivePageAllowed();
-  renderNavigation();
-  renderPage();
+  const loaded = await loadCompaniesAndSettings();
+  renderWorkspaceAfterLoad(loaded);
+  notifyWorkspaceSwitchResult(loaded, switchedToGroup);
+});
+
+/**
+ * Thông báo kết quả đổi công ty chỉ sau khi biết context có tải thành công hay không.
+ * Lần tải bị lần đổi công ty mới hơn thay thế thì không thông báo, lần mới hơn sẽ tự thông báo.
+ */
+function notifyWorkspaceSwitchResult(loaded, switchedToGroup) {
+  if (loaded) {
+    toast(switchedToGroup ? "Đã chuyển sang chế độ xem toàn tập đoàn." : "Đã chuyển công ty làm việc.", "success");
+    return;
+  }
+  if (state.contextStatus === "unavailable") {
+    toast(state.contextError || "Không thể tải cấu hình workspace. Vui lòng thử lại.", "error");
+  }
+}
+
+document.addEventListener("yourdms:workspace-switched", (event) => {
+  const { loaded = false, switchedToGroup = false } = event.detail || {};
+  renderWorkspaceAfterLoad(loaded);
+  notifyWorkspaceSwitchResult(loaded, switchedToGroup);
+});
+
+document.addEventListener("yourdms:workspace-reloaded", (event) => {
+  // Tải lại context sau thao tác quản trị không thành công: không render menu và nghiệp vụ của context cũ.
+  const { loaded = false } = event.detail || {};
+  renderWorkspaceAfterLoad(loaded);
+  if (!loaded && state.contextStatus === "unavailable") {
+    toast(state.contextError || "Không thể tải cấu hình workspace. Vui lòng thử lại.", "error");
+  }
 });
 
 document.addEventListener("yourdms:modules-changed", async () => {
   if (state.token) {
     try {
-      state.navigationTree = await api("/api/dms/navigation");
+      state.navigationTree = await api("/api/dms/navigation", { pageScoped: false });
     } catch { /* giữ nguyên cây điều hướng hiện có nếu mất kết nối tạm thời */ }
   }
   const stayed = ensureActivePageAllowed();
@@ -508,7 +585,7 @@ $("#login-form").addEventListener("submit", async (event) => {
       localStorage.setItem("yourdms_company_id", state.companyId);
     }
     let user = result.user;
-    try { user = await api("/api/auth/me"); } catch (meError) { if (!user) throw meError; }
+    try { user = await api("/api/auth/me", { pageScoped: false }); } catch (meError) { if (!user) throw meError; }
     if (user?.canAccessWebPortal === false) {
       state.token = null;
       localStorage.removeItem("yourdms_access_token");
@@ -566,7 +643,7 @@ document.addEventListener("yourdms:lang-changed", () => {
 
 window.addEventListener("yourdms:navigation-changed", async () => {
   try {
-    state.navigationTree = await api("/api/dms/navigation");
+    state.navigationTree = await api("/api/dms/navigation", { pageScoped: false });
     renderNavigation();
   } catch { /* ignore */ }
 });
@@ -591,7 +668,7 @@ async function initialize() {
   }
   if (!state.token) return showLogin();
   try {
-    const user = await api("/api/auth/me");
+    const user = await api("/api/auth/me", { pageScoped: false });
     await showApp(user?.user || user);
   } catch {
     if (!state.token) return;

@@ -35,6 +35,12 @@ export const state = {
   territoryTab: "Vùng",
   filters: {},
   loading: false,
+  contextStatus: "uninitialized",
+  contextVersion: 0,
+  contextError: "",
+  contextAbortController: null,
+  pageRenderVersion: 0,
+  pageAbortController: null,
   dashboardRange: "week",
   dashboardFrom: "",
   dashboardTo: "",
@@ -267,8 +273,36 @@ export function extractErrorMessage(data, statusCode) {
   return t(`Yêu cầu không thành công (mã ${statusCode}).`);
 }
 
+/** Tạo lỗi đại diện cho request đã bị hủy; không mang thông báo để không hiển thị toast. */
+function createAbortError() {
+  const error = new Error("");
+  error.name = "AbortError";
+  error.aborted = true;
+  return error;
+}
+
+/** Kiểm tra lỗi có phải do request bị hủy (người dùng chuyển trang hoặc đổi công ty) hay không. */
+export function isAbortError(error) {
+  return Boolean(error && (error.aborted === true || error.name === "AbortError"));
+}
+
+/**
+ * Chọn tín hiệu hủy cho request.
+ * - Truyền `signal` tường minh: dùng tín hiệu đó (`null` nghĩa là không hủy).
+ * - Request tải dữ liệu (GET) mặc định gắn tín hiệu của phiên render trang hiện tại, trừ khi `pageScoped: false`.
+ * - Thao tác có side effect (POST/PUT/PATCH/DELETE) không tự gắn tín hiệu để tránh ghi dở dang khi chuyển trang.
+ */
+function resolveRequestSignal(options) {
+  if (Object.prototype.hasOwnProperty.call(options, "signal")) return options.signal || undefined;
+  const method = String(options.method || "GET").toUpperCase();
+  if (method !== "GET" || options.pageScoped === false) return undefined;
+  return state.pageAbortController?.signal || undefined;
+}
+
 export async function api(path, options = {}) {
   const hadToken = Boolean(state.token);
+  const signal = resolveRequestSignal(options);
+  if (signal?.aborted) throw createAbortError();
   const headers = { Accept: "application/json", "X-Client-App": "web", ...(options.headers || {}) };
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   if (state.groupId && !headers["X-Company-Id"] && !headers["X-Company-Group-Id"]) {
@@ -278,18 +312,28 @@ export async function api(path, options = {}) {
   }
   if (options.body && !(options.body instanceof FormData)) headers["Content-Type"] = "application/json";
 
+  const { pageScoped: _pageScoped, signal: _explicitSignal, ...fetchOptions } = options;
   let response;
   try {
     response = await fetch(path, {
-      ...options,
+      ...fetchOptions,
       headers,
+      signal,
       body: options.body instanceof FormData ? options.body : options.body !== undefined ? JSON.stringify(options.body) : undefined
     });
-  } catch {
+  } catch (error) {
+    if (signal?.aborted || isAbortError(error)) throw createAbortError();
     throw new Error(t("Không thể kết nối máy chủ. Kiểm tra kết nối mạng hoặc API_BASE_URL."));
   }
 
-  const text = response.status === 204 ? "" : await response.text();
+  let text = "";
+  try {
+    text = response.status === 204 ? "" : await response.text();
+  } catch (error) {
+    if (signal?.aborted || isAbortError(error)) throw createAbortError();
+    throw new Error(t("Không thể kết nối máy chủ. Kiểm tra kết nối mạng hoặc API_BASE_URL."));
+  }
+  if (signal?.aborted) throw createAbortError();
   let data = null;
   if (text) {
     try { data = JSON.parse(text); } catch { data = { message: text }; }
@@ -317,6 +361,8 @@ export async function api(path, options = {}) {
 }
 
 export function toast(message, type = "") {
+  // Request bị hủy do chuyển trang hoặc đổi công ty không mang thông báo: không hiển thị toast rỗng.
+  if (message === undefined || message === null || String(message).trim() === "") return;
   const item = document.createElement("div");
   item.className = `toast ${type}`;
   const text = t(message);
@@ -353,13 +399,13 @@ export function closeModal() {
 
 export function isAdminUser() {
   const role = String(state.user?.role || "").toLowerCase();
-  return role === "admin" || role === "platformadmin" || Boolean(state.user?.isPlatformAdmin || state.user?.isCompanyAdmin);
+  // Company admin không tự động là toàn quyền; quyền thực thi vẫn lấy từ ma trận API.
+  return role === "admin" || role === "platformadmin" || Boolean(state.user?.isPlatformAdmin);
 }
 
 /** Kiểm tra người dùng hiện tại có quyền thực hiện hành động (see, view, create, update, delete, restore, approve, export) trên phân hệ. */
 export function hasPermission(resource, action = "view") {
   if (isAdminUser()) return true;
-  if (isGroupContext()) return action === "view" || action === "see";
   if (!resource) return true;
 
   const perms = state.user?.permissions || state.permissions;
@@ -445,17 +491,120 @@ export function formatDateDisplay(value) {
   return `${day}/${month}/${year}`;
 }
 
+export function beginPageRequest() {
+  state.pageAbortController?.abort?.();
+  state.pageAbortController = typeof AbortController === "function" ? new AbortController() : null;
+  state.pageRenderVersion += 1;
+  return { version: state.pageRenderVersion, signal: state.pageAbortController?.signal };
+}
+
+export function isCurrentPageRequest(version) {
+  return Number(version) === Number(state.pageRenderVersion);
+}
+
+/**
+ * Mở phiên render mới và thay toàn bộ vùng nội dung bằng một khung trang mới.
+ * Màn hình cũ còn đang chờ API chỉ ghi được vào khung đã tách khỏi DOM, nên không ghi đè màn hình hiện tại.
+ */
+export function mountPageView(host) {
+  const request = beginPageRequest();
+  if (!host) return { view: null, ...request };
+  const view = document.createElement("div");
+  view.className = "page-view";
+  view.dataset.renderVersion = String(request.version);
+  if (typeof host.replaceChildren === "function") {
+    host.replaceChildren(view);
+  } else {
+    host.innerHTML = "";
+    host.appendChild?.(view);
+  }
+  return { view, ...request };
+}
+
+/**
+ * Kiểm tra khung trang (hoặc phần tử bên trong khung trang) còn là màn hình đang hiển thị.
+ * Dùng sau mỗi `await` trong đường tải dữ liệu: màn hình cũ không được ghi DOM, gắn sự kiện
+ * hay cập nhật state dùng chung khi người dùng đã mở màn hình khác hoặc mở lại cùng màn hình.
+ */
+export function isViewActive(content) {
+  if (!content) return false;
+  if (content.isConnected === false) return false;
+  const pageView = content.dataset?.renderVersion !== undefined ? content : content.closest?.(".page-view");
+  const version = pageView?.dataset?.renderVersion;
+  if (version === undefined || version === null || version === "") return true;
+  return isCurrentPageRequest(version);
+}
+
+/**
+ * Mở một lượt tải dữ liệu cho màn hình. Mỗi `key` (thường là tên loader) chỉ có một lượt tải hợp lệ:
+ * lượt mới hủy lượt trước ở tầng mạng (ví dụ bấm phân trang hoặc tìm kiếm liên tiếp),
+ * và mọi lượt đều bị hủy khi người dùng chuyển trang.
+ * Dùng: `const loadTicket = beginViewLoad(content, "load"); await api(url, { signal: loadTicket.signal });
+ * if (!loadTicket.isCurrent()) return;`
+ */
+export function beginViewLoad(content, key = "default") {
+  const tickets = content ? (content.viewLoadTickets ||= new Map()) : new Map();
+  tickets.get(key)?.controller?.abort?.();
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const pageSignal = state.pageAbortController?.signal;
+  if (controller && pageSignal) {
+    if (pageSignal.aborted) controller.abort();
+    else pageSignal.addEventListener?.("abort", () => controller.abort(), { once: true });
+  }
+  const ticket = {
+    controller,
+    signal: controller?.signal || pageSignal || null,
+    isCurrent: () => tickets.get(key) === ticket && !controller?.signal?.aborted && isViewActive(content)
+  };
+  tickets.set(key, ticket);
+  return ticket;
+}
+
+export function beginWorkspaceContextLoad() {
+  state.contextAbortController?.abort?.();
+  state.contextAbortController = typeof AbortController === "function" ? new AbortController() : null;
+  state.contextVersion += 1;
+  state.contextStatus = "loading";
+  state.contextError = "";
+  state.companySettings = null;
+  state.enabledModules = null;
+  state.moduleCatalog = [];
+  state.modulePresets = [];
+  state.navigationTree = null;
+  state.currencies = [];
+  return state.contextVersion;
+}
+
+export function isCurrentWorkspaceContext(version) {
+  return Number(version) === Number(state.contextVersion);
+}
+
+/**
+ * Tải lại workspace context sau một thao tác quản trị (lưu cấu hình, phân hệ, tiền tệ, công ty...).
+ * Không tải được thì phát sự kiện để app shell hiển thị trạng thái lỗi thay vì tiếp tục render nghiệp vụ.
+ * Trả về true khi context sẵn sàng; nơi gọi dừng render khi nhận false.
+ */
+export async function reloadWorkspaceContext() {
+  const loaded = await loadCompaniesAndSettings();
+  if (!loaded) document.dispatchEvent(new CustomEvent("yourdms:workspace-reloaded", { detail: { loaded } }));
+  return loaded;
+}
+
 export async function loadCompaniesAndSettings() {
+  const version = beginWorkspaceContextLoad();
+  // Request của lần tải context cũ bị hủy ở tầng mạng khi người dùng đổi công ty tiếp.
+  const contextRequest = { signal: state.contextAbortController?.signal || null };
   try {
     const [meInfo, companies, groups, settings, currencies, companyModules, navigationTree] = await Promise.all([
-      api("/api/auth/me").catch(() => null),
-      api("/api/platform/companies").catch(() => []),
-      api("/api/platform/company-groups").catch(() => []),
-      api("/api/dms/company-settings").catch(() => null),
-      api("/api/dms/currencies").catch(() => []),
-      api("/api/dms/company-modules").catch(() => null),
-      api("/api/dms/navigation").catch(() => null)
+      api("/api/auth/me", contextRequest).catch(() => null),
+      api("/api/platform/companies", contextRequest).catch(() => []),
+      api("/api/platform/company-groups", contextRequest).catch(() => []),
+      api("/api/dms/company-settings", contextRequest).catch(() => null),
+      api("/api/dms/currencies", contextRequest).catch(() => []),
+      api("/api/dms/company-modules", contextRequest).catch(() => null),
+      api("/api/dms/navigation", contextRequest).catch(() => null)
     ]);
+    if (!isCurrentWorkspaceContext(version)) return false;
     if (meInfo && typeof meInfo === "object") {
       state.user = { ...(state.user || {}), ...meInfo };
       state.permissions = meInfo.permissions || {};
@@ -470,7 +619,11 @@ export async function loadCompaniesAndSettings() {
       if (Array.isArray(companyModules.modules)) state.moduleCatalog = companyModules.modules;
       if (Array.isArray(companyModules.presets)) state.modulePresets = companyModules.presets;
     }
-
+    if (!Array.isArray(state.enabledModules)) {
+      state.contextStatus = "unavailable";
+      state.contextError = "Không thể tải cấu hình phân hệ của công ty hiện tại.";
+      return false;
+    }
     // Kiểm tra tính hợp lệ của groupId đang lưu (tránh lỗi 403 nếu đổi user)
     if (state.groupId && !state.companyGroups.some((g) => String(g.id) === String(state.groupId))) {
       state.groupId = "";
@@ -550,8 +703,15 @@ export async function loadCompaniesAndSettings() {
     } else if (wrap) {
       wrap.hidden = true;
     }
-  } catch {
+    state.contextStatus = "ready";
+    state.contextError = "";
+    return true;
+  } catch (error) {
+    if (!isCurrentWorkspaceContext(version)) return false;
+    state.contextStatus = "unavailable";
+    state.contextError = error?.message || "Không thể tải workspace hiện tại.";
     applyCachedCompanyTheme(state.companyId);
+    return false;
   }
 }
 
@@ -567,7 +727,7 @@ export async function ensureUserDirectory() {
   if (userDirPromise) return userDirPromise;
   userDirPromise = (async () => {
     try {
-      const empsRes = await api("/api/dms/employees").catch(() => []);
+      const empsRes = await api("/api/dms/employees", { pageScoped: false }).catch(() => []);
       const map = { ...(state.userDirectory || {}) };
       normalizeArray(empsRes).forEach((e) => {
         if (e?.id && e?.fullName) map[String(e.id).toLowerCase()] = e.fullName;

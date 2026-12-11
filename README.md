@@ -7,6 +7,13 @@ Responsive bilingual (Vietnamese / English) Web Portal for the **YourDMS v2 (Mul
 > - [Kiến trúc Tổng thể](file:///E:/github/backend_YourDMS/docs/ARCHITECTURE.md)
 > - [Backend All_api.md](file:///E:/github/backend_YourDMS/Main/All_api.md)
 
+> Tài liệu tái cấu trúc và kiểm soát tích hợp:
+> - [Kế hoạch tái cấu trúc theo phase](./docs/PO_RESTRUCTURE_PLAN.md)
+> - [Tương thích API với Mobile app](./docs/API_MOBILE_COMPATIBILITY.md)
+> - [Mô hình master data đa ngành mục tiêu](./docs/MASTER_DATA_TARGET.md)
+> - [Baseline Phase 0](./docs/PHASE_0_BASELINE.md)
+> - [Phase 1 — Context và security boundary (gồm Phase 1.2)](./docs/PHASE_1_CONTEXT_SECURITY.md)
+
 ## Requirements
 
 - Node.js 18 or newer
@@ -39,7 +46,7 @@ If `API_BASE_URL` is unset, the site displays a configuration notice and API req
   - Đội ngũ thị trường, Phân công NPP/Địa bàn, Công thức KPI động (Formula Builder) & Bảng điểm KPI (`/api/dms/employees`, `/assignments`, `/kpi-configurations`, `/reports/team-kpis`)
   - Chấm công (nội/ngoại tuyến) & Lịch làm việc / Công tác (`/api/dms/attendance`, `/work-plans`, `/{id}/reports`)
 - **Bán hàng GT & Tồn kho**:
-  - Sản phẩm, Thuộc tính đa ngành, Biến thể SKU, Sản phẩm Combo (Phantom BOM) & Bảng giá theo **Vùng / Miền / Tất cả** (`/api/dms/product-attributes`, `/api/dms/products`, `/{id}/combo-items`, `/prices` — ưu tiên **Miền → Vùng → Tất cả**)
+  - Sản phẩm, Thuộc tính đa ngành, Biến thể SKU, Sản phẩm Combo (Phantom BOM) & Bảng giá theo **Vùng / Miền / Tất cả** (`/api/dms/product-attributes`, `/api/dms/products`, `/{id}/combo-items`, `/prices` — ưu tiên **Miền → Vùng → Tất cả**, chọn áp dụng **nhiều SKU cùng lúc**, hỗ trợ **Template / Import / Export CSV** qua `/api/dms/data-transfer/prices/*`)
   - Đơn Sell-in & **Đơn Sell-out (`SO-xxx`)** đầy đủ quy trình 11 trạng thái có số thứ tự (`/api/dms/order-statuses`): Nháp → Tính CTKM theo ngày tạo → Chọn CTKM → Xác nhận (Chờ duyệt) → Duyệt → Xuất kho NPP → Đang giao → Giao 1 phần (chỉ giao bù trong hạn `SellOutPartialDeliveryMaxHours`, quá hạn tự hủy) / Hoàn thành (ghi nhận doanh số & KPI cho người tạo `CreatedByEmployeeId`); khóa sửa sau khi Duyệt, sửa trước duyệt tự về Nháp & trả tồn giữ; Admin cấu hình quyền từng bước ngay trên UI (`/api/dms/order-workflow-steps`).
   - Lịch viếng thăm tính động từ Tuyến/MCP không tạo dư thừa DB và check-in ghi nhận độc lập theo từng nhân sự SR / SS+ (`/api/dms/visit-plans`, `/visits/planned`, `/visits`).
   - Chương trình Khuyến mãi GT (CTKM), điều kiện Combo nhiều SKU, kiểm tra tồn quà tặng theo NPP, đăng ký suất & chatter kiểm toán (`/api/dms/promotions`)
@@ -70,6 +77,10 @@ Desktop uses the collapsible sidebar, Bento Executive shell, uniform `Plus Jakar
 - Chạy FE local: `npm start` (port mặc định `3000`, proxy `/api/*` tới `API_BASE_URL`).
 - Chạy unit & integration test FE (`node --test`): `npm test`.
 - Kiểm tra sức khỏe container trên Linux: `GET /healthz`.
+- Quy ước gọi API theo màn hình (Phase 1.2):
+  - `api()` tự gắn tín hiệu hủy của phiên render cho request **GET**; chuyển trang hoặc mở lại màn hình sẽ hủy request cũ ở tầng mạng. Request POST/PUT/PATCH/DELETE không bị hủy.
+  - Request dùng chung toàn app (context, điều hướng, danh bạ nhân viên) truyền `{ pageScoped: false }`.
+  - Trong `views-*.js`, sau mỗi `await` trên đường tải dữ liệu phải kiểm tra `if (!isViewActive(content)) return;` trước khi ghi DOM hoặc `state`.
 - Triển khai Docker Linux (MVP 1 server hoặc Production tách node Web/BE & Mobile App): xem [Dockerfile](./Dockerfile) và [docker-compose.mvp.yml](file:///E:/github/backend_YourDMS/deploy/docker-compose.mvp.yml).
 
 The UI follows the API capabilities described in [All_api.md](./All_api.md) and the backend contract at [backend_YourDMS/Main/All_api.md](file:///E:/github/backend_YourDMS/Main/All_api.md).

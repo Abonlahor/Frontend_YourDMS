@@ -1,5 +1,5 @@
 import {
-  $, api, closeModal, escapeHtml, formatDateInput, formatValue, normalizeArray, showModal, state, statusBadge, toast, withDeletedQuery
+  $, api, beginViewLoad, isViewActive, closeModal, escapeHtml, formatDateInput, formatValue, normalizeArray, showModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import { loadingPanel, pageHeading, renderTabs, setBreadcrumbs } from "./pages-config.js";
@@ -92,7 +92,9 @@ export async function renderAutomationPage(content) {
 
   if (state.tab === "logs") {
     const loadLogs = async () => {
-      const res = await api(`/api/dms/automation/logs?${buildPagedQuery()}`);
+      const loadTicket = beginViewLoad(content, "loadLogs");
+      const res = await api(`/api/dms/automation/logs?${buildPagedQuery()}`, { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       state.pageData = normalizeArray(res);
       renderDataTable(region, {
         tableKey: "automation-logs",
@@ -119,7 +121,9 @@ export async function renderAutomationPage(content) {
   }
 
   const loadFlows = async () => {
-    const res = await api(withDeletedQuery(`/api/dms/automation/flows?${buildPagedQuery()}`));
+    const loadTicket = beginViewLoad(content, "loadFlows");
+    const res = await api(withDeletedQuery(`/api/dms/automation/flows?${buildPagedQuery()}`), { signal: loadTicket.signal });
+    if (!loadTicket.isCurrent()) return;
     const allItems = normalizeArray(res);
     const filtered = state.tab === "cron"
       ? allItems.filter((x) => (x.triggerType || "Scheduled") === "Scheduled")

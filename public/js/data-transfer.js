@@ -29,7 +29,7 @@ async function downloadAuthorizedCsv(url, fallbackFileName) {
 
 export function dataTransferButtonsHtml(entity, { allowImport = true, allowTemplate = true, allowExport = true } = {}) {
   const permRes = entity === "attendance-overview" ? "reports" : entity;
-  const canImport = allowImport && hasPermission(permRes, "create");
+  const canImport = allowImport && (hasPermission(permRes, "create") || (permRes === "prices" && hasPermission("prices", "update")));
   const canExport = allowExport && (hasPermission(permRes, "export") || hasPermission(permRes, "view"));
   const canTemplate = allowTemplate && canImport;
   if (!canTemplate && !canImport && !canExport) return "";

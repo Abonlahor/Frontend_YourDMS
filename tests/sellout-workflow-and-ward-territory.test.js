@@ -130,7 +130,15 @@ test("Màn hình Đơn sell-out tải bảng trạng thái có thứ tự và re
   // Arrange
   const originalFetch = globalThis.fetch;
   state.token = "test-token";
-  state.user = { employeeId: "emp-ss", isCompanyAdmin: true, dmsRole: "Admin", businessChannel: "GT" };
+  state.user = {
+    employeeId: "emp-ss",
+    isCompanyAdmin: true,
+    dmsRole: "Admin",
+    businessChannel: "GT",
+    permissions: {
+      "*": { canSee: true, canView: true, canCreate: true, canUpdate: true, canDelete: true, canRestore: true, canApprove: true, canExport: true }
+    }
+  };
   state.companySettings = { defaultCurrencyCode: "VND" };
   const container = createMockContainer();
 
@@ -142,7 +150,7 @@ test("Màn hình Đơn sell-out tải bảng trạng thái có thứ tự và re
     { sequenceOrder: 80, code: "PartiallyDelivered", name: "Đã giao một phần", isEditableByCreator: false, locksOrderEdit: true }
   ];
   const orders = [
-    { id: "o1", orderNumber: "SO-001", createdByName: "SS Giám sát", outletName: "CH A", createdAt: "2026-12-01T09:00:00Z", orderStatus: "Draft", statusSequence: 10, currency: "VND", total: 100000 },
+    { id: "o1", orderNumber: "SO-001", createdByEmployeeId: "emp-ss", createdByName: "SS Giám sát", outletName: "CH A", createdAt: "2026-12-01T09:00:00Z", orderStatus: "Draft", statusSequence: 10, currency: "VND", total: 100000 },
     { id: "o2", orderNumber: "SO-002", createdByName: "SS Giám sát", outletName: "CH B", createdAt: "2026-12-01T09:05:00Z", orderStatus: "Approved", statusSequence: 50, currency: "VND", total: 200000 },
     { id: "o3", orderNumber: "SO-003", createdByName: "SR Tùng", outletName: "CH C", createdAt: "2026-12-01T09:10:00Z", orderStatus: "PartiallyDelivered", statusSequence: 80, partialDeliveryDeadlineAt: "2026-12-03T09:10:00Z", currency: "VND", total: 300000 }
   ];

@@ -1,4 +1,4 @@
-import { $, api, closeModal, escapeHtml, getActiveCompany, isAdminUser, isGroupContext, loadCompaniesAndSettings, state, toast } from "./core.js";
+import { $, api, closeModal, escapeHtml, getActiveCompany, isAdminUser, isGroupContext, reloadWorkspaceContext, state, toast } from "./core.js";
 import { t } from "./i18n.js";
 
 const THEME_CACHE_KEY = "yourdms_company_themes_v2";
@@ -506,7 +506,7 @@ export function openThemeStudioModal() {
           }
         });
         state.companySettings = updated;
-        await loadCompaniesAndSettings();
+        await reloadWorkspaceContext();
         applyCompanyThemeFromSettings(updated, state.companyId);
         closeModal();
         toast(`Đã lưu giao diện & logo cho ${activeCompany?.name || "công ty"}.`, "success");

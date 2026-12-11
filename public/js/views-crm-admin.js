@@ -1,6 +1,6 @@
 import {
-  $, $$, api, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, hasPermission, isAdminUser, isGroupContext,
-  loadCompaniesAndSettings, normalizeArray, showModal, closeModal, state, toast, withDeletedQuery
+  $, $$, api, beginViewLoad, isViewActive, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, hasPermission, isAdminUser, isGroupContext,
+  loadCompaniesAndSettings, normalizeArray, reloadWorkspaceContext, showModal, closeModal, state, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import {
@@ -35,11 +35,13 @@ async function renderContacts(content) {
   const region = $("#crm-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.search) params.set("search", state.search);
       if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(withDeletedQuery(`/api/crm/contacts?${params}`));
+      const res = await api(withDeletedQuery(`/api/crm/contacts?${params}`), { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       const rows = normalizeArray(res);
       state.pageData = rows;
       const contactTypeLabels = Object.fromEntries(CONTACT_TYPE_OPTIONS.map((x) => [x.value, x.label]));
@@ -114,9 +116,11 @@ async function renderLeads(content) {
   const region = $("#lead-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const ch = state.filters?.channel || "";
-      const rows = normalizeArray(await api(withDeletedQuery(ch ? `/api/crm/leads?channel=${encodeURIComponent(ch)}` : "/api/crm/leads")));
+      const rows = normalizeArray(await api(withDeletedQuery(ch ? `/api/crm/leads?channel=${encodeURIComponent(ch)}` : "/api/crm/leads"), { signal: loadTicket.signal }));
+      if (!loadTicket.isCurrent()) return;
       state.pageData = rows;
       const sourceDeptLabels = Object.fromEntries(SOURCE_DEPARTMENT_OPTIONS.map((x) => [x.value, x.label]));
       const draw = () => renderDataTable(region, {
@@ -146,6 +150,7 @@ async function renderLeads(content) {
       api("/api/dms/territories").catch(() => []),
       api("/api/dms/employees").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     const terrList = normalizeArray(terrs);
     const empList = normalizeArray(emps);
     const filterByChannel = (items, ch, key = "channel") => items.filter((x) => !x[key] || x[key] === ch || x[key] === "Shared");
@@ -236,6 +241,7 @@ async function renderLeads(content) {
         api("/api/dms/distributors").catch(() => []), api("/api/dms/chains").catch(() => []),
         api("/api/dms/territories").catch(() => []), api("/api/dms/routes").catch(() => [])
       ]);
+      if (!isViewActive(content)) return;
       const terrList = normalizeArray(terrs);
       const routeList = normalizeArray(routes);
       const initCh = row.channel || "GT";
@@ -303,11 +309,13 @@ async function renderApprovals(content) {
       $("#apr-dt")?.addEventListener("change", (e) => { state.filters = { ...state.filters, documentType: e.target.value }; load(); });
     };
     const load = async () => {
+      const loadTicket = beginViewLoad(content, "load");
       try {
         const params = new URLSearchParams();
         if (state.status) params.set("status", state.status);
         if (state.filters?.documentType) params.set("documentType", state.filters.documentType);
-        const rows = normalizeArray(await api(`/api/approvals/requests?${params}`));
+        const rows = normalizeArray(await api(`/api/approvals/requests?${params}`, { signal: loadTicket.signal }));
+        if (!loadTicket.isCurrent()) return;
         state.pageData = rows;
         drawRequests();
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -357,8 +365,10 @@ async function renderApprovals(content) {
     await load();
   } else {
     const loadWf = async () => {
+      const loadTicket = beginViewLoad(content, "loadWf");
       try {
-        const rows = normalizeArray(await api(withDeletedQuery("/api/approvals/workflows")));
+        const rows = normalizeArray(await api(withDeletedQuery("/api/approvals/workflows"), { signal: loadTicket.signal }));
+        if (!loadTicket.isCurrent()) return;
         state.pageData = rows;
         renderDataTable(region, {
           rows,
@@ -371,6 +381,7 @@ async function renderApprovals(content) {
     };
     $("#btn-create-wf")?.addEventListener("click", async () => {
       const roles = normalizeArray(await api("/api/dms/roles").catch(() => []));
+      if (!isViewActive(content)) return;
       showModal("Tạo luồng phê duyệt đa cấp (DOA)", "Thiết lập tuần tự từ cấp 1 đến cấp N.", `<form id="wf-form"><div class="form-grid">
         <label class="field">Tên quy trình *<input name="name" required></label>
         <label class="field">Loại phiếu *<select name="documentType">${staticOptionsHtml(DOA_DOCUMENT_TYPE_OPTIONS)}</select></label>
@@ -435,14 +446,17 @@ async function renderInvoices(content) {
     actions: ["detail", "issue-disabled"]
   });
   const load = async () => {
+    const loadTicket = beginViewLoad(content, "load");
     try {
-      const rows = normalizeArray(await api("/api/invoices/electronic"));
+      const rows = normalizeArray(await api("/api/invoices/electronic", { signal: loadTicket.signal }));
+      if (!loadTicket.isCurrent()) return;
       state.pageData = rows;
       drawInvoices();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
   };
   $("#btn-create-inv")?.addEventListener("click", async () => {
     const orders = normalizeArray(await api("/api/dms/orders?page=1&pageSize=100").catch(() => []));
+    if (!isViewActive(content)) return;
     showModal("Tạo hóa đơn điện tử nháp", "Phát hành hóa đơn điện tử cần cấu hình provider adapter.", `<form id="einv-form"><div class="form-grid">
       <label class="field">Đơn hàng GT liên kết<select name="dmsOrderId" id="einv-order">${selectOptionsHtml(orders, "", "Không liên kết", "id", (o) => `${o.orderNumber} (${formatValue(o.total, "total", o.currency)})`)}</select></label>
       <label class="field">Nhà cung cấp *<select name="provider" required>${staticOptionsHtml(INVOICE_PROVIDER_OPTIONS, "VNPT")}</select></label>
@@ -491,7 +505,9 @@ async function renderCommunications(content) {
       columns: [["channel", "Kênh", (r) => escapeHtml(t(channelLabels[r.channel] || r.channel || "—"))], ["recipient", "Người nhận"], ["content", "Nội dung"], ["provider", "Nhà cung cấp"], ["status", "Trạng thái"], ["createdAt", "Ngày tạo"]]
     });
     const load = async () => {
-      const rows = normalizeArray(await api("/api/communications/messages").catch(() => []));
+      const loadTicket = beginViewLoad(content, "load");
+      const rows = normalizeArray(await api("/api/communications/messages", { signal: loadTicket.signal }).catch(() => []));
+      if (!loadTicket.isCurrent()) return;
       state.pageData = rows;
       drawMessages();
     };
@@ -511,6 +527,7 @@ async function renderCommunications(content) {
     await load();
   } else {
     const rows = normalizeArray(await api("/api/communications/logs").catch(() => []));
+    if (!isViewActive(content)) return;
     state.pageData = rows;
     const drawLogs = () => renderDataTable(region, {
       rows: state.pageData, search: state.search, onSearch: (v, cb) => { state.search = v; drawLogs(); cb(); },
@@ -542,6 +559,7 @@ async function renderCompanySettings(content) {
       api("/api/dms/company-settings"),
       api("/api/dms/currencies").catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     state.companySettings = s;
     state.currencies = normalizeArray(currencies);
     const activeCompany = getActiveCompany();
@@ -704,7 +722,7 @@ async function renderCompanySettings(content) {
         try {
           await api(isEdit ? `/api/dms/currencies/${encodeURIComponent(row.id)}` : "/api/dms/currencies", { method: isEdit ? "PUT" : "POST", body });
           closeModal();
-          await loadCompaniesAndSettings();
+          if (!(await reloadWorkspaceContext())) return;
           toast("Đã lưu cấu hình tiền tệ.", "success");
           renderCompanySettings(content);
         } catch (err) { $("#modal-error").textContent = err.message; }
@@ -721,7 +739,7 @@ async function renderCompanySettings(content) {
         if (!confirm(t("Xóa tiền tệ này?"))) return;
         try {
           await api(`/api/dms/currencies/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" });
-          await loadCompaniesAndSettings();
+          if (!(await reloadWorkspaceContext())) return;
           toast("Đã xóa tiền tệ.", "success");
           renderCompanySettings(content);
         } catch (e) { toast(e.message, "error"); }
@@ -765,7 +783,7 @@ async function renderCompanySettings(content) {
       };
       try {
         state.companySettings = await api("/api/dms/company-settings", { method: "PUT", body });
-        await loadCompaniesAndSettings();
+        if (!(await reloadWorkspaceContext())) return;
         document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
         applyCompanyThemeFromSettings(state.companySettings, state.companyId);
         toast("Đã lưu cấu hình & theme công ty.", "success");
@@ -782,7 +800,7 @@ async function renderCompanySettings(content) {
     }
     $("#btn-manage-own-modules")?.addEventListener("click", () => {
       openCompanyModulesModal(state.companyId, activeCompany?.name || "Công ty hiện tại", async () => {
-        await loadCompaniesAndSettings();
+        if (!(await reloadWorkspaceContext())) return;
         document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
         renderCompanySettings(content);
       }, true);
@@ -855,6 +873,7 @@ async function renderCompanySettings(content) {
 
     try {
       loadedSteps = normalizeArray(await api("/api/dms/order-workflow-steps").catch(() => []));
+      if (!isViewActive(content)) return;
       renderWorkflowStepsTable(loadedSteps);
     } catch (wfErr) {
       if (wfRegion) wfRegion.innerHTML = `<div class="error-state">${escapeHtml(wfErr.message)}</div>`;
@@ -964,8 +983,10 @@ async function renderDynamicRoles(content) {
     ...trashFilterOptions("roles", load)
   });
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
-      const rows = normalizeArray(await api(withDeletedQuery("/api/dms/roles")));
+      const rows = normalizeArray(await api(withDeletedQuery("/api/dms/roles"), { signal: loadTicket.signal }));
+      if (!loadTicket.isCurrent()) return;
       state.pageData = rows;
       drawRoles();
     } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
@@ -1044,6 +1065,7 @@ async function renderCompaniesAndGroups(content) {
       api(withDeletedQuery("/api/platform/companies")).then(normalizeArray).catch(() => []),
       api("/api/platform/company-groups").then(normalizeArray).catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     state.pageData = rows;
     const groupMap = new Map(groups.map((g) => [String(g.id), g]));
 
@@ -1065,7 +1087,7 @@ async function renderCompaniesAndGroups(content) {
           ...(isPlat ? [{ id: "delete", label: "Xóa", danger: true }] : [])
         ],
         bulkDeleteUrl: isPlat ? "/api/platform/companies" : null,
-        ...trashFilterOptions("companies", async () => { await loadCompaniesAndSettings(); renderCompaniesAndGroups(content); })
+        ...trashFilterOptions("companies", async () => { if (!(await reloadWorkspaceContext())) return; renderCompaniesAndGroups(content); })
       });
     };
     drawCompanies();
@@ -1077,6 +1099,7 @@ async function renderCompaniesAndGroups(content) {
         api("/api/platform/modules/catalog").catch(() => null),
         isEdit ? api(`/api/platform/companies/${encodeURIComponent(row.id)}/modules`).catch(() => null) : Promise.resolve(null)
       ]);
+      if (!isViewActive(content)) return;
       const modules = catalogRes?.modules || state.moduleCatalog || [];
       const presets = catalogRes?.presets || state.modulePresets || [];
       const defaultKeys = modules.filter((m) => m.isCore || m.defaultEnabled).map((m) => m.key);
@@ -1143,7 +1166,7 @@ async function renderCompaniesAndGroups(content) {
             toast("Đã tạo công ty mới với đúng các phân hệ đã chọn.", "success");
           }
           closeModal();
-          await loadCompaniesAndSettings();
+          if (!(await reloadWorkspaceContext())) return;
           document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
           renderCompaniesAndGroups(content);
         } catch (e) { $("#modal-error").textContent = e.message; }
@@ -1173,14 +1196,13 @@ async function renderCompaniesAndGroups(content) {
         state.companyId = btnEl.dataset.id;
         localStorage.removeItem("yourdms_group_id");
         localStorage.setItem("yourdms_company_id", state.companyId);
-        await loadCompaniesAndSettings();
-        document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
-        toast("Đã chuyển công ty làm việc.", "success");
-        renderCompaniesAndGroups(content);
+        const loaded = await loadCompaniesAndSettings();
+        // App shell quyết định render và thông báo theo kết quả tải context (thành công, lỗi hoặc bị lần đổi mới hơn thay thế).
+        document.dispatchEvent(new CustomEvent("yourdms:workspace-switched", { detail: { loaded, switchedToGroup: false } }));
       }
       if (btnEl.dataset.rowAction === "modules-company" && row) {
         openCompanyModulesModal(row.id, row.name, async () => {
-          await loadCompaniesAndSettings();
+          if (!(await reloadWorkspaceContext())) return;
           document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
           renderCompaniesAndGroups(content);
         }, false);
@@ -1190,7 +1212,7 @@ async function renderCompaniesAndGroups(content) {
       }
       if (btnEl.dataset.rowAction === "delete") {
         if (!confirm(t("Xóa công ty này?"))) return;
-        try { await api(`/api/platform/companies/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" }); toast("Đã xóa công ty.", "success"); await loadCompaniesAndSettings(); renderCompaniesAndGroups(content); }
+        try { await api(`/api/platform/companies/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" }); toast("Đã xóa công ty.", "success"); if (!(await reloadWorkspaceContext())) return; renderCompaniesAndGroups(content); }
         catch (e) { toast(e.message, "error"); }
       }
     });
@@ -1199,6 +1221,7 @@ async function renderCompaniesAndGroups(content) {
       api("/api/platform/company-groups").then(normalizeArray).catch(() => []),
       api("/api/platform/companies").then(normalizeArray).catch(() => [])
     ]);
+    if (!isViewActive(content)) return;
     region.innerHTML = groups.length
       ? `<div class="company-cards-grid">${groups.map((g) => {
           const subs = companies.filter((c) => String(c.companyGroupId) === String(g.id));
@@ -1258,7 +1281,7 @@ async function renderCompaniesAndGroups(content) {
             });
             closeModal();
             toast(`Đã cập nhật chính sách tập đoàn (đồng bộ ${res?.updatedCompanies ?? 0} công ty con).`, "success");
-            await loadCompaniesAndSettings();
+            if (!(await reloadWorkspaceContext())) return;
             renderCompaniesAndGroups(content);
           } catch (err) { $("#modal-error").textContent = err.message; }
         });
@@ -1270,15 +1293,15 @@ async function renderCompaniesAndGroups(content) {
       state.companyId = "";
       localStorage.setItem("yourdms_group_id", state.groupId);
       localStorage.removeItem("yourdms_company_id");
-      await loadCompaniesAndSettings();
-      toast("Đã chuyển sang góc nhìn toàn tập đoàn.", "success");
-      renderCompaniesAndGroups(content);
+      const loaded = await loadCompaniesAndSettings();
+      // App shell quyết định render và thông báo theo kết quả tải context.
+      document.dispatchEvent(new CustomEvent("yourdms:workspace-switched", { detail: { loaded, switchedToGroup: true } }));
     });
     $("#btn-create-grp")?.addEventListener("click", () => {
       showModal("Tạo tập đoàn", "", `<form id="grp-form"><div class="form-grid"><label class="field">Mã tập đoàn *<input name="code" required></label><label class="field">Tên tập đoàn *<input name="name" required></label></div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`);
       $("#grp-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        try { await api("/api/platform/company-groups", { method: "POST", body: Object.fromEntries(new FormData(ev.currentTarget)) }); closeModal(); toast("Đã tạo tập đoàn.", "success"); await loadCompaniesAndSettings(); renderCompaniesAndGroups(content); }
+        try { await api("/api/platform/company-groups", { method: "POST", body: Object.fromEntries(new FormData(ev.currentTarget)) }); closeModal(); toast("Đã tạo tập đoàn.", "success"); if (!(await reloadWorkspaceContext())) return; renderCompaniesAndGroups(content); }
         catch (e) { $("#modal-error").textContent = e.message; }
       });
     });
@@ -1479,13 +1502,15 @@ async function renderUsersPage(content) {
   }
 
   async function loadUsers() {
+    const loadTicket = beginViewLoad(content, "loadUsers");
     try {
       const [usersRes, empsRes, rolesRes, groupsRes] = await Promise.all([
-        api("/api/auth/users"),
-        api("/api/dms/employees").then(normalizeArray).catch(() => []),
-        api("/api/dms/roles").then(normalizeArray).catch(() => []),
-        api("/api/platform/company-groups").then(normalizeArray).catch(() => [])
+        api("/api/auth/users", { signal: loadTicket.signal }),
+        api("/api/dms/employees", { signal: loadTicket.signal }).then(normalizeArray).catch(() => []),
+        api("/api/dms/roles", { signal: loadTicket.signal }).then(normalizeArray).catch(() => []),
+        api("/api/platform/company-groups", { signal: loadTicket.signal }).then(normalizeArray).catch(() => [])
       ]);
+      if (!loadTicket.isCurrent()) return;
       cachedEmps = empsRes;
       cachedRoles = rolesRes;
       cachedGroups = groupsRes;
@@ -1517,13 +1542,15 @@ async function renderAuditPage(content) {
   const region = $("#audit-region");
 
   async function load() {
+    const loadTicket = beginViewLoad(content, "load");
     try {
       const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
       if (state.filters?.entityType) params.set("entityType", state.filters.entityType);
       if (state.filters?.actor) params.set("actor", state.filters.actor);
       if (state.filters?.from) params.set("from", state.filters.from);
       if (state.filters?.to) params.set("to", state.filters.to);
-      const res = await api(`/api/audit?${params}`);
+      const res = await api(`/api/audit?${params}`, { signal: loadTicket.signal });
+      if (!loadTicket.isCurrent()) return;
       const rows = normalizeArray(res);
       state.pageData = rows;
       state.total = Number(res?.total ?? rows.length);

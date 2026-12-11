@@ -147,7 +147,9 @@ export const PERMISSION_RESOURCES = [
 
 export function isModuleEnabled(enabledModules, requiredModuleKey) {
   if (!requiredModuleKey) return true;
-  if (!Array.isArray(enabledModules) || enabledModules.length === 0) return true;
+  // Không fail-open khi bootstrap context chưa tải xong hoặc API trả cấu hình rỗng.
+  // Chỉ module overview/core không cần kiểm tra moduleKey mới được hiển thị trong trạng thái này.
+  if (!Array.isArray(enabledModules) || enabledModules.length === 0) return false;
   const set = new Set(enabledModules.map((k) => String(k).toLowerCase()));
   const rawList = Array.isArray(requiredModuleKey) ? requiredModuleKey : [requiredModuleKey];
   const keys = rawList
