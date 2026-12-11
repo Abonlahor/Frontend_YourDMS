@@ -1,81 +1,74 @@
 ---
 name: quy-trinh-va-kiem-thu-ui-ux
-description: >-
-  Hướng dẫn chuyên sâu dành cho vai trò chuyên gia UI/UX (20+ năm kinh nghiệm) để
-  thiết kế quy trình làm việc, danh sách công việc và bộ tiêu chí kiểm thử chất
-  lượng (QA/UAT) cho phần mềm doanh nghiệp và hệ thống quản lý nhà phân phối
-  (DMS). Kích hoạt khi cần lập danh sách công việc UI/UX, checklist kiểm thử
-  UI/UX, tiêu chí UAT, kiểm thử khả năng sử dụng hoặc tài liệu thiết kế cho
-  ứng dụng bán hàng di động, cổng quản trị NPP, hệ thống OMS/ERP hoặc sản phẩm số.
+description: Thiết kế, tái cấu trúc và kiểm thử UI/UX cho Web FE DMS và Mobile app liên quan, theo task, context và industry schema.
 ---
 
-# Kỹ năng thiết kế UI/UX và kiểm thử chất lượng cho hệ thống DMS
+# Kỹ năng UI/UX YourDMS
 
-Tài liệu này quy định quy trình thiết kế UI/UX đầu cuối kết hợp bộ tiêu chí kiểm thử chất lượng (QA) có thể kiểm chứng dưới góc nhìn chuyên gia UI/UX trên 20 năm kinh nghiệm. Nội dung cân bằng giữa hai môi trường đặc thù của hệ thống quản lý nhà phân phối (DMS): **Ứng dụng di động cho nhân viên bán hàng ngoài thị trường** (di chuyển liên tục, nắng gắt, mạng chập chờn) và **Cổng quản trị web cho văn phòng/kế toán/giám sát** (xử lý dữ liệu lớn, bảng biểu phức tạp, khuyến mãi và chiết khấu chồng chéo), trừ khi người dùng chỉ định lĩnh vực khác.
+## 1. Mục tiêu
 
-## Khi nào sử dụng
+Giảm thao tác thừa, giảm lỗi không giải thích được và không để người dùng nhìn thấy dữ liệu sai company. UI phải phục vụ task của người dùng, không chỉ phản chiếu endpoint.
 
-- Khi người dùng yêu cầu lập danh sách công việc UI/UX, checklist thiết kế hoặc tiêu chí kiểm thử QA/UAT.
-- Khi thiết kế, rà soát hoặc chuẩn bị kiểm thử go-live cho hệ thống quản lý nhà phân phối (DMS), quản lý đơn hàng (OMS) hoặc nền tảng bán hàng B2B.
-- Khi cần xuất tài liệu quy trình và checklist kiểm thử dưới dạng tệp Markdown (`.md`) hoặc tài liệu có cấu trúc.
+## 2. Nguyên tắc thiết kế
 
-## Cấu trúc quy trình và danh sách kiểm thử
+- Mọi màn hình có workspace context rõ: công ty, tập đoàn, ngành, kênh và kỳ dữ liệu.
+- Không render dữ liệu trước khi context được xác nhận.
+- Không dùng modal cho form nhiều bước, workflow hoặc dữ liệu lớn.
+- Form dài dùng workspace/stepper; lỗi hiển thị ngay cạnh field và giữ lại dữ liệu.
+- Nút bị khóa phải có lý do; thao tác thành công/thất bại phải có phản hồi.
+- Empty state phải hướng dẫn bước kế tiếp.
+- Table dùng khi cần so sánh nhiều dòng; detail/workspace dùng khi cần hoàn tất task.
+- Responsive phải thiết kế riêng cho mobile/tablet, không chỉ co bảng.
+- Không hiển thị tên bảng DB, field kỹ thuật, stack trace hoặc mã lỗi thô.
 
-Tổ chức nội dung theo các giai đoạn nối tiếp của vòng đời sản phẩm. Mỗi giai đoạn phải bao gồm cả **Đầu việc thiết kế (Tasks)** và **Tiêu chí kiểm thử QA có thể kiểm chứng (Checklist dùng `[ ]`)**.
+## 3. Design system bắt buộc
 
-### Giai đoạn 1: Khám phá, nghiên cứu nghiệp vụ và kiến trúc thông tin (IA)
+Tạo và dùng chung token/component cho:
 
-- **Đầu việc thiết kế:** Xác định chân dung người dùng (Nhân viên bán hàng/PG thị trường, Giám sát bán hàng/ASM, Kế toán NPP, Quản trị hệ thống), vẽ luồng người dùng đầu cuối (viếng thăm điểm bán theo tuyến MCP, lên đơn hàng, tính khuyến mãi/chiết khấu, chốt tồn kho cuối kỳ) và thiết kế sơ đồ phân quyền điều hướng.
-- **Tiêu chí kiểm thử QA:**
-  - [ ] Kiểm tra phân tách rõ quyền hạn và thanh điều hướng giữa người dùng di động ngoài thị trường và người dùng web tại văn phòng.
-  - [ ] Xác nhận các thao tác tần suất cao ngoài thị trường (Check-in, Lên đơn, Chụp ảnh POSM) thực hiện được trong tối đa 3 thao tác chạm từ màn hình chính.
+- Workspace header và context switcher.
+- Permission-aware action.
+- Loading, empty, error, offline và retry state.
+- Form field, field error, validation summary.
+- Table, filter, saved view, pagination 50/100/200.
+- Workflow stepper và status transition.
+- Audit timeline và related records.
+- Toast chỉ dùng cho kết quả ngắn; lỗi cần xử lý phải nằm trong vùng nội dung.
 
-### Giai đoạn 2: Wireframe và thiết kế tương tác đặc thù DMS
+## 4. Checklist theo task
 
-- **Đầu việc thiết kế:** Xây dựng wireframe độ chi tiết thấp đến trung bình cho các cơ chế cốt lõi của DMS: trạng thái hoạt động ngoại tuyến (Offline-first), xem tuyến khách hàng (MCP) dạng bản đồ và danh sách, quy đổi đơn vị tính (Thùng/Lốc/Chai), bóc tách khuyến mãi/chiết khấu chồng chéo và bảng dữ liệu mật độ cao.
-- **Tiêu chí kiểm thử QA:**
-  - [ ] Kiểm tra đầy đủ trạng thái rỗng (empty state), khung chờ tải (loading skeleton) và hàng đợi đồng bộ ngoại tuyến (offline sync queue) trên mọi màn hình tải dữ liệu.
-  - [ ] Xác nhận các phép tính chiết khấu, khuyến mãi và thuế hiển thị minh bạch từng dòng để nhân viên giải trình nhanh với chủ điểm bán.
+- [ ] User biết mình đang ở company/group nào.
+- [ ] User biết dữ liệu thuộc ngành/kênh nào.
+- [ ] User biết bước tiếp theo.
+- [ ] User biết vì sao không được thao tác.
+- [ ] User không mất dữ liệu khi request lỗi.
+- [ ] User không phải đọc thuật ngữ API/DB.
+- [ ] User có thể hoàn tất task thường xuyên trong số thao tác tối thiểu hợp lý.
+- [ ] Bàn phím, mobile, tablet và desktop đều sử dụng được.
 
-### Giai đoạn 3: Thiết kế giao diện (UI) và hệ thống thiết kế (Design System)
+## 5. Đa ngành
 
-- **Đầu việc thiết kế:** Thiết lập hệ thống chữ, bảng màu token và bộ thành phần tái sử dụng tối ưu cho môi trường khắc nghiệt.
-- **Tiêu chí kiểm thử QA:**
-  - [ ] **Độ rõ nét ngoài trời (Mobile):** Kiểm tra độ tương phản đạt chuẩn WCAG AAA (tối thiểu 7:1 cho chữ chính) và bảng màu hạn chế chói lóa dưới ánh nắng trực tiếp.
-  - [ ] **Công thái học:** Kiểm tra mọi nút bấm chính trên di động có vùng chạm tối thiểu 48x48dp và nằm trong vùng thao tác thoải mái của ngón cái khi dùng một tay.
-  - [ ] **Mật độ dữ liệu (Web):** Kiểm tra cố định tiêu đề bảng (sticky header), khóa cột thông tin chính, chỉ báo cuộn ngang và trạng thái dòng rõ ràng cho bảng kế toán và tồn kho.
+Không hard-code form theo `PRODUCT_INDUSTRY_OPTIONS` hoặc chỉ GT/MT khi nghiệp vụ cần mở rộng. UI phải nhận entity schema, field schema, validation schema, workflow schema và capability từ backend.
 
-### Giai đoạn 4: Làm nguyên mẫu (Prototype) và kiểm thử khả năng sử dụng (Usability Testing)
+Ví dụ capability cần thể hiện rõ:
 
-- **Đầu việc thiết kế:** Dựng nguyên mẫu tương tác bao phủ cả luồng chuẩn và tình huống biên (mất mạng giữa chừng khi lên đơn, lệch GPS, hết hàng cần đổi SKU thay thế) và tổ chức kiểm thử trực tiếp với nhân viên thị trường và kế toán.
-- **Tiêu chí kiểm thử QA:**
-  - [ ] Xác nhận người dùng hoàn tất quy trình viếng thăm điểm bán và lên đơn tiêu chuẩn mà không cần hướng dẫn bên ngoài.
-  - [ ] Xác nhận thông báo lỗi đưa ra hướng xử lý khắc phục cụ thể thay vì hiển thị mã lỗi hệ thống thô.
+- Dược phẩm: lot, hạn dùng, giấy phép.
+- Điện tử: serial, bảo hành.
+- Vật liệu xây dựng: công trình, dự án, bảng giá hợp đồng.
+- F&B: quy cách, nguyên liệu, điểm bán.
 
-### Giai đoạn 5: Bàn giao thiết kế và kiểm thử thực thi (UI Audit)
+## 6. Liên kết Mobile
 
-- **Đầu việc thiết kế:** Bàn giao thông số chú thích, điểm ngắt đáp ứng (breakpoints), tệp tài nguyên (assets) và thực hiện rà soát đối chiếu trên bản dựng staging.
-- **Tiêu chí kiểm thử QA:**
-  - [ ] Kiểm tra khoảng cách, cỡ chữ, biểu tượng và trạng thái thành phần (mặc định, hover, đang chọn, vô hiệu hóa, lỗi) khớp với Design System trên độ phân giải Android/iOS và màn hình máy tính.
-  - [ ] Kiểm tra huy hiệu đồng bộ từ ngoại tuyến sang trực tuyến và hộp thoại xử lý xung đột dữ liệu hoạt động chính xác khi bật/tắt mạng thực tế.
+Web và Mobile có task khác nhau nhưng phải dùng ngôn ngữ nghiệp vụ và trạng thái nhất quán. Không thay đổi API hoặc status chỉ để thuận tiện cho một giao diện. Mọi thay đổi BE phải đánh giá offline, retry, duplicate submission và conflict resolution của Mobile.
 
-### Giai đoạn 6: Đo lường sau ra mắt và tối ưu liên tục
+## 7. UI audit
 
-- **Đầu việc thiết kế:** Xác định chỉ số đo lường trải nghiệm (thời gian hoàn tất đơn hàng, tỷ lệ rớt đơn do lỗi đồng bộ, tỷ lệ chuyển đổi từ tìm kiếm sang thêm giỏ) và lên lịch đi thực địa quan sát sau go-live.
-- **Tiêu chí kiểm thử QA:**
-  - [ ] Xác nhận các sự kiện phân tích hành vi đã được gắn đúng tại các điểm nghẽn chuyển đổi và điểm phát sinh lỗi quan trọng.
+Mỗi vertical slice phải có:
 
-## Quy tắc đầu ra và định dạng
-
-1. **Văn phong và vai trò:** Trình bày rõ ràng, thực tế, có trọng lượng chuyên môn dựa trên vận hành doanh nghiệp và thị trường thực tế. Tránh nội dung sáo rỗng.
-2. **Định dạng:** Dùng Markdown gọn gàng với hệ thống tiêu đề rõ ràng, bảng so sánh khi cần thiết và hộp kiểm tương tác (`- [ ]`) cho toàn bộ mục kiểm thử QA.
-3. **Xuất tệp:** Khi người dùng yêu cầu tệp `.md` (hoặc tài liệu tải về), tạo trực tiếp tệp Markdown bằng công cụ tạo tài liệu phù hợp thay vì chỉ dán văn bản thô trong khung chat.
-4. **Mở rộng phân hệ:** Nếu người dùng chỉ định thêm phân hệ (ví dụ: Ứng dụng giao vận, Quản lý tài sản tủ mát/POSM, Ứng dụng đặt hàng B2B cho điểm bán), tích hợp đầu việc và điểm kiểm thử QA riêng cho phân hệ đó vào từng giai đoạn.
-
-### Quy tắc khi màn hình dạng list
-- Phải có tùy chọn từng dòng.
-- Khi double click vào dòng nào sẽ dẫn đến màn hình chi tiết của dòng đó.
-- Phải có tùy chọn tất cả các dòng trong màn hình hiện tại.
-- Phải có tùy chọn tất cả các dòng trong module và khi đã chọn tất cả các dòng trong module thì chỉ có thể xuất dữ liệu ra dạng excel.
-- Tất cả các nút action liên quan nằm ở ngoài listview, phía trên bên tay phải.
-- Có chế độ phân trang , số lượng dữ liệu hiển thị 50/100/200 dòng.
+- wireframe/task flow;
+- trạng thái loading/empty/error/success;
+- permission state;
+- company switch state;
+- schema/industry variant;
+- browser responsive check;
+- visual regression;
+- usability UAT với persona thật.

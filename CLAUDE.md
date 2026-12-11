@@ -1,0 +1,112 @@
+# CLAUDE.md — YourDMS Frontend
+
+Hướng dẫn bắt buộc cho Claude khi làm việc trong repository này. Đọc kèm các skill trong `.agents/skills/skill/` và tài liệu trong `docs/`.
+
+## 1. Tech stack
+
+- **Runtime:** Node.js >= 18 (Docker dùng `node:22-alpine`). Không có dependency npm, không có bước cài đặt.
+- **Server:** `server.js` — Node `http` thuần, viết theo **CommonJS** (`require`). Phục vụ file tĩnh trong `public/` và proxy `/api/*` tới `API_BASE_URL`, chuyển tiếp các header `Authorization`, `X-Client-App`, `X-Company-Id`, `X-Company-Group-Id`, `Idempotency-Key`. Có `GET /healthz`.
+- **Frontend:** Vanilla JavaScript ES modules, không framework, không bundler. Điểm vào `public/index.html` → `public/app.js`.
+- **UI:** HTML template string + `public/styles.css` (giao diện Bento Executive, font Plus Jakarta Sans). Không có thư viện UI. Component dùng chung nằm ở `public/js/ui-table.js` (bảng, action bar, phân trang 50/100/200, thùng rác, chi tiết bản ghi, audit).
+- **State management:** một object `state` dùng chung export từ `public/js/core.js`. Không có store/framework. Workspace context có `contextStatus`, `contextVersion`, `contextError`.
+- **Gọi API:** luôn dùng hàm `api(path, options)` trong `public/js/core.js`.
+  - Tự gắn `Authorization`, `X-Client-App: web` và **đúng một** trong `X-Company-Group-Id` hoặc `X-Company-Id`.
+  - Lỗi được chuẩn hóa qua `extractErrorMessage()`; không hiển thị stack trace, token, tên bảng DB.
+  - Danh sách luôn phân trang `page`/`pageSize` (50/100/200), dùng `withDeletedQuery()` cho thùng rác.
+  - Thao tác có side effect cần chống trùng dùng `makeIdempotencyKey()`.
+  - Request **GET** tự gắn tín hiệu hủy của phiên render trang (`mountPageView`); request bị hủy ném lỗi `isAbortError()` không có thông báo, `toast()` bỏ qua thông báo rỗng. Request dùng chung toàn app (context, điều hướng, cache) truyền `{ pageScoped: false }`. Không tự gắn tín hiệu hủy cho POST/PUT/PATCH/DELETE.
+- **Đa ngôn ngữ:** `public/js/i18n.js` (`t()`), tiếng Việt là ngôn ngữ gốc, có tiếng Anh.
+- **Test:** `node:test` + `node:assert/strict`, DOM giả lập tại `tests/helpers/dom-shim.js`. `tests/package.json` khai báo `"type": "module"` riêng cho thư mục test.
+
+## 2. Cấu trúc thư mục
+
+```text
+server.js                 Server tĩnh + proxy API (CommonJS)
+public/index.html         App shell
+public/app.js             Điều hướng, render page, đăng nhập, đổi công ty
+public/styles.css         Toàn bộ style
+public/js/core.js         state, api(), quyền, workspace context, định dạng
+public/js/pages-config.js Menu tĩnh, PERMISSION_RESOURCES, module entitlement
+public/js/nav-tree.js     Menu động đa cấp từ BE
+public/js/ui-table.js     Bảng dữ liệu và component dùng chung
+public/js/views-*.js      Màn hình theo domain
+public/js/i18n.js         Bản dịch
+tests/*.test.js           Kiểm thử
+docs/                     Kế hoạch tái cấu trúc, báo cáo phase, tương thích Mobile
+docs/brd/                 Tài liệu BRD gốc
+.agents/skills/skill/     Skill PO, BA/doc-first, Tester, UI/UX, BE-Mobile
+```
+
+## 3. Quy tắc code
+
+- Đọc `README.md`, `All_api.md`, `docs/` liên quan trước khi sửa; cập nhật lại sau khi sửa.
+- Tên biến/hàm camelCase, class PascalCase; tên có nghĩa, không viết tắt khó hiểu.
+- Comment, log, thông báo lỗi, mô tả test viết tiếng Việt có dấu. Nhãn UI chỉ viết hoa chữ đầu câu.
+- Luôn `escapeHtml()` dữ liệu động khi ghép HTML.
+- **Fail-closed:** không render module/quyền khi `enabledModules`, permission hoặc workspace context chưa sẵn sàng. `isCompanyAdmin` không phải toàn quyền; group context không tự cấp quyền.
+- Không hard-code thêm ngành nghề, kênh GT/MT, Vùng/Miền/Phường cho nghiệp vụ có thể đa ngành; xem `docs/MASTER_DATA_TARGET.md`.
+- Backend dùng chung với **Mobile app ở repository khác**: không đổi/xóa field, status, header đang dùng; chỉ additive change hoặc versioning. Xem `docs/API_MOBILE_COMPATIBILITY.md`.
+- Không dùng modal cho quy trình dài; lỗi form hiển thị tại field và giữ dữ liệu đã nhập.
+- Không sửa test để khớp hành vi sai; test sai đặc tả thì sửa code.
+
+## 4. Thư mục/tệp tuyệt đối không chạm vào
+
+- `.git/`
+- `.claude/worktrees/` (worktree tạm của agent)
+- `.playwright-mcp/` (log/snapshot trình duyệt, đã gitignore)
+- `docs/brd/` — tài liệu BRD gốc, chỉ đọc
+- `node_modules/`, `build/`, `dist/` nếu phát sinh — không sửa tay, không commit
+- Không commit file bí mật (`.env`, credentials, `.claude/settings.local.json`)
+
+## 5. Lệnh chạy và kiểm tra
+
+Dự án **không có bước build và không có linter**. Sau mỗi lần sửa code, bắt buộc chạy:
+
+```powershell
+# 1. Kiểm tra cú pháp các file đã sửa (thay thế cho lint)
+node --check server.js
+node --check public/app.js
+node --check public/js/core.js        # và mọi file public/js/*.js đã sửa
+
+# 2. Toàn bộ kiểm thử
+npm test
+
+# 3. Server khởi động được và health check trả 200
+$env:PORT = "3999"; npm start          # rồi mở http://localhost:3999/healthz
+```
+
+Chạy local đầy đủ:
+
+```powershell
+$env:API_BASE_URL = "http://localhost:5080"
+$env:PORT = "3000"
+npm start            # hoặc npm run dev (watch mode)
+```
+
+Lưu ý: `npm test` hiện chưa import `public/app.js` và chưa khởi động `server.js`, nên bước 1 và bước 3 là bắt buộc, không được bỏ qua.
+
+## 6. Quy trình làm việc
+
+- Thay đổi lớn trên nhiều file: lập kế hoạch chi tiết, liệt kê các file sẽ sửa và chờ người dùng xác nhận trước khi chỉnh sửa code.
+- Làm theo phase trong `docs/PO_RESTRUCTURE_PLAN.md`; mỗi phase có báo cáo riêng trong `docs/PHASE_*.md`.
+- Báo cáo trung thực: test fail, bước bị bỏ qua, lỗi còn mở đều phải ghi rõ.
+- Chỉ commit khi người dùng yêu cầu.
+
+## 7. Quản lý phiên làm việc và model
+
+Các lệnh dưới đây do **người dùng gõ** trong khung chat; Claude không tự chạy được slash command, nên Claude sẽ nhắc đúng thời điểm:
+
+- `/clear` hoặc tạo session mới: khi đã xong một tính năng và chuyển sang task không liên quan.
+- `/compact`: khi đang làm dở task lớn mà hội thoại đã dài.
+- `/model`: kiểm tra/đổi model.
+  - **Sonnet** (mặc định): viết component, sửa bug, refactor, viết test — khoảng 90% công việc.
+  - **Opus**: chỉ khi thiết kế kiến trúc phức tạp, phân tích nghiệp vụ khó hoặc debug lỗi mà Sonnet chưa xử lý triệt để.
+- Khi giao việc cho subagent, Claude ưu tiên model Sonnet cho việc tìm kiếm/viết code thông thường.
+
+## 8. Lưu ý kỹ thuật và việc còn mở
+
+- **Không thêm `"type": "module"` vào `package.json` gốc**: `server.js` là CommonJS, thêm vào sẽ làm hỏng `npm start` và Docker. Test `tests/javascript-syntax.test.js` sẽ chặn lỗi này.
+- Render trang luôn đi qua `mountPageView()` trong `core.js`; không ghi trực tiếp `#page-content.innerHTML`.
+- Trong `views-*.js`, sau mỗi `await` trên đường tải dữ liệu (mở form, tải chi tiết) phải có `if (!isViewActive(content)) return;` trước khi ghi DOM, gắn sự kiện, mở modal hoặc cập nhật `state`. Hàm `load*` mở lượt tải ở dòng đầu bằng `const loadTicket = beginViewLoad(content, "<tên loader>");`, truyền `{ signal: loadTicket.signal }` cho GET và kiểm tra `if (!loadTicket.isCurrent()) return;` sau `await`. Test `tests/view-stale-write-guard.test.js` chặn loader thiếu các bước này.
+- Tải lại context sau thao tác quản trị dùng `reloadWorkspaceContext()` và dừng render khi nhận `false`; không gọi trần `await loadCompaniesAndSettings();`.
+- Việc còn mở sau Phase 1.2 (contract group data scope với backend; state riêng theo màn hình chuyển sang Phase 3): xem `docs/PHASE_1_CONTEXT_SECURITY.md`.

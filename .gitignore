@@ -1,1 +1,5 @@
 .playwright-mcp/
+
+# Tệp cục bộ của Claude Code (worktree tạm, cấu hình riêng máy)
+.claude/worktrees/
+.claude/settings.local.json

@@ -1,0 +1,111 @@
+# Kế hoạch tái cấu trúc YourDMS
+
+## Mục tiêu
+
+YourDMS phải chạy ổn định cho nhiều công ty, nhiều ngành nghề và nhiều consumer. BE dùng chung cho Web FE trong repository này và Mobile app ở repository khác.
+
+## Nguyên tắc không thay đổi
+
+1. Backend là lớp kiểm soát cuối cùng cho tenant, permission, scope và workflow.
+2. Không fail-open khi thiếu context, module hoặc permission.
+3. API dùng chung phải backward-compatible với Mobile.
+4. FE dùng metadata/schema cho module, ngành, field, workflow và navigation.
+5. Mỗi phase phải có code, test, tài liệu và báo cáo riêng.
+6. Không mở rộng hard-code GT/MT/Vùng/Miền/Phường nếu nghiệp vụ có khả năng đa ngành.
+
+## Phase 0 — Baseline và freeze
+
+### Đầu ra
+
+- Điểm gãy hiện tại và severity.
+- Consumer matrix Web/Mobile.
+- Persona, company, industry và test data matrix.
+- Danh sách API/domain không được phá vỡ.
+- Freeze nguyên tắc: không thêm domain hard-code mới khi chưa có schema.
+
+### Gate
+
+- Có baseline test.
+- Có danh sách P0/P1.
+- Có tài liệu API compatibility.
+
+## Phase 1 — Context và security boundary
+
+### Phạm vi
+
+- WorkspaceContext có version.
+- Reset context khi đổi company/group.
+- Hủy request cũ khi đổi page/context.
+- `enabledModules` không fail-open.
+- Company Admin không bypass toàn bộ permission.
+- Group context không tự động cấp quyền xem mọi resource.
+
+### Gate
+
+- Không lẫn dữ liệu giữa hai company.
+- Module unavailable không render menu nghiệp vụ.
+- Permission sai bị chặn cả FE và BE.
+- Contract test Web/Mobile không đổi semantics.
+
+### Trạng thái hiện tại
+
+- Phase 0: hoàn tất baseline, skills và tài liệu nền. Xem [PHASE_0_BASELINE.md](./PHASE_0_BASELINE.md).
+- Phase 1: hoàn tất fail-closed context/phân quyền.
+- Phase 1.1: hoàn tất cô lập render ở app shell (84/84 test pass, server chạy được).
+- Phase 1.2a/1.2b/1.2c: hoàn tất hủy request ở tầng mạng, thông báo đổi công ty sau khi tải xong, chặn màn hình cũ ghi vào màn hình mới, lượt tải theo màn hình, dừng render khi tải lại context lỗi (103/103 test pass). Còn mở: contract group data scope cần backend xác nhận; object state riêng theo màn hình chuyển vào Phase 3. Xem [PHASE_1_CONTEXT_SECURITY.md](./PHASE_1_CONTEXT_SECURITY.md).
+
+## Phase 2 — Master data đa ngành
+
+### Mô hình mục tiêu
+
+```text
+Platform master
+Company master
+Industry pack
+Company custom schema
+```
+
+Các domain nền: Organization, Party, Location, Product, Channel, Territory, Route, Warehouse, Price scope.
+
+### Gate
+
+- Có ít nhất ba industry profile.
+- Không giả định mọi company có GT/MT/NPP/Chain/ward Việt Nam.
+- Custom field chạy qua form, table, import, export và audit.
+
+## Phase 3 — FE foundation và vertical slice
+
+### Component nền
+
+- Workspace context.
+- Permission guard.
+- Metadata-driven form/table/filter.
+- Workflow stepper.
+- Error summary.
+- Audit timeline.
+- Loading/empty/error/offline state.
+
+### Thứ tự vertical slice
+
+1. Catalog/product.
+2. Party/customer.
+3. Pricing.
+4. Order.
+5. Inventory.
+6. Field force.
+7. CRM.
+8. Reporting.
+
+## Phase 4 — QA, UAT và rollout
+
+- Browser E2E.
+- RBAC/security.
+- Multi-company isolation.
+- Multi-industry schema.
+- Visual regression.
+- Mobile backward compatibility.
+- UAT theo persona.
+
+## Báo cáo phase
+
+Mỗi báo cáo phải ghi: thay đổi, file/API ảnh hưởng, test, kết quả, defect còn lại, rủi ro, quyết định cần PO và phase tiếp theo.
