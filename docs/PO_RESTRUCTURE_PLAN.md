@@ -52,7 +52,9 @@ YourDMS phải chạy ổn định cho nhiều công ty, nhiều ngành nghề v
 - Phase 0: hoàn tất baseline, skills và tài liệu nền. Xem [PHASE_0_BASELINE.md](./PHASE_0_BASELINE.md).
 - Phase 1: hoàn tất fail-closed context/phân quyền.
 - Phase 1.1: hoàn tất cô lập render ở app shell (84/84 test pass, server chạy được).
-- Phase 1.2a/1.2b/1.2c: hoàn tất hủy request ở tầng mạng, thông báo đổi công ty sau khi tải xong, chặn màn hình cũ ghi vào màn hình mới, lượt tải theo màn hình, dừng render khi tải lại context lỗi (103/103 test pass). Còn mở: contract group data scope cần backend xác nhận; object state riêng theo màn hình chuyển vào Phase 3. Xem [PHASE_1_CONTEXT_SECURITY.md](./PHASE_1_CONTEXT_SECURITY.md).
+- Phase 1.2a/1.2b/1.2c: hoàn tất hủy request ở tầng mạng, thông báo đổi công ty sau khi tải xong, chặn màn hình cũ ghi vào màn hình mới, lượt tải theo màn hình, dừng render khi tải lại context lỗi (103/103 test pass). Còn mở: object state riêng theo màn hình chuyển vào Phase 3.
+- Contract group data scope: đã đối chiếu backend (chỉ đọc), còn 3 quyết định cần chốt trước khi sửa BE/FE — xem mục "Contract group data scope" trong [PHASE_1_CONTEXT_SECURITY.md](./PHASE_1_CONTEXT_SECURITY.md).
+- **Phase tiếp theo: Phase 2.** Bắt đầu bằng thiết kế (BA) trước khi sửa BE: chọn 3 industry profile đầu tiên và entity làm trước (đề xuất Product và Party/điểm bán). Hiện BE chỉ có trường `Industry` dạng chuỗi trong `Domain/Entities.cs`, chưa có custom field/schema. Xem [PHASE_1_CONTEXT_SECURITY.md](./PHASE_1_CONTEXT_SECURITY.md).
 
 ## Phase 2 — Master data đa ngành
 

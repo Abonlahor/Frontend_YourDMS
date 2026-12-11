@@ -109,4 +109,5 @@ Các lệnh dưới đây do **người dùng gõ** trong khung chat; Claude kh�
 - Render trang luôn đi qua `mountPageView()` trong `core.js`; không ghi trực tiếp `#page-content.innerHTML`.
 - Trong `views-*.js`, sau mỗi `await` trên đường tải dữ liệu (mở form, tải chi tiết) phải có `if (!isViewActive(content)) return;` trước khi ghi DOM, gắn sự kiện, mở modal hoặc cập nhật `state`. Hàm `load*` mở lượt tải ở dòng đầu bằng `const loadTicket = beginViewLoad(content, "<tên loader>");`, truyền `{ signal: loadTicket.signal }` cho GET và kiểm tra `if (!loadTicket.isCurrent()) return;` sau `await`. Test `tests/view-stale-write-guard.test.js` chặn loader thiếu các bước này.
 - Tải lại context sau thao tác quản trị dùng `reloadWorkspaceContext()` và dừng render khi nhận `false`; không gọi trần `await loadCompaniesAndSettings();`.
-- Việc còn mở sau Phase 1.2 (contract group data scope với backend; state riêng theo màn hình chuyển sang Phase 3): xem `docs/PHASE_1_CONTEXT_SECURITY.md`.
+- Việc còn mở sau Phase 1.2 (3 quyết định group data scope; state riêng theo màn hình chuyển sang Phase 3): xem `docs/PHASE_1_CONTEXT_SECURITY.md`.
+- **Phase hiện tại: Phase 2 (chưa bắt đầu)** — xem mục "Trạng thái hiện tại" trong `docs/PO_RESTRUCTURE_PLAN.md`. Mỗi phase làm trong một luồng chat riêng; xong phase thì commit, push và dừng.
