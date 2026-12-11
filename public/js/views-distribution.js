@@ -8,6 +8,8 @@ import {
   applyApiFieldErrors, bindChannelTargets, clearFieldErrors, customFieldColumns, customFieldDetailHtml, customFieldInputsHtml, isStandardFieldVisible,
   readCustomFieldValues, renderDataTable, selectOptionsHtml, showFieldErrors, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions
 } from "./ui-table.js";
+import { bindCustomFieldFilterBar, customFieldFilterBarHtml, showLoadError } from "./ui-table.js";
+import { customFieldFilterEntries, toServerSortKey } from "./view-state.js";
 import { bindDataTransferToolbar, dataTransferButtonsHtml } from "./data-transfer.js";
 
 export async function renderDistributionPage(pageId, content) {
@@ -950,7 +952,11 @@ async function renderOutlets(content) {
       if (state.tab === "official") params.set("approvalStatus", "Approved");
       if (ch && state.tab === "official") params.set("channel", ch);
       if (state.search) params.set("search", state.search);
-      if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
+      if (state.sortBy) { params.set("sortBy", toServerSortKey(state.sortBy)); params.set("sortDir", state.sortDir); }
+      // Phase 3a: lọc theo trường tùy chỉnh phía server (danh sách chính thức). State riêng của màn hình chuyển ở slice Điểm bán.
+      if (state.tab === "official") {
+        for (const [key, value] of customFieldFilterEntries(state.filters?.customFields)) params.set(key, value);
+      }
       const endpoint = withDeletedQuery(state.tab === "drafts" ? `/api/dms/outlets/drafts?${params}` : `/api/dms/outlets?${params}`);
       const [res, schema] = await Promise.all([api(endpoint, { signal: loadTicket.signal }), schemaPromise]);
       if (!loadTicket.isCurrent()) return;
@@ -978,7 +984,7 @@ async function renderOutlets(content) {
         onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; load(); },
         onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
         onSortChange: () => { state.pageNumber = 1; load(); },
-        toolbarHtml: `${state.tab === "official" && showChannel ? `<select id="out-ch" class="filter-control"><option value="">Tất cả kênh</option><option value="GT" ${ch === "GT" ? "selected" : ""}>GT</option><option value="MT" ${ch === "MT" ? "selected" : ""}>MT</option></select>` : ""}${dataTransferButtonsHtml("outlets")}`,
+        toolbarHtml: `${state.tab === "official" && showChannel ? `<select id="out-ch" class="filter-control"><option value="">Tất cả kênh</option><option value="GT" ${ch === "GT" ? "selected" : ""}>GT</option><option value="MT" ${ch === "MT" ? "selected" : ""}>MT</option></select>` : ""}${state.tab === "official" ? customFieldFilterBarHtml(outletSchema, state.filters?.customFields) : ""}${dataTransferButtonsHtml("outlets")}`,
         columns: [
           ["code", "Mã"], ["name", "Tên điểm bán"],
           ...(showChannel ? [["channel", "Kênh"]] : []),
@@ -995,7 +1001,11 @@ async function renderOutlets(content) {
       draw();
       bindDataTransferToolbar(region, "outlets", { onImported: load });
       $("#out-ch")?.addEventListener("change", (e) => { state.filters = { ...state.filters, channel: e.target.value }; state.pageNumber = 1; load(); });
-    } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+      bindCustomFieldFilterBar(region, (customFields) => { state.filters = { ...state.filters, customFields }; state.pageNumber = 1; load(); });
+    } catch (e) {
+      if (!loadTicket.isCurrent()) return;
+      showLoadError(region, e, load);
+    }
   }
 
   async function openOutletForm(isDraft, row = null) {

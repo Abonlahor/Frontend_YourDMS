@@ -9,8 +9,9 @@ import { bindLogoPicker, isSafeLogoUrl, renderCompanyLogoBox, renderLogoPickerHt
 import {
   applyApiFieldErrors, clearFieldErrors, currencyOptionsHtml, customFieldColumns, customFieldDetailHtml, customFieldInputsHtml, formatFieldLabel,
   hasSchemaCapability, isStandardFieldVisible, readCustomFieldValues, renderDataTable, selectOptionsHtml, showFieldErrors, showRecordDetailsModal,
-  staticOptionsHtml, trashFilterOptions
+  staticOptionsHtml, trashFilterOptions, bindCustomFieldFilterBar, customFieldFilterBarHtml, showErrorSummary, showLoadError
 } from "./ui-table.js";
+import { buildListQuery, getViewState, normalizePageSize } from "./view-state.js";
 
 export async function renderCommercePage(pageId, content) {
   if (["products", "product-attributes", "prices"].includes(pageId)) return renderProductsAndPrices(content, pageId);
@@ -140,7 +141,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
       ? `<div class="table-panel" style="margin-bottom:14px">
           <div id="var-action-bar" class="table-action-bar">
             <div class="action-bar-info"><span class="action-bar-hint">${escapeHtml(t("Tích chọn 1 hoặc nhiều biến thể để xóa"))}</span></div>
-            <div class="action-bar-buttons"><button type="button" class="text-button button-danger" id="btn-var-del-selected" disabled>${escapeHtml(t("Xóa đã chọn"))}</button></div>
+            <div class="action-bar-buttons"><button type="button" class="text-button button-danger" id="btn-var-del-selected" data-write-action data-perm="products:delete" disabled>${escapeHtml(t("Xóa đã chọn"))}</button></div>
           </div>
           <div class="table-wrap"><table><thead><tr><th class="col-select"><input type="checkbox" id="var-select-all" class="table-checkbox" aria-label="Chọn tất cả"></th><th>SKU</th><th>${escapeHtml(t("Tên biến thể"))}</th><th>${escapeHtml(t("Thuộc tính"))}</th><th>${escapeHtml(t("Giá niêm yết"))}</th></tr></thead><tbody>
             ${existingVariants.map((v) => `<tr data-row-id="${escapeHtml(v.id)}">
@@ -260,31 +261,30 @@ async function renderProductsAndPrices(content, pageId = "products") {
   }
 
   if (state.tab === "products") {
-    state.filters.prodKind = state.filters.prodKind || "all";
+    // Phase 3a: trang, tìm kiếm, sắp xếp, bộ lọc và dữ liệu thuộc state riêng của màn hình Sản phẩm.
+    const view = getViewState("products", { filters: { kind: "all", customFields: {} } });
     // Schema trường theo ngành (Phase 2). Bảng vẫn hiển thị trường chuẩn khi chưa tải được schema; form thì không mở.
     let productSchema = null;
     const load = async () => {
       const loadTicket = beginViewLoad(content, "load");
       try {
-        const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
-        if (state.search) params.set("search", state.search);
-        if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
+        const params = buildListQuery(view);
         const [res, schema] = await Promise.all([
-          api(withDeletedQuery(`/api/dms/products?${params}`), { signal: loadTicket.signal }),
+          api(withDeletedQuery(`/api/dms/products?${params}`, Boolean(view.filters.showDeleted)), { signal: loadTicket.signal }),
           loadMasterDataSchema("product", { signal: loadTicket.signal }).catch(() => null)
         ]);
         if (!loadTicket.isCurrent()) return;
         productSchema = schema;
         if (res && Array.isArray(res.items)) {
-          state.pageData = res.items;
-          state.totalCount = res.total ?? res.items.length;
+          view.rows = res.items;
+          view.total = res.total ?? res.items.length;
         } else {
-          state.pageData = normalizeArray(res);
-          state.totalCount = state.pageData.length;
+          view.rows = normalizeArray(res);
+          view.total = view.rows.length;
         }
         const draw = () => {
-          const kind = state.filters.prodKind || "all";
-          const kindFiltered = state.pageData.filter((r) => {
+          const kind = view.filters.kind || "all";
+          const kindFiltered = view.rows.filter((r) => {
             if (kind === "simple") return !r.isVariantTemplate && !r.parentProductId && !r.isCombo;
             if (kind === "template") return Boolean(r.isVariantTemplate);
             if (kind === "variant") return Boolean(r.parentProductId);
@@ -301,16 +301,20 @@ async function renderProductsAndPrices(content, pageId = "products") {
 
           renderDataTable(region, {
             rows: kindFiltered,
-            search: state.search,
+            viewState: view,
+            search: view.search,
             paginated: true,
-            pageNumber: state.pageNumber,
-            pageSize: state.pageSize,
-            total: state.totalCount,
-            onPageChange: (p) => { state.pageNumber = p; load(); },
-            onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; load(); },
-            onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
-            onSortChange: () => { state.pageNumber = 1; load(); },
-            toolbarHtml: kindFilterHtml,
+            pageNumber: view.pageNumber,
+            pageSize: view.pageSize,
+            total: view.total,
+            onPageChange: (p) => { view.pageNumber = p; load(); },
+            onPageSizeChange: (n) => { view.pageSize = normalizePageSize(n); view.pageNumber = 1; load(); },
+            onServerSearch: (v) => { view.search = v; view.pageNumber = 1; load(); },
+            onSortChange: () => { view.pageNumber = 1; load(); },
+            toolbarHtml: `${kindFilterHtml}${customFieldFilterBarHtml(productSchema, view.filters.customFields)}`,
+            emptyText: view.filters.customFields && Object.keys(view.filters.customFields).length
+              ? "Không có sản phẩm khớp bộ lọc. Bạn có thể xóa bộ lọc để xem toàn bộ danh mục."
+              : undefined,
             columns: [
               ["imageUrl", "Ảnh", (r) => isSafeLogoUrl(r.imageUrl) ? `<img src="${escapeHtml(r.imageUrl)}" alt="${escapeHtml(r.name)}" class="company-logo-sm" style="border-radius:4px;object-fit:cover">` : `<span class="company-logo-sm company-logo-initials">${escapeHtml((r.name || r.sku || "?").slice(0, 2).toUpperCase())}</span>`],
               ["sku", "SKU"], ["name", "Tên sản phẩm"],
@@ -330,12 +334,20 @@ async function renderProductsAndPrices(content, pageId = "products") {
               { id: "delete", label: "Xóa", danger: true }
             ],
             bulkDeleteUrl: "/api/dms/products",
-            ...trashFilterOptions("products", load)
+            ...trashFilterOptions("products", load, "", view)
           });
-          $("#prod-kind")?.addEventListener("change", (e) => { state.filters.prodKind = e.target.value; draw(); });
+          $("#prod-kind")?.addEventListener("change", (e) => { view.filters.kind = e.target.value; draw(); });
+          bindCustomFieldFilterBar(region, (customFields) => {
+            view.filters = { ...view.filters, customFields };
+            view.pageNumber = 1;
+            load();
+          });
         };
         draw();
-      } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+      } catch (e) {
+        if (!loadTicket.isCurrent()) return;
+        showLoadError(region, e, load);
+      }
     };
 
     async function openComboItemsModal(comboRow, onSaved) {
@@ -397,7 +409,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
       const customFieldsHtml = customFieldInputsHtml(schema, row?.customFields);
       const isChildVariant = Boolean(row?.parentProductId);
       const isComboInitial = Boolean(row?.isCombo);
-      const leafSkus = (state.pageData || []).filter((p) => !p.isVariantTemplate && !p.isCombo && String(p.id) !== String(row?.id || ""));
+      const leafSkus = (view.rows || []).filter((p) => !p.isVariantTemplate && !p.isCombo && String(p.id) !== String(row?.id || ""));
       const attrsSummary = Object.entries(parseVariantAttributes(row?.variantAttributesJson)).map(([k, v]) => `${k}: ${v}`).join(" · ");
       showModal(isEdit ? "Cập nhật sản phẩm" : "Thêm sản phẩm", isEdit ? "Cập nhật thông tin và ảnh SKU trong danh mục công ty." : "Tạo sản phẩm đơn, sản phẩm gốc có biến thể hoặc sản phẩm combo.", `<form id="prod-form"><div class="form-grid">
         <div class="field full" id="prod-img-picker">
@@ -478,7 +490,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
         $("#modal-error").textContent = "";
         const customFieldInput = readCustomFieldValues(f, schema);
         if (showFieldErrors(f, customFieldInput.errors)) {
-          $("#modal-error").textContent = t("Vui lòng kiểm tra các trường được đánh dấu.");
+          showErrorSummary(f, customFieldInput.errors);
           return;
         }
         const isCombo = !isChildVariant && Boolean(f.isCombo?.checked);
@@ -520,7 +532,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
           }
         }
         catch (e) {
-          $("#modal-error").textContent = applyApiFieldErrors(f, e) ? t("Vui lòng kiểm tra các trường được đánh dấu.") : e.message;
+          // Lỗi theo trường gắn tại field và liệt kê trong khối tóm tắt; dữ liệu đã nhập được giữ nguyên.
+          if (applyApiFieldErrors(f, e)) showErrorSummary(f, e.data.errors);
+          else showErrorSummary(f, {}, e.message);
         }
       });
     }
@@ -528,8 +542,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
     region.addEventListener("click", async (ev) => {
       const btnEl = ev.target.closest("[data-row-action]");
       if (!btnEl) return;
-      const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
-      if (btnEl.dataset.rowAction === "detail" && row) return showRecordDetailsModal(row, "Chi tiết sản phẩm", "DmsProduct", customFieldDetailHtml(productSchema, row.customFields), { onEdit: () => openProductForm(row) });
+      const row = view.rows.find((x) => String(x.id) === String(btnEl.dataset.id));
+      if (btnEl.dataset.rowAction === "detail" && row) return showRecordDetailsModal(row, "Chi tiết sản phẩm", "DmsProduct", customFieldDetailHtml(productSchema, row.customFields), { onEdit: () => openProductForm(row), permResource: "products" });
       if (btnEl.dataset.rowAction === "variants" && row) return openVariantsModal(row, load);
       if (btnEl.dataset.rowAction === "combo-items" && row) return openComboItemsModal(row, load);
       if (btnEl.dataset.rowAction === "edit" && row) return openProductForm(row);
@@ -771,6 +785,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
     });
     await loadUomAndConversions();
   } else {
+    // Phase 3a: bộ lọc bảng giá thuộc state riêng của màn hình, không dùng chung với màn Đơn hàng và không mang sang công ty khác.
+    const priceView = getViewState("prices", { filters: { orderType: "SellOut", regionId: "", areaId: "", previewDistributorId: "" } });
     const [dists, territories] = await Promise.all([
       api("/api/dms/distributors").then(normalizeArray).catch(() => []),
       api("/api/dms/territories").then(normalizeArray).catch(() => [])
@@ -780,15 +796,15 @@ async function renderProductsAndPrices(content, pageId = "products") {
     const areas = territories.filter((x) => String(x.level || "").toLowerCase() === "miền");
     const getFilteredAreas = (regId) => (regId ? areas.filter((a) => String(a.parentId || "") === String(regId)) : areas);
     const drawPrices = () => {
-      const visibleAreas = getFilteredAreas(state.priceRegionId);
-      const isPreviewingDist = Boolean(state.pricePreviewDistId);
+      const visibleAreas = getFilteredAreas(priceView.filters.regionId);
+      const isPreviewingDist = Boolean(priceView.filters.previewDistributorId);
       renderDataTable(region, {
-        rows: state.pageData, search: state.search, permissionKey: "prices",
-        onSearch: (v, cb) => { state.search = v; drawPrices(); cb(); },
-        toolbarHtml: `<select id="pr-type" class="filter-control"><option value="SellOut" ${state.selectedOrderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${state.selectedOrderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select>
-          <select id="pr-region" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Vùng</option>${selectOptionsHtml(regions, state.priceRegionId || "", null)}</select>
-          <select id="pr-area" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Miền</option>${selectOptionsHtml(visibleAreas, state.priceAreaId || "", null)}</select>
-          <select id="pr-dist" class="filter-control" title="Xem nhanh đơn giá hiệu lực thực tế theo NPP"><option value="">-- Theo cấu hình Vùng / Miền --</option>${selectOptionsHtml(dists, state.pricePreviewDistId || "", null)}</select>
+        rows: priceView.rows, search: priceView.search, permResource: "prices", viewState: priceView,
+        onSearch: (v, cb) => { priceView.search = v; drawPrices(); cb(); },
+        toolbarHtml: `<select id="pr-type" class="filter-control"><option value="SellOut" ${priceView.filters.orderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${priceView.filters.orderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select>
+          <select id="pr-region" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Vùng</option>${selectOptionsHtml(regions, priceView.filters.regionId || "", null)}</select>
+          <select id="pr-area" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Miền</option>${selectOptionsHtml(visibleAreas, priceView.filters.areaId || "", null)}</select>
+          <select id="pr-dist" class="filter-control" title="Xem nhanh đơn giá hiệu lực thực tế theo NPP"><option value="">-- Theo cấu hình Vùng / Miền --</option>${selectOptionsHtml(dists, priceView.filters.previewDistributorId || "", null)}</select>
           ${dataTransferButtonsHtml("prices")}`,
         columns: [
           ["sku", "SKU"],
@@ -806,40 +822,43 @@ async function renderProductsAndPrices(content, pageId = "products") {
         ],
         actions: isPreviewingDist ? [] : [{ id: "delete", label: "Xóa", danger: true }]
       });
-      const exportParams = new URLSearchParams({ orderType: state.selectedOrderType || "SellOut" });
-      if (state.pricePreviewDistId) exportParams.set("distributorId", state.pricePreviewDistId);
+      const exportParams = new URLSearchParams({ orderType: priceView.filters.orderType || "SellOut" });
+      if (priceView.filters.previewDistributorId) exportParams.set("distributorId", priceView.filters.previewDistributorId);
       else {
-        if (state.priceRegionId) exportParams.set("regionId", state.priceRegionId);
-        if (state.priceAreaId) exportParams.set("areaId", state.priceAreaId);
+        if (priceView.filters.regionId) exportParams.set("regionId", priceView.filters.regionId);
+        if (priceView.filters.areaId) exportParams.set("areaId", priceView.filters.areaId);
       }
       bindDataTransferToolbar(region, "prices", { onImported: loadPrices, exportQuery: exportParams.toString() });
-      $("#pr-type")?.addEventListener("change", (e) => { state.selectedOrderType = e.target.value; loadPrices(); });
+      $("#pr-type")?.addEventListener("change", (e) => { priceView.filters.orderType = e.target.value; loadPrices(); });
       $("#pr-region")?.addEventListener("change", (e) => {
-        state.priceRegionId = e.target.value;
-        if (state.priceAreaId && !getFilteredAreas(state.priceRegionId).some((a) => String(a.id) === String(state.priceAreaId))) {
-          state.priceAreaId = "";
+        priceView.filters.regionId = e.target.value;
+        if (priceView.filters.areaId && !getFilteredAreas(priceView.filters.regionId).some((a) => String(a.id) === String(priceView.filters.areaId))) {
+          priceView.filters.areaId = "";
         }
         loadPrices();
       });
-      $("#pr-area")?.addEventListener("change", (e) => { state.priceAreaId = e.target.value; loadPrices(); });
-      $("#pr-dist")?.addEventListener("change", (e) => { state.pricePreviewDistId = e.target.value; loadPrices(); });
+      $("#pr-area")?.addEventListener("change", (e) => { priceView.filters.areaId = e.target.value; loadPrices(); });
+      $("#pr-dist")?.addEventListener("change", (e) => { priceView.filters.previewDistributorId = e.target.value; loadPrices(); });
     };
 
     const loadPrices = async () => {
       const loadTicket = beginViewLoad(content, "loadPrices");
       try {
-        const params = new URLSearchParams({ orderType: state.selectedOrderType || "SellOut" });
-        if (state.pricePreviewDistId) {
-          params.set("distributorId", state.pricePreviewDistId);
+        const params = new URLSearchParams({ orderType: priceView.filters.orderType || "SellOut" });
+        if (priceView.filters.previewDistributorId) {
+          params.set("distributorId", priceView.filters.previewDistributorId);
         } else {
-          if (state.priceRegionId) params.set("regionId", state.priceRegionId);
-          if (state.priceAreaId) params.set("areaId", state.priceAreaId);
+          if (priceView.filters.regionId) params.set("regionId", priceView.filters.regionId);
+          if (priceView.filters.areaId) params.set("areaId", priceView.filters.areaId);
         }
         const rows = normalizeArray(await api(`/api/dms/prices?${params.toString()}`, { signal: loadTicket.signal }));
         if (!loadTicket.isCurrent()) return;
-        state.pageData = rows;
+        priceView.rows = rows;
         drawPrices();
-      } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+      } catch (e) {
+        if (!loadTicket.isCurrent()) return;
+        showLoadError(region, e, loadPrices);
+      }
     };
 
     region.addEventListener("click", async (ev) => {
@@ -857,7 +876,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
       const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false").catch(() => []));
       if (!isViewActive(content)) return;
       const nowIso = new Date().toISOString().slice(0, 16);
-      const initRegionId = state.priceRegionId || "";
+      const initRegionId = priceView.filters.regionId || "";
       const initAreaList = getFilteredAreas(initRegionId);
       const skuRowsHtml = prods.map((p) => `
         <tr data-pf-row="${escapeHtml(p.id)}" data-pf-search="${escapeHtml(`${p.sku || ""} ${p.name || ""}`.toLowerCase())}">
@@ -869,8 +888,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
 
       showModal("Thiết lập bảng giá", "Chọn Vùng và/hoặc Miền áp dụng (để trống = Tất cả), sau đó tích chọn 1 hoặc nhiều SKU bên dưới. Khi lên đơn sẽ ưu tiên Miền → Vùng → Tất cả.", `<form id="price-form"><div class="form-grid">
         <label class="field">Vùng (để trống = Tất cả Vùng)<select name="regionTerritoryId" id="pf-region"><option value="">-- Tất cả Vùng (áp dụng toàn hệ thống) --</option>${selectOptionsHtml(regions, initRegionId, null)}</select></label>
-        <label class="field">Miền (để trống = Toàn Vùng / Tất cả)<select name="areaTerritoryId" id="pf-area"><option value="">-- Tất cả Miền --</option>${selectOptionsHtml(initAreaList, state.priceAreaId || "", null)}</select></label>
-        <label class="field">Loại đơn *<select name="orderType"><option value="SellOut" ${state.selectedOrderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${state.selectedOrderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select></label>
+        <label class="field">Miền (để trống = Toàn Vùng / Tất cả)<select name="areaTerritoryId" id="pf-area"><option value="">-- Tất cả Miền --</option>${selectOptionsHtml(initAreaList, priceView.filters.areaId || "", null)}</select></label>
+        <label class="field">Loại đơn *<select name="orderType"><option value="SellOut" ${priceView.filters.orderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${priceView.filters.orderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select></label>
         <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml()}</select></label>
         <label class="field">Hiệu lực từ *<input name="effectiveFrom" type="datetime-local" value="${nowIso}" required></label>
         <label class="field">Hiệu lực đến<input name="effectiveTo" type="datetime-local"></label>

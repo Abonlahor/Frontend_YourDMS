@@ -1,6 +1,7 @@
 import { applyCachedCompanyTheme, applyCompanyLogoDisplays, applyCompanyThemeFromSettings } from "./theme.js";
 import { getLocale, t } from "./i18n.js";
 import { enhanceFieldTooltips, initFieldTooltipObserver } from "./field-tooltips.js";
+import { applyPermissionGuard } from "./permission-guard.js";
 export { enhanceFieldTooltips, initFieldTooltipObserver };
 
 export const state = {
@@ -282,6 +283,17 @@ function createAbortError() {
 }
 
 /** Kiểm tra lỗi có phải do request bị hủy (người dùng chuyển trang hoặc đổi công ty) hay không. */
+/** Lỗi mất kết nối tới máy chủ (fetch không nhận được phản hồi); màn hình hiển thị trạng thái "mất kết nối". */
+function createNetworkError() {
+  const error = new Error(t("Không thể kết nối máy chủ. Kiểm tra kết nối mạng hoặc API_BASE_URL."));
+  error.isNetworkError = true;
+  return error;
+}
+
+export function isNetworkError(error) {
+  return Boolean(error?.isNetworkError);
+}
+
 export function isAbortError(error) {
   return Boolean(error && (error.aborted === true || error.name === "AbortError"));
 }
@@ -323,7 +335,7 @@ export async function api(path, options = {}) {
     });
   } catch (error) {
     if (signal?.aborted || isAbortError(error)) throw createAbortError();
-    throw new Error(t("Không thể kết nối máy chủ. Kiểm tra kết nối mạng hoặc API_BASE_URL."));
+    throw createNetworkError();
   }
 
   let text = "";
@@ -331,7 +343,7 @@ export async function api(path, options = {}) {
     text = response.status === 204 ? "" : await response.text();
   } catch (error) {
     if (signal?.aborted || isAbortError(error)) throw createAbortError();
-    throw new Error(t("Không thể kết nối máy chủ. Kiểm tra kết nối mạng hoặc API_BASE_URL."));
+    throw createNetworkError();
   }
   if (signal?.aborted) throw createAbortError();
   let data = null;
@@ -389,6 +401,8 @@ export function showModal(title, note, body, wide = false) {
       headerSlot.appendChild(actions);
     }
   }
+  // Phase 3a: gỡ nút không đủ quyền và chuyển form sang chỉ xem ở chế độ tập đoàn.
+  applyPermissionGuard(modalRoot);
   enhanceFieldTooltips(modalRoot);
   initFieldTooltipObserver();
 }
@@ -455,7 +469,8 @@ export function hasPermission(resource, action = "view") {
     }
     return false;
   }
-  return act !== "restore";
+  // Fail-closed (Phase 3a): chưa có ma trận quyền thì chặn mọi hành động ghi; quyền xem giữ hành vi cũ.
+  return !GROUP_BLOCKED_ACTIONS.includes(act);
 }
 
 export function hasSellOutStepPermission(step, action = "approve") {

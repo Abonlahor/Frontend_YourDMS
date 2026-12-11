@@ -11,6 +11,8 @@ import { renderCrmOrAdminPage } from "./js/views-crm-admin.js";
 import { renderAutomationPage } from "./js/views-automation.js";
 import { renderDynamicReportsPage } from "./js/views-dynamic-reports.js";
 import { renderDynamicMenuPage } from "./js/views-dynamic-menu.js";
+import { applyPermissionGuard } from "./js/permission-guard.js";
+import { resetViewStates } from "./js/view-state.js";
 import {
   collectDynamicPageCommands,
   collectDynamicReportCommands,
@@ -213,6 +215,8 @@ function setPage(id) {
   state.sortDir = "asc";
   state.status = "";
   state.filters = {};
+  // Mở trang mới luôn bắt đầu từ trang 1, ô tìm kiếm và bộ lọc trống (cả state riêng theo màn hình).
+  resetViewStates();
   state.tab = id === "prices" ? "prices" : id === "product-attributes" ? "attributes" : id === "visit-plans" ? "plans" : "";
   if (id === "territories") state.territoryTab = "Vùng";
   renderNavigation();
@@ -232,6 +236,9 @@ async function renderPage() {
     // Màn hình cũ bị hủy khi người dùng chuyển trang: bỏ qua, không phát sinh lỗi chưa xử lý.
     if (isAbortError(error) || !isViewActive(content)) return undefined;
     throw error;
+  } finally {
+    // Phase 3a: gỡ nút khai báo data-perm/data-write-action không đủ quyền (form trên trang không bị khóa).
+    if (isViewActive(content)) applyPermissionGuard(content, { lockForms: false });
   }
 }
 
@@ -385,6 +392,7 @@ document.addEventListener("click", async (event) => {
     state.search = "";
     state.filters = { ...state.filters, showDeleted: false };
     state.pageNumber = 1;
+    resetViewStates();
     renderPage();
     return;
   }
@@ -446,6 +454,7 @@ document.addEventListener("click", async (event) => {
     state.activeNavContext = null;
     state.openNavGroup = "";
     state.openSubmenus = new Set();
+    resetViewStates();
     if ($("#topbar-cmd-search")) $("#topbar-cmd-search").value = "";
     if ($("#nav-search")) $("#nav-search").value = "";
     localStorage.removeItem("yourdms_access_token");

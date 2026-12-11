@@ -1,4 +1,4 @@
-import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state, toast, hasPermission, isAdminUser, isGroupContext, getCompanyNameById } from "./core.js";
+import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state, toast, hasPermission, isAdminUser, isGroupContext, getCompanyNameById, isAbortError, isNetworkError } from "./core.js";
 import { t } from "./i18n.js";
 
 export function bindChannelTargets(channelEl, {
@@ -233,7 +233,10 @@ function isActionAllowedByPermission(actId, permKey) {
   if (isGroupContext() && [...DELETE_ACTION_IDS, ...UPDATE_ACTION_IDS, ...APPROVE_ACTION_IDS].includes(actId)) return false;
   if (!permKey || isAdminUser()) return true;
   const perms = state.user?.permissions || state.permissions;
-  if (!perms || typeof perms !== "object") return true;
+  // Fail-closed (Phase 3a): chưa có ma trận quyền thì ẩn thao tác ghi; thao tác xem/xuất giữ hành vi cũ.
+  if (!perms || typeof perms !== "object") {
+    return ![...DELETE_ACTION_IDS, ...UPDATE_ACTION_IDS, ...APPROVE_ACTION_IDS].includes(actId);
+  }
   if (DELETE_ACTION_IDS.includes(actId)) {
     return hasPermission(permKey, "delete");
   }
@@ -254,14 +257,19 @@ const DEFAULT_TRASH_COLUMNS = [
   ["deletedBy", "Người xóa"]
 ];
 
-export function trashFilterOptions(trashResource, onRefresh, permResource = "") {
+/**
+ * Tùy chọn thùng rác cho bảng. Truyền `view` (state riêng theo màn hình, Phase 3a) để lưu cờ "Đã xóa"
+ * vào màn hình đó thay vì `state.filters` dùng chung.
+ */
+export function trashFilterOptions(trashResource, onRefresh, permResource = "", view = null) {
+  const target = view || state;
   return {
     trashResource,
     permResource,
-    showDeleted: Boolean(state.filters?.showDeleted),
+    showDeleted: Boolean(target.filters?.showDeleted),
     onToggleDeleted: (isDel) => {
-      state.filters = { ...state.filters, showDeleted: Boolean(isDel) };
-      state.pageNumber = 1;
+      target.filters = { ...target.filters, showDeleted: Boolean(isDel) };
+      target.pageNumber = 1;
       onRefresh();
     },
     onRefresh
@@ -290,8 +298,9 @@ export function renderDataTable(region, opts = {}) {
     search = "",
     onSearch = null,
     onServerSearch = null,
-    sortBy = state.sortBy || "",
-    sortDir = state.sortDir || "asc",
+    viewState = null,
+    sortBy = (viewState || state).sortBy || "",
+    sortDir = (viewState || state).sortDir || "asc",
     onSortChange = null,
     toolbarHtml = "",
     paginated = false,
@@ -757,8 +766,9 @@ export function renderDataTable(region, opts = {}) {
       const colKey = th.dataset.sortKey;
       const isSame = String(sortBy || "").toLowerCase() === String(colKey).toLowerCase();
       const nextDir = isSame && String(sortDir).toLowerCase() === "asc" ? "desc" : "asc";
-      state.sortBy = colKey;
-      state.sortDir = nextDir;
+      const sortTarget = viewState || state;
+      sortTarget.sortBy = colKey;
+      sortTarget.sortDir = nextDir;
       if (onSortChange) {
         onSortChange(colKey, nextDir);
       } else {
@@ -1231,7 +1241,7 @@ export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi"
     ? `<button class="button" type="button" id="btn-load-audit-log">${escapeHtml(t("Xem lịch sử thay đổi"))}</button>`
     : "";
   const editBtn = canEdit
-    ? `<button class="button button-primary" type="button" id="btn-detail-edit">${escapeHtml(t("Chỉnh sửa"))}</button>`
+    ? `<button class="button button-primary" type="button" id="btn-detail-edit" data-write-action${options?.permResource ? ` data-perm="${escapeHtml(`${options.permResource}:update`)}"` : ""}>${escapeHtml(t("Chỉnh sửa"))}</button>`
     : "";
   const logContainer = hasAudit ? `<div id="detail-audit-log"></div>` : "";
   const heroHtml = buildDetailHeroHtml(row, title);
@@ -1245,6 +1255,7 @@ export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi"
   );
 
   if (canEdit) {
+    // Nút có thể đã bị permission guard gỡ (thiếu quyền sửa hoặc đang ở chế độ tập đoàn).
     $("#btn-detail-edit")?.addEventListener("click", () => options.onEdit(row));
   }
   if (hasAudit) {
@@ -1414,4 +1425,187 @@ export function customFieldDetailHtml(schema, values = {}) {
   const current = values && typeof values === "object" ? values : {};
   const items = defs.map((def) => `<div class="detail-item"><small>${escapeHtml(t(def.label || def.key))}</small><strong>${escapeHtml(formatCustomFieldValue(def, current[def.key]))}</strong></div>`).join("");
   return `<div class="form-section-head"><strong>${escapeHtml(t("Thông tin theo ngành"))}</strong></div><div class="detail-grid">${items}</div>`;
+}
+
+// ===== Phase 3a: khung trạng thái, tóm tắt lỗi form và bộ lọc theo trường tùy chỉnh dùng chung =====
+
+const STATE_PANEL_DEFAULTS = {
+  loading: { title: "Đang tải dữ liệu...", message: "" },
+  empty: { title: "Chưa có dữ liệu", message: "Chưa có bản ghi phù hợp. Bạn có thể đổi bộ lọc hoặc tạo bản ghi mới." },
+  error: { title: "Không tải được dữ liệu", message: "" },
+  offline: { title: "Mất kết nối máy chủ", message: "Kiểm tra kết nối mạng rồi thử lại. Dữ liệu đang nhập (nếu có) vẫn được giữ." }
+};
+
+/**
+ * HTML khung trạng thái dùng chung: loading, empty, error, offline.
+ * Nút "Thử lại" (`data-state-retry`) hiện khi `retry` = true; gắn sự kiện bằng `showStatePanel`.
+ */
+export function statePanelHtml(kind = "loading", { title = "", message = "", retry = false } = {}) {
+  const preset = STATE_PANEL_DEFAULTS[kind] || STATE_PANEL_DEFAULTS.error;
+  const heading = t(title || preset.title);
+  const detail = message || preset.message ? t(message || preset.message) : "";
+  const role = kind === "error" || kind === "offline" ? "alert" : "status";
+  const retryHtml = retry ? `<button type="button" class="button button-small" data-state-retry>${escapeHtml(t("Thử lại"))}</button>` : "";
+  const spinner = kind === "loading" ? `<span class="state-panel-spinner" aria-hidden="true"></span>` : "";
+  return `<div class="table-panel"><div class="state-panel state-panel-${escapeHtml(kind)}" role="${role}" data-state-panel="${escapeHtml(kind)}">${spinner}<strong>${escapeHtml(heading)}</strong>${detail ? `<span>${escapeHtml(detail)}</span>` : ""}${retryHtml}</div></div>`;
+}
+
+/** Ghi khung trạng thái vào vùng và gắn nút "Thử lại". */
+export function showStatePanel(region, kind, { title = "", message = "", onRetry = null } = {}) {
+  if (!region) return;
+  region.innerHTML = statePanelHtml(kind, { title, message, retry: typeof onRetry === "function" });
+  if (typeof onRetry === "function") {
+    region.querySelector?.("[data-state-retry]")?.addEventListener("click", () => onRetry());
+  }
+}
+
+/**
+ * Hiển thị lỗi tải danh sách: mất kết nối → offline, còn lại → error (thông báo đã chuẩn hóa).
+ * Request bị hủy do chuyển trang không hiển thị gì.
+ */
+export function showLoadError(region, error, onRetry = null) {
+  if (isAbortError(error)) return;
+  const offline = isNetworkError(error) || (typeof navigator !== "undefined" && navigator.onLine === false);
+  showStatePanel(region, offline ? "offline" : "error", {
+    message: offline ? "" : (error?.message || "Không tải được dữ liệu."),
+    onRetry
+  });
+}
+
+function fieldLabelFor(form, key) {
+  const holder = form?.querySelector?.(`[data-field-error="${key}"]`)?.closest?.(".field");
+  const raw = holder?.querySelector?.(".field-label-text, span")?.textContent || holder?.firstChild?.textContent || "";
+  return String(raw).replace(/\*\s*$/, "").trim();
+}
+
+/**
+ * Khối tóm tắt lỗi đầu form: liệt kê lỗi từng trường (bấm để tới trường) và lỗi chung không gắn được vào trường.
+ * Ghi vào `[data-error-summary]` trong form, nếu không có thì `#modal-error`. Dữ liệu đã nhập được giữ nguyên.
+ */
+export function showErrorSummary(form, errors = {}, generalMessage = "") {
+  const box = form?.querySelector?.("[data-error-summary]") || $("#modal-error");
+  if (!box) return 0;
+  const items = Object.entries(errors || {})
+    .map(([key, message]) => ({ key, message: Array.isArray(message) ? message.join(" ") : String(message || "") }))
+    .filter((x) => x.message);
+  if (!items.length && !generalMessage) {
+    box.innerHTML = "";
+    return 0;
+  }
+  const listHtml = items.map(({ key, message }) => {
+    const label = fieldLabelFor(form, key);
+    const text = label && !message.includes(label) ? `${label}: ${message}` : message;
+    return `<li><button type="button" class="text-button" data-error-target="${escapeHtml(key)}">${escapeHtml(text)}</button></li>`;
+  }).join("");
+  const heading = items.length ? t(`Có ${items.length} lỗi cần kiểm tra`) : "";
+  box.innerHTML = `<div class="error-summary" role="alert">${heading ? `<strong>${escapeHtml(heading)}</strong>` : ""}${generalMessage ? `<p>${escapeHtml(generalMessage)}</p>` : ""}${listHtml ? `<ul>${listHtml}</ul>` : ""}</div>`;
+  box.querySelectorAll?.("[data-error-target]")?.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const holder = form?.querySelector?.(`[data-field-error="${btn.dataset.errorTarget}"]`)?.closest?.(".field");
+      holder?.querySelector?.("input, select, textarea")?.focus?.();
+    });
+  });
+  return items.length;
+}
+
+/** Trường tùy chỉnh dùng được trong bộ lọc phía server (filterable). */
+export function getFilterableCustomFields(schema) {
+  return getCustomFieldDefinitions(schema).filter((def) => def.filterable);
+}
+
+function customFilterControlHtml(def, current) {
+  const key = String(def.key);
+  const label = escapeHtml(t(def.label || key));
+  const options = normalizeArray(def.options);
+  if (def.dataType === "number" || def.dataType === "date") {
+    const type = def.dataType === "number" ? "number" : "date";
+    const from = current && typeof current === "object" ? current.from ?? "" : "";
+    const to = current && typeof current === "object" ? current.to ?? "" : "";
+    return `<div class="field cf-filter-range"><span>${label}</span><div class="cf-filter-range-inputs">
+      <input type="${type}" ${type === "number" ? 'step="any"' : ""} data-cf-filter="${escapeHtml(key)}" data-cf-bound="from" value="${escapeHtml(from)}" aria-label="${label} ${escapeHtml(t("từ"))}" placeholder="${escapeHtml(t("Từ"))}">
+      <input type="${type}" ${type === "number" ? 'step="any"' : ""} data-cf-filter="${escapeHtml(key)}" data-cf-bound="to" value="${escapeHtml(to)}" aria-label="${label} ${escapeHtml(t("đến"))}" placeholder="${escapeHtml(t("Đến"))}">
+    </div></div>`;
+  }
+  const value = typeof current === "string" ? current : "";
+  if (def.dataType === "boolean") {
+    return `<label class="field">${label}<select data-cf-filter="${escapeHtml(key)}"><option value="">${escapeHtml(t("Tất cả"))}</option><option value="true" ${value === "true" ? "selected" : ""}>${escapeHtml(t("Có"))}</option><option value="false" ${value === "false" ? "selected" : ""}>${escapeHtml(t("Không"))}</option></select></label>`;
+  }
+  if (def.dataType === "select" || def.dataType === "multiselect") {
+    return `<label class="field">${label}<select data-cf-filter="${escapeHtml(key)}"><option value="">${escapeHtml(t("Tất cả"))}</option>${options.map((o) => `<option value="${escapeHtml(o)}" ${value === String(o) ? "selected" : ""}>${escapeHtml(o)}</option>`).join("")}</select></label>`;
+  }
+  return `<label class="field">${label}<input data-cf-filter="${escapeHtml(key)}" value="${escapeHtml(value)}" placeholder="${escapeHtml(t("Chứa..."))}"></label>`;
+}
+
+/**
+ * Nút "Bộ lọc" và bảng chọn điều kiện theo trường tùy chỉnh filterable (đặt trong `toolbarHtml` của bảng).
+ * `current` là `view.filters.customFields`. Không có trường filterable thì trả chuỗi rỗng.
+ */
+export function customFieldFilterBarHtml(schema, current = {}) {
+  const defs = getFilterableCustomFields(schema);
+  if (!defs.length) return "";
+  const active = defs.filter((def) => {
+    const v = current?.[def.key];
+    if (v && typeof v === "object") return Boolean(String(v.from ?? "").trim() || String(v.to ?? "").trim());
+    return Boolean(String(v ?? "").trim());
+  }).length;
+  return `<div class="cf-filter-wrap" data-allow-in-group>
+    <button type="button" class="button button-small ${active ? "button-primary" : ""}" data-cf-filter-toggle aria-expanded="false">${escapeHtml(t("Bộ lọc"))}${active ? ` (${active})` : ""}</button>
+    <div class="cf-filter-panel" data-cf-filter-panel hidden>
+      <div class="form-grid">${defs.map((def) => customFilterControlHtml(def, current?.[def.key])).join("")}</div>
+      <div class="cf-filter-actions">
+        <button type="button" class="text-button" data-cf-filter-clear>${escapeHtml(t("Xóa bộ lọc"))}</button>
+        <button type="button" class="button button-small button-primary" data-cf-filter-apply>${escapeHtml(t("Áp dụng"))}</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+/** Đọc điều kiện đang nhập trong bảng chọn bộ lọc thành `{ mã: "giá trị" | { from, to } }`. */
+export function readCustomFieldFilters(root) {
+  const result = {};
+  for (const input of root?.querySelectorAll?.("[data-cf-filter]") || []) {
+    const key = input.dataset.cfFilter;
+    const value = String(input.value ?? "").trim();
+    const bound = input.dataset.cfBound;
+    if (bound) {
+      if (!value) continue;
+      result[key] = { ...(result[key] || {}), [bound]: value };
+    } else if (value) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+/** Dời bảng chọn bộ lọc sang trái khi nút nằm sát mép phải, để bảng không tràn khỏi màn hình. */
+function keepPanelInViewport(panel) {
+  if (!panel?.style || typeof panel.getBoundingClientRect !== "function") return;
+  panel.style.left = "0px";
+  const margin = 8;
+  const viewportWidth = window.innerWidth || document.documentElement?.clientWidth || 0;
+  const rect = panel.getBoundingClientRect();
+  if (!viewportWidth || rect.right <= viewportWidth - margin) return;
+  const shift = Math.min(rect.right - (viewportWidth - margin), Math.max(0, rect.left - margin));
+  panel.style.left = `${-shift}px`;
+}
+
+/** Gắn sự kiện cho bộ lọc trường tùy chỉnh đã render; `onApply(filters)` nhận điều kiện mới. */
+export function bindCustomFieldFilterBar(region, onApply) {
+  const wrap = region?.querySelector?.(".cf-filter-wrap");
+  if (!wrap) return;
+  const toggle = wrap.querySelector("[data-cf-filter-toggle]");
+  const panel = wrap.querySelector("[data-cf-filter-panel]");
+  toggle?.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) keepPanelInViewport(panel);
+  });
+  wrap.querySelector("[data-cf-filter-apply]")?.addEventListener("click", () => onApply(readCustomFieldFilters(panel)));
+  wrap.querySelector("[data-cf-filter-clear]")?.addEventListener("click", () => onApply({}));
+  panel?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      onApply(readCustomFieldFilters(panel));
+    }
+  });
 }

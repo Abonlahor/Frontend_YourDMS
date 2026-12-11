@@ -221,7 +221,8 @@ test("QA fixes: responsive CSS rules, synchronous search callbacks, and BE const
       assert.match(m[1], /\bcb\(\)/, `onSearch must call cb() to preserve focus: ${m[0]}`);
     }
     for (const m of serverMatches) {
-      assert.match(m[1], /state\.pageNumber\s*=\s*1/, `onServerSearch must reset pageNumber to 1: ${m[0]}`);
+      // Phase 3a: màn hình đã chuyển sang state riêng (view.pageNumber) vẫn phải về trang 1.
+      assert.match(m[1], /\b(state|view)\.pageNumber\s*=\s*1/, `onServerSearch must reset pageNumber to 1: ${m[0]}`);
     }
   }
 

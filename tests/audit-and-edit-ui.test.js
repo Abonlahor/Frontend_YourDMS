@@ -217,6 +217,8 @@ test("territory modal hides distributor selector on Vùng and Miền tabs, showi
   const { renderDistributionPage } = await import("../public/js/views-distribution.js");
   const { state } = await import("../public/js/core.js");
   state.token = "test-token";
+  // Phase 3a: thiếu ma trận quyền thì thao tác ghi bị chặn (fail-closed), nên fixture cấp quyền tường minh.
+  state.permissions = { "*": { canSee: true, canView: true, canCreate: true, canUpdate: true, canDelete: true, canRestore: true, canApprove: true, canExport: true } };
 
   const makeMockModalTestDom = () => {
     const byId = new Map();
@@ -362,6 +364,8 @@ test("computeNextRouteCode formats Route-XX sequentially and openRouteForm rende
   const { computeNextRouteCode, renderDistributionPage } = await import("../public/js/views-distribution.js");
   const { state } = await import("../public/js/core.js");
   state.token = "test-token";
+  // Phase 3a: thiếu ma trận quyền thì thao tác ghi bị chặn (fail-closed), nên fixture cấp quyền tường minh.
+  state.permissions = { "*": { canSee: true, canView: true, canCreate: true, canUpdate: true, canDelete: true, canRestore: true, canApprove: true, canExport: true } };
 
   assert.equal(computeNextRouteCode([]), "Route-01");
   assert.equal(computeNextRouteCode([{ code: "R-GT-BT01" }]), "Route-01");

@@ -148,6 +148,8 @@ test("NPP create modal flow loads provinces, cascades wards on province change, 
 
   const { state } = await import("../public/js/core.js");
   state.token = "test-token";
+  // Phase 3a: thiếu ma trận quyền thì thao tác ghi bị chặn (fail-closed), nên fixture cấp quyền tường minh.
+  state.permissions = { "*": { canSee: true, canView: true, canCreate: true, canUpdate: true, canDelete: true, canRestore: true, canApprove: true, canExport: true } };
   state.companyId = "11111111-1111-1111-1111-111111111111";
 
   const { renderDistributionPage } = await import("../public/js/views-distribution.js");
