@@ -213,12 +213,13 @@ const TRASH_PERM_MAP = {
   "automation-flows": "automation",
   roles: "roles",
   "report-templates": "reports",
-  companies: "companies"
+  companies: "companies",
+  "industry-profiles": "companies"
 };
 
 function canUserAccessTrash(trashResource, explicitPermResource = "") {
   if (!trashResource) return false;
-  if (trashResource === "companies") return Boolean(state.user?.isPlatformAdmin);
+  if (trashResource === "companies" || trashResource === "industry-profiles") return Boolean(state.user?.isPlatformAdmin);
   const resKey = explicitPermResource || TRASH_PERM_MAP[trashResource] || trashResource;
   return hasPermission(resKey, "restore");
 }
@@ -818,6 +819,9 @@ export function renderDataTable(region, opts = {}) {
 const AUDIT_IGNORED_FIELDS = new Set(["id", "companyId", "isDeleted", "createdAt", "updatedAt", "deletedAt", "deletedBy"]);
 
 const FIELD_LABELS = {
+  customFieldsJson: "Trường tùy chỉnh",
+  customFields: "Trường tùy chỉnh",
+  industryProfileCode: "Ngành nghề",
   code: "Mã",
   name: "Tên",
   fullName: "Họ và tên",
@@ -1162,7 +1166,7 @@ export function renderAuditHistoryTable(items) {
 }
 
 // Các trường kỹ thuật nội bộ, khóa ngoại DB và trường đã đưa lên hero/metadata không hiển thị lặp trong grid Chi tiết
-const DETAIL_HIDDEN_KEYS = /^(id|createdByEmployeeId|updatedByEmployeeId|.*Id|.*Json|companyGroupId|provinceCode|wardCode|createdBy|updatedBy|createdByName|updatedByName|createdAt|updatedAt|colorHex|idempotencyKey|passwordHash|securityStamp|concurrencyStamp|isDeleted|deletedAt|deletedBy|wardCodes|wardNames|logoUrl|imageUrl|photoUrl|rowVersion|statusSequence|lines|deliveries|outlets|reports|actions|steps|permissions|values|comboItems|ruleItems|rewardItems|metrics|kpiConfiguration|logs|payload)$/i;
+const DETAIL_HIDDEN_KEYS = /^(id|createdByEmployeeId|updatedByEmployeeId|.*Id|.*Json|companyGroupId|provinceCode|wardCode|createdBy|updatedBy|createdByName|updatedByName|createdAt|updatedAt|colorHex|idempotencyKey|passwordHash|securityStamp|concurrencyStamp|isDeleted|deletedAt|deletedBy|wardCodes|wardNames|logoUrl|imageUrl|photoUrl|rowVersion|statusSequence|lines|deliveries|outlets|reports|actions|steps|permissions|values|comboItems|ruleItems|rewardItems|metrics|kpiConfiguration|logs|payload|customFields)$/i;
 
 function buildDetailHeroHtml(row, fallbackTitle) {
   const primaryName = getValue(row, "name") || getValue(row, "fullName") || getValue(row, "title") || getValue(row, "documentNumber") || getValue(row, "orderNumber") || getValue(row, "code") || fallbackTitle;
@@ -1260,4 +1264,154 @@ export async function showRecordDetailsModal(row, title = "Chi tiết bản ghi"
       }
     });
   }
+}
+
+// ===== Phase 2: master data đa ngành — trường chuẩn hiện/ẩn và trường tùy chỉnh theo schema từ BE =====
+
+/** Trường chuẩn có hiển thị theo industry profile/công ty không. Không có schema thì giữ hành vi cũ (hiện). */
+export function isStandardFieldVisible(schema, key) {
+  if (!schema) return true;
+  const field = normalizeArray(schema.standardFields).find((x) => x?.key === key);
+  return field ? field.visible !== false : true;
+}
+
+export function hasSchemaCapability(schema, capability) {
+  return normalizeArray(schema?.capabilities).includes(capability);
+}
+
+export function getCustomFieldDefinitions(schema) {
+  return normalizeArray(schema?.customFields)
+    .filter((x) => x && x.key)
+    .slice()
+    .sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0));
+}
+
+const CUSTOM_FIELD_INPUT_PREFIX = "cf__";
+
+export function formatCustomFieldValue(def, value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) return value.length ? value.join(", ") : "—";
+  if (def?.dataType === "boolean" || typeof value === "boolean") {
+    return t(value === true || value === "true" ? "Có" : "Không");
+  }
+  if (def?.dataType === "date" && /^\d{4}-\d{2}-\d{2}$/.test(String(value))) {
+    const [year, month, day] = String(value).split("-");
+    return `${day}/${month}/${year}`;
+  }
+  return String(value);
+}
+
+/** HTML ô nhập cho các trường tùy chỉnh; lỗi từng trường hiển thị ngay dưới ô nhập. */
+export function customFieldInputsHtml(schema, values = {}) {
+  const current = values && typeof values === "object" ? values : {};
+  return getCustomFieldDefinitions(schema).map((def) => {
+    const key = String(def.key);
+    const name = `${CUSTOM_FIELD_INPUT_PREFIX}${key}`;
+    const value = current[key];
+    const label = `${escapeHtml(t(def.label || key))}${def.isRequired ? " *" : ""}`;
+    const errorHtml = `<small class="field-error-text" data-field-error="customFields.${escapeHtml(key)}" hidden></small>`;
+    const options = normalizeArray(def.options);
+    let control = "";
+    switch (def.dataType) {
+      case "number":
+        control = `<input name="${escapeHtml(name)}" type="number" step="any" value="${escapeHtml(value ?? "")}">`;
+        break;
+      case "date":
+        control = `<input name="${escapeHtml(name)}" type="date" value="${escapeHtml(String(value ?? "").slice(0, 10))}">`;
+        break;
+      case "boolean": {
+        const selected = value === true || value === "true" ? "true" : value === false || value === "false" ? "false" : "";
+        control = `<select name="${escapeHtml(name)}"><option value="">${escapeHtml(t("Chưa chọn"))}</option><option value="true" ${selected === "true" ? "selected" : ""}>${escapeHtml(t("Có"))}</option><option value="false" ${selected === "false" ? "selected" : ""}>${escapeHtml(t("Không"))}</option></select>`;
+        break;
+      }
+      case "select":
+        control = `<select name="${escapeHtml(name)}"><option value="">${escapeHtml(t("Chọn..."))}</option>${options.map((o) => `<option value="${escapeHtml(o)}" ${String(value ?? "") === String(o) ? "selected" : ""}>${escapeHtml(o)}</option>`).join("")}</select>`;
+        break;
+      case "multiselect": {
+        const selectedSet = new Set(Array.isArray(value) ? value.map(String) : []);
+        const chips = options.map((o) => `<label class="variant-chip"><input type="checkbox" name="${escapeHtml(name)}" value="${escapeHtml(o)}" ${selectedSet.has(String(o)) ? "checked" : ""}><span>${escapeHtml(o)}</span></label>`).join("");
+        return `<div class="field full" data-cf-field="${escapeHtml(key)}"><span>${label}</span><div class="variant-chip-group">${chips}</div>${errorHtml}</div>`;
+      }
+      default:
+        control = `<input name="${escapeHtml(name)}" maxlength="1000" value="${escapeHtml(value ?? "")}">`;
+    }
+    return `<label class="field" data-cf-field="${escapeHtml(key)}">${label}${control}${errorHtml}</label>`;
+  }).join("");
+}
+
+/**
+ * Đọc giá trị trường tùy chỉnh từ form. Trả về mọi key đã định nghĩa (null nghĩa là xóa giá trị)
+ * và lỗi theo key "customFields.<mã trường>" cùng định dạng lỗi BE trả về.
+ */
+export function readCustomFieldValues(form, schema) {
+  const values = {};
+  const errors = {};
+  for (const def of getCustomFieldDefinitions(schema)) {
+    const key = String(def.key);
+    const name = `${CUSTOM_FIELD_INPUT_PREFIX}${key}`;
+    const errorKey = `customFields.${key}`;
+    const label = t(def.label || key);
+    let value = null;
+    if (def.dataType === "multiselect") {
+      const checked = [...(form?.querySelectorAll?.(`input[name="${name}"]`) || [])].filter((x) => x.checked).map((x) => x.value);
+      value = checked.length ? checked : null;
+    } else {
+      const el = form?.elements?.[name] || form?.querySelector?.(`[name="${name}"]`);
+      const raw = String(el?.value ?? "").trim();
+      if (raw === "") value = null;
+      else if (def.dataType === "number") {
+        const number = Number(raw);
+        if (!Number.isFinite(number)) errors[errorKey] = `${label} ${t("phải là số.")}`;
+        else value = number;
+      } else if (def.dataType === "boolean") value = raw === "true";
+      else value = raw;
+    }
+    if (!errors[errorKey] && def.isRequired && (value === null || (Array.isArray(value) && !value.length))) {
+      errors[errorKey] = `${t("Vui lòng nhập")} ${label}.`;
+    }
+    values[key] = value;
+  }
+  return { values, errors };
+}
+
+export function clearFieldErrors(form) {
+  form?.querySelectorAll?.("[data-field-error]")?.forEach((el) => { el.textContent = ""; el.hidden = true; });
+  form?.querySelectorAll?.(".field-has-error")?.forEach((el) => el.classList.remove("field-has-error"));
+}
+
+/** Hiển thị lỗi tại field; trả về số lỗi đã gắn được vào field (giữ nguyên dữ liệu đã nhập). */
+export function showFieldErrors(form, errors = {}) {
+  let shown = 0;
+  for (const [key, message] of Object.entries(errors || {})) {
+    const el = form?.querySelector?.(`[data-field-error="${key}"]`);
+    if (!el) continue;
+    el.textContent = Array.isArray(message) ? message.join(" ") : String(message);
+    el.hidden = false;
+    el.closest?.(".field")?.classList?.add("field-has-error");
+    shown += 1;
+  }
+  return shown;
+}
+
+/** Gắn lỗi ValidationProblem của BE (errors theo key) vào field tương ứng. */
+export function applyApiFieldErrors(form, error) {
+  const errors = error?.data?.errors;
+  if (!errors || typeof errors !== "object") return 0;
+  return showFieldErrors(form, errors);
+}
+
+/** Cột bảng cho trường tùy chỉnh có showInList. */
+export function customFieldColumns(schema) {
+  return getCustomFieldDefinitions(schema)
+    .filter((def) => def.showInList)
+    .map((def) => [`customFields.${def.key}`, def.label || def.key, (r) => escapeHtml(formatCustomFieldValue(def, r?.customFields?.[def.key]))]);
+}
+
+/** Khối chi tiết bản ghi cho trường tùy chỉnh. */
+export function customFieldDetailHtml(schema, values = {}) {
+  const defs = getCustomFieldDefinitions(schema);
+  if (!defs.length) return "";
+  const current = values && typeof values === "object" ? values : {};
+  const items = defs.map((def) => `<div class="detail-item"><small>${escapeHtml(t(def.label || def.key))}</small><strong>${escapeHtml(formatCustomFieldValue(def, current[def.key]))}</strong></div>`).join("");
+  return `<div class="form-section-head"><strong>${escapeHtml(t("Thông tin theo ngành"))}</strong></div><div class="detail-grid">${items}</div>`;
 }

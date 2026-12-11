@@ -1,4 +1,4 @@
-# Phase 2 — Master data đa ngành (thiết kế 2a)
+# Phase 2 — Master data đa ngành (thiết kế 2a và báo cáo kết quả)
 
 Trạng thái: **bản nháp thiết kế**, chưa sửa code BE/FE. Ngày lập: 2026-12-11.
 
@@ -29,6 +29,15 @@ Trạng thái: **bản nháp thiết kế**, chưa sửa code BE/FE. Ngày lập
 | `FMCG` | FMCG / F&B | Giữ nguyên: kênh GT/MT, chuỗi, NPP, tỉnh/phường | Như hiện tại (mặc định cho mọi công ty cũ) |
 | `PHARMA` | Dược phẩm | Ẩn kênh GT/MT và chuỗi; thêm loại điểm bán (nhà thuốc, phòng khám, bệnh viện) | Lô và hạn dùng bắt buộc trên sản phẩm; số giấy phép, hạn giấy phép điểm bán |
 | `CONSTRUCTION` | Vật liệu xây dựng | Ẩn kênh GT/MT và chuỗi; điểm bán là đại lý/công trình | Công trình, chủ đầu tư, giai đoạn dự án |
+| `ELECTRONICS` | Điện tử, điện máy | Giữ kênh GT/MT và chuỗi; cấp đại lý, trạm bảo hành | Thời hạn bảo hành, công suất, xuất xứ |
+| `COSMETICS` | Mỹ phẩm | Giữ kênh GT/MT và chuỗi; loại điểm bán (shop, spa, salon, nhà thuốc, siêu thị) | Lô và hạn dùng bắt buộc; số phiếu công bố, dung tích, xuất xứ |
+| `AGRI_INPUTS` | Nông nghiệp (phân bón, thuốc BVTV) | Ẩn kênh GT/MT và chuỗi; loại đại lý, giấy chứng nhận đủ điều kiện, cây trồng chính | Lô và hạn dùng bắt buộc; số đăng ký lưu hành, nhóm sản phẩm, nhóm độc |
+| `ALCOHOL` | Đồ uống có cồn | Giữ kênh GT/MT và chuỗi; tiêu dùng tại chỗ hoặc mang đi, giấy phép bán lẻ rượu | Nồng độ cồn, dung tích |
+| `AUTO_PARTS` | Phụ tùng ô tô, xe máy | Ẩn kênh GT/MT và chuỗi; garage, tiệm sửa xe, cửa hàng phụ tùng, số cầu nâng | Mã OEM, dòng xe tương thích, nhóm hàng |
+
+| `OTHER` | Ngành khác (tự cấu hình) | Không ẩn trường | Không có trường mẫu |
+
+Người dùng chốt thêm 5 ngành (ELECTRONICS đến AUTO_PARTS) và chọn **phương án A** ngày 2026-12-11: danh mục ngành lưu ở bảng `IndustryProfileDefinitions`, quản trị nền tảng thêm/sửa/ngừng dùng/xóa ngành trên giao diện, không cần phát hành lại. Bảng trên là các ngành dựng sẵn, seed khi khởi động nếu thiếu mã (không ghi đè ngành đã sửa, không thêm lại ngành đã xóa).
 
 Trường riêng của profile được seed thành **định nghĩa trường mặc định** của profile; công ty có thể tắt hoặc thêm trường riêng.
 
@@ -89,3 +98,58 @@ Ghi chú: app `tni_dms_mobile_flutter` gọi endpoint kiểu `/api/dms/get_produ
 ## Câu hỏi còn mở
 
 1. Trường bắt buộc mới có áp dụng cho Mobile cũ không (đề xuất: không, chỉ Web).
+
+Trả lời: chốt theo đề xuất. Trường bắt buộc chỉ chặn khi request có `X-Client-App: web`; Mobile cũ chỉ bị kiểm tra kiểu. Lọc theo trường tùy chỉnh (`filterable`) giữ trong mô hình, làm ở Phase 3.
+
+## Báo cáo kết quả (2026-12-11)
+
+Trạng thái: **hoàn tất**, người dùng xác nhận commit và push ngày 2026-12-11.
+
+### Thay đổi Backend (`backend_YourDMS`, additive)
+
+- Migration `AddIndustryProfilesAndCustomFields`: `CompanySettings.IndustryProfileCode` (mặc định `FMCG`), `CompanySettings.FieldVisibilityJson`, `Outlets.CustomFieldsJson`, `Products.CustomFieldsJson`, bảng `CustomFieldDefinitions` (unique `CompanyId + Entity + Key` cho bản ghi chưa xóa). Đã xuất lại `database/postgres/yourdms_schema.sql`.
+- Danh mục ngành: bảng `IndustryProfileDefinitions` (`Code` unique cho bản ghi chưa xóa, `CapabilitiesJson`, `HiddenStandardFieldsJson`, `DefaultFieldsJson`, `IsActive`, `DisplayOrder`, `IsSystem`). `IndustryProfileCatalog` chỉ còn là dữ liệu seed 9 ngành dựng sẵn và hằng số; `IndustryProfileStore` đọc ngành của công ty từ bảng (ngành đã ngừng dùng vẫn áp dụng cho công ty đang dùng; ngành không tìm thấy rơi về FMCG).
+- API quản trị `GET/POST/PUT/DELETE /api/platform/industry-profiles` và `/meta`, chỉ PlatformAdmin; khôi phục `industry-profiles` qua `POST /api/dms/restore`; không xóa ngành đang có công ty dùng và không xóa/ngừng dùng FMCG.
+  - FMCG: giữ nguyên hành vi cũ.
+  - Dược phẩm: ẩn Kênh, Chuỗi, Loại điểm bán; bắt buộc Lot/Date cho sản phẩm; trường mẫu Số đăng ký, Hoạt chất, Thuốc kê đơn, Loại cơ sở dược, Số giấy phép, Hạn giấy phép.
+  - Vật liệu xây dựng: ẩn Kênh, Chuỗi, Loại điểm bán; trường mẫu Quy cách, Tiêu chuẩn, Loại đại lý, Công trình, Chủ đầu tư, Giai đoạn.
+  - Điện tử điện máy, Mỹ phẩm, Đồ uống có cồn: giữ Kênh và Chuỗi; Mỹ phẩm bắt buộc Lot/Date.
+  - Nông nghiệp, Phụ tùng ô tô xe máy: ẩn Kênh, Chuỗi, Loại điểm bán; Nông nghiệp bắt buộc Lot/Date.
+- `CustomFieldService`: chuẩn hóa và kiểm tra kiểu (text, number, date, boolean, select, multiselect), gộp với giá trị cũ, seed trường mẫu khi đổi hồ sơ (không tạo lại trường đã xóa mềm).
+- API mới: `GET /api/dms/industry-profiles`, `GET /api/dms/master-data/schema`, `PUT /api/dms/master-data/field-visibility`, `GET/POST/PUT/DELETE /api/dms/custom-fields`, khôi phục `custom-fields` qua `POST /api/dms/restore`.
+- `products`, `outlets`, `outlets/drafts`: thêm `customFields`; không gửi thì giữ nguyên. Audit ghi `CustomFieldsJson`.
+- Import/export/template CSV: cột `cf:<key>`, ô trống giữ giá trị cũ, lỗi báo đúng cột, cột Kênh không bắt buộc khi hồ sơ ẩn Kênh.
+- Cập nhật `Main/README.md`, `Main/All_api.md`.
+
+### Thay đổi Frontend
+
+- `core.js`: `loadMasterDataSchema`, `invalidateMasterDataSchema`, `loadIndustryProfiles` (cache theo `contextVersion`, fail-closed).
+- `ui-table.js`: helper trường tùy chỉnh (input, đọc và kiểm tra, lỗi tại field, cột bảng, chi tiết bản ghi), nhãn audit.
+- `views-commerce.js`: form và bảng Sản phẩm theo schema, khóa Lot/Date khi hồ sơ yêu cầu, ngành của Thuộc tính sản phẩm lấy từ BE (bỏ `PRODUCT_INDUSTRY_OPTIONS` hard-code trong `pages-config.js`).
+- `views-distribution.js`: form, bộ lọc, bảng Điểm bán theo schema; trường chuẩn bị ẩn giữ giá trị cũ khi lưu.
+- `views-crm-admin.js`: chọn hồ sơ ngành trong Cấu hình công ty, tab Trường tùy chỉnh (ẩn/hiện trường chuẩn, CRUD, thùng rác), tab Danh mục ngành ở trang Tập đoàn & công ty (chỉ quản trị nền tảng; form chạy trong trang, không dùng modal; lỗi BE hiện tại đúng field kể cả từng dòng trường mẫu; thùng rác).
+- `i18n.js`, `styles.css`, test mới `tests/master-data-schema.test.js`.
+
+### Kiểm thử
+
+- BE `dotnet test`: 60/60 pass (`IndustryProfileAndCustomFieldTests` có 10 test: FMCG cũ, Dược phẩm, 5 ngành bổ sung, quản trị danh mục ngành, quản trị trường tùy chỉnh, import/export).
+- FE `node --check` toàn bộ file JS, `npm test` 116/116 pass, `/healthz` trả 200.
+- Trình duyệt, danh mục ngành: tab Danh mục ngành liệt kê 9 ngành dựng sẵn; tạo ngành Thiết bị y tế có lỗi tại đúng dòng trường mẫu (thiếu lựa chọn, trùng trường chuẩn) và giữ dữ liệu; sửa xong lưu được, ngành mới có ngay trong ô chọn ở Cấu hình công ty. Chọn Nông nghiệp: form Điểm bán ẩn Kênh và Chuỗi, hiện 4 trường nông nghiệp; form Sản phẩm khóa Lot/Date với ghi chú theo tên ngành.
+- Trình duyệt với BE thật (DB SQLite tạm, dữ liệu dummy):
+  - Công ty FMCG không đổi giao diện và hành vi.
+  - Chuyển sang Dược phẩm: form Điểm bán ẩn Kênh, Chuỗi, Loại điểm bán và hiện 3 trường dược. Thiếu trường bắt buộc thì báo lỗi tại field, dữ liệu đã nhập được giữ. Lưu thành công, bảng và chi tiết hiển thị đúng.
+  - Form Sản phẩm khóa Lot/Date và hiện trường dược.
+
+### Gate
+
+- Tám hồ sơ chạy được trên dữ liệu thử: FMCG và Dược phẩm kiểm tra trên trình duyệt; 5 ngành bổ sung có test BE riêng (seed trường, ẩn Kênh, ép Lot/Date, đổi ngành lần hai không tạo trùng) và kiểm tra trình duyệt ô chọn ngành; Vật liệu xây dựng kiểm tra qua cùng đường code.
+- Công ty FMCG cũ không đổi hành vi: đạt (test BE và trình duyệt).
+- Trường tùy chỉnh qua form, bảng, import, export, audit: đạt.
+
+### Rủi ro và việc còn mở
+
+- `yourdms_schema.sql` dùng `CREATE TABLE IF NOT EXISTS`: database Postgres đã tồn tại sẽ không tự có cột/bảng mới. Cần chạy EF migration hoặc ALTER thủ công khi triển khai.
+- `yourdms_demo.sql` không cần xuất lại: dữ liệu danh mục ngành được seed khi khởi động, bản xuất mới chỉ khác mốc thời gian.
+- Sắp xếp theo cột trường tùy chỉnh chưa có tác dụng phía server; lọc theo trường tùy chỉnh để Phase 3.
+- Đổi ngành không xóa trường mẫu của ngành cũ (giữ dữ liệu đã nhập); trường trùng key giữa các ngành (ví dụ `license_no`, `origin`) giữ nhãn của ngành tạo trước, Admin công ty sửa nhãn được ở tab Trường tùy chỉnh.
+- Mobile chưa hiển thị trường tùy chỉnh; nhờ quy tắc giữ nguyên khi không gửi nên dữ liệu không mất.

@@ -2040,3 +2040,17 @@ body.sidebar-collapsed .user-card { justify-content: center; padding: 10px 0 0; 
   .bento-featured { grid-column: auto; }
   .company-cards-grid, .company-card-meta { grid-template-columns: 1fr; }
 }
+
+/* Phase 2: lỗi tại field cho form có trường tùy chỉnh */
+.field-error-text {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--danger, #dc2626);
+}
+.field-has-error input,
+.field-has-error select,
+.field-has-error textarea {
+  border-color: var(--danger, #dc2626);
+}

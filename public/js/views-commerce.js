@@ -1,12 +1,16 @@
 import {
   $, $$, api, beginViewLoad, isViewActive, escapeHtml, formatDateInput, formatValue, getDefaultCurrencyCode, getValue,
-  hasPermission, hasSellOutStepPermission, isAdminUser, isMtEmployee, makeIdempotencyKey, normalizeArray, showModal, closeModal, state, statusBadge, toast, withDeletedQuery
+  hasPermission, hasSellOutStepPermission, isAbortError, isAdminUser, isMtEmployee, loadIndustryProfiles, loadMasterDataSchema, makeIdempotencyKey, normalizeArray, showModal, closeModal, state, statusBadge, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
-import { POSM_MATERIAL_OPTIONS, PRODUCT_CATEGORY_OPTIONS, PRODUCT_INDUSTRY_OPTIONS, PRODUCT_UNIT_OPTIONS, VISIT_PURPOSE_OPTIONS, pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
+import { POSM_MATERIAL_OPTIONS, PRODUCT_CATEGORY_OPTIONS, PRODUCT_UNIT_OPTIONS, VISIT_PURPOSE_OPTIONS, pageHeading, setBreadcrumbs, renderTabs, loadingPanel } from "./pages-config.js";
 import { bindDataTransferToolbar, dataTransferButtonsHtml } from "./data-transfer.js";
 import { bindLogoPicker, isSafeLogoUrl, renderCompanyLogoBox, renderLogoPickerHtml } from "./theme.js";
-import { currencyOptionsHtml, formatFieldLabel, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions } from "./ui-table.js";
+import {
+  applyApiFieldErrors, clearFieldErrors, currencyOptionsHtml, customFieldColumns, customFieldDetailHtml, customFieldInputsHtml, formatFieldLabel,
+  hasSchemaCapability, isStandardFieldVisible, readCustomFieldValues, renderDataTable, selectOptionsHtml, showFieldErrors, showRecordDetailsModal,
+  staticOptionsHtml, trashFilterOptions
+} from "./ui-table.js";
 
 export async function renderCommercePage(pageId, content) {
   if (["products", "product-attributes", "prices"].includes(pageId)) return renderProductsAndPrices(content, pageId);
@@ -257,14 +261,20 @@ async function renderProductsAndPrices(content, pageId = "products") {
 
   if (state.tab === "products") {
     state.filters.prodKind = state.filters.prodKind || "all";
+    // Schema trường theo ngành (Phase 2). Bảng vẫn hiển thị trường chuẩn khi chưa tải được schema; form thì không mở.
+    let productSchema = null;
     const load = async () => {
       const loadTicket = beginViewLoad(content, "load");
       try {
         const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
         if (state.search) params.set("search", state.search);
         if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-        const res = await api(withDeletedQuery(`/api/dms/products?${params}`), { signal: loadTicket.signal });
+        const [res, schema] = await Promise.all([
+          api(withDeletedQuery(`/api/dms/products?${params}`), { signal: loadTicket.signal }),
+          loadMasterDataSchema("product", { signal: loadTicket.signal }).catch(() => null)
+        ]);
         if (!loadTicket.isCurrent()) return;
+        productSchema = schema;
         if (res && Array.isArray(res.items)) {
           state.pageData = res.items;
           state.totalCount = res.total ?? res.items.length;
@@ -305,9 +315,12 @@ async function renderProductsAndPrices(content, pageId = "products") {
               ["imageUrl", "Ảnh", (r) => isSafeLogoUrl(r.imageUrl) ? `<img src="${escapeHtml(r.imageUrl)}" alt="${escapeHtml(r.name)}" class="company-logo-sm" style="border-radius:4px;object-fit:cover">` : `<span class="company-logo-sm company-logo-initials">${escapeHtml((r.name || r.sku || "?").slice(0, 2).toUpperCase())}</span>`],
               ["sku", "SKU"], ["name", "Tên sản phẩm"],
               ["variantAttributesJson", "Phân loại / biến thể", (r) => formatVariantSummary(r)],
-              ["category", "Ngành hàng"], ["unit", "ĐVT"], ["barcode", "Mã vạch"],
+              ...(isStandardFieldVisible(productSchema, "category") ? [["category", "Ngành hàng"]] : []),
+              ["unit", "ĐVT"],
+              ...(isStandardFieldVisible(productSchema, "barcode") ? [["barcode", "Mã vạch"]] : []),
               ["currency", "Tiền tệ"], ["listPrice", "Giá niêm yết"],
-              ["isAvailableForSellIn", "Sell-in"], ["isAvailableForSellOut", "Sell-out"]
+              ["isAvailableForSellIn", "Sell-in"], ["isAvailableForSellOut", "Sell-out"],
+              ...customFieldColumns(productSchema)
             ],
             actions: (r) => [
               { id: "detail", label: "Chi tiết" },
@@ -369,8 +382,19 @@ async function renderProductsAndPrices(content, pageId = "products") {
       });
     }
 
-    function openProductForm(row = null) {
+    async function openProductForm(row = null) {
+      // Fail-closed: chưa tải được schema trường theo ngành thì không mở form.
+      let schema;
+      try {
+        schema = await loadMasterDataSchema("product");
+      } catch (e) {
+        if (isAbortError(e)) return;
+        return toast(e.message || "Không tải được cấu hình trường dữ liệu.", "error");
+      }
+      if (!isViewActive(content)) return;
       const isEdit = Boolean(row);
+      const requireLotExpiry = hasSchemaCapability(schema, "product.requireLotExpiry");
+      const customFieldsHtml = customFieldInputsHtml(schema, row?.customFields);
       const isChildVariant = Boolean(row?.parentProductId);
       const isComboInitial = Boolean(row?.isCombo);
       const leafSkus = (state.pageData || []).filter((p) => !p.isVariantTemplate && !p.isCombo && String(p.id) !== String(row?.id || ""));
@@ -382,8 +406,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
         </div>
         <label class="field">SKU *<input name="sku" value="${escapeHtml(row?.sku || "")}" ${isEdit ? "readonly" : "required"}></label>
         <label class="field">Tên sản phẩm *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
-        <label class="field">Mã vạch<input name="barcode" value="${escapeHtml(row?.barcode || "")}" placeholder="EAN-13 / QR..."></label>
-        <label class="field">Ngành hàng<select name="category">${staticOptionsHtml(PRODUCT_CATEGORY_OPTIONS, row?.category || "", "Chọn ngành hàng")}</select></label>
+        ${isStandardFieldVisible(schema, "barcode") ? `<label class="field">Mã vạch<input name="barcode" value="${escapeHtml(row?.barcode || "")}" placeholder="EAN-13 / QR..."></label>` : ""}
+        ${isStandardFieldVisible(schema, "category") ? `<label class="field">Ngành hàng<select name="category">${staticOptionsHtml(PRODUCT_CATEGORY_OPTIONS, row?.category || "", "Chọn ngành hàng")}</select></label>` : ""}
         <label class="field">Đơn vị tính *<select name="unit" required>${staticOptionsHtml(PRODUCT_UNIT_OPTIONS, row?.unit || "Hộp")}</select></label>
         <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml(row?.currency || "")}</select></label>
         <label class="field">Giá niêm yết *<input name="listPrice" type="number" step="any" min="0" value="${escapeHtml(row?.listPrice ?? 0)}" required></label>
@@ -391,11 +415,12 @@ async function renderProductsAndPrices(content, pageId = "products") {
         <div class="field full"><div class="switch-grid">
           <label class="switch-card"><input type="checkbox" name="isAvailableForSellIn" id="pf-sellin" ${row?.isAvailableForSellIn !== false && !isComboInitial ? "checked" : ""} ${isComboInitial ? "disabled" : ""}><div><strong>Bán sell-in</strong><small>Combo không nhập kho trực tiếp</small></div></label>
           <label class="switch-card"><input type="checkbox" name="isAvailableForSellOut" ${row?.isAvailableForSellOut !== false ? "checked" : ""}><div><strong>Bán sell-out</strong></div></label>
-          <label class="switch-card"><input type="checkbox" name="trackLotAndExpiry" id="pf-lot" ${row?.trackLotAndExpiry && !isComboInitial ? "checked" : ""} ${isComboInitial ? "disabled" : ""}><div><strong>Theo dõi lot / hạn sử dụng</strong></div></label>
+          <label class="switch-card"><input type="checkbox" name="trackLotAndExpiry" id="pf-lot" ${(row?.trackLotAndExpiry || requireLotExpiry) && !isComboInitial ? "checked" : ""} ${isComboInitial || requireLotExpiry ? "disabled" : ""}><div><strong>Theo dõi lot / hạn sử dụng</strong>${requireLotExpiry ? `<small>${`${escapeHtml(t("Bắt buộc theo ngành"))} ${escapeHtml(schema?.industryProfile?.name || "")}`.trim()}</small>` : ""}</div></label>
           ${!isChildVariant ? `<label class="switch-card"><input type="checkbox" name="isVariantTemplate" id="pf-template" ${row?.isVariantTemplate ? "checked" : ""} ${isComboInitial ? "disabled" : ""}><div><strong>Sản phẩm có biến thể</strong><small>Cho phép sinh nhiều SKU con theo thuộc tính</small></div></label>
           <label class="switch-card"><input type="checkbox" name="isCombo" id="pf-combo" ${isComboInitial ? "checked" : ""} ${row?.isVariantTemplate ? "disabled" : ""}><div><strong>Sản phẩm combo (Phantom BOM)</strong><small>Chưa bán chưa trừ kho; trừ thành phần khi giao</small></div></label>` : ""}
         </div></div>
       </div>
+      ${customFieldsHtml ? `<div class="form-section-head"><strong>${escapeHtml(t("Thông tin theo ngành"))}</strong></div><div class="form-grid">${customFieldsHtml}</div>` : ""}
       ${!isChildVariant ? `<div id="pf-combo-wrap" ${isComboInitial ? "" : "hidden"}>
         <div class="form-section-head"><strong>${escapeHtml(t("Định mức thành phần combo"))}</strong><button type="button" class="button button-small" id="btn-pf-add-comp">＋ ${escapeHtml(t("Thêm thành phần"))}</button></div>
         <div id="pf-combo-box" class="line-items-box"></div>
@@ -438,8 +463,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
           if (isCombo) sellInChk.checked = false;
         }
         if (lotChk) {
-          lotChk.disabled = isCombo;
+          lotChk.disabled = isCombo || requireLotExpiry;
           if (isCombo) lotChk.checked = false;
+          else if (requireLotExpiry) lotChk.checked = true;
         }
       };
       comboChk?.addEventListener("change", syncProductTypeFlags);
@@ -448,6 +474,13 @@ async function renderProductsAndPrices(content, pageId = "products") {
       $("#prod-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const f = ev.currentTarget;
+        clearFieldErrors(f);
+        $("#modal-error").textContent = "";
+        const customFieldInput = readCustomFieldValues(f, schema);
+        if (showFieldErrors(f, customFieldInput.errors)) {
+          $("#modal-error").textContent = t("Vui lòng kiểm tra các trường được đánh dấu.");
+          return;
+        }
         const isCombo = !isChildVariant && Boolean(f.isCombo?.checked);
         const comboItems = isCombo && comboBox
           ? [...comboBox.children]
@@ -461,8 +494,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
         const body = {
           sku: row?.sku || f.sku.value,
           name: f.name.value,
-          barcode: f.barcode.value || null,
-          category: f.category.value || null,
+          barcode: f.barcode ? (f.barcode.value || null) : (row?.barcode ?? null),
+          category: f.category ? (f.category.value || null) : (row?.category ?? null),
           unit: f.unit.value || "unit",
           currency: f.currency.value || getDefaultCurrencyCode(),
           listPrice: Number(f.listPrice.value || 0),
@@ -473,8 +506,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
           variantAttributesJson: row?.variantAttributesJson || "{}",
           isAvailableForSellIn: isCombo ? false : f.isAvailableForSellIn.checked,
           isAvailableForSellOut: f.isAvailableForSellOut.checked,
-          trackLotAndExpiry: isCombo ? false : f.trackLotAndExpiry.checked,
-          isActive: row?.isActive !== false
+          trackLotAndExpiry: isCombo ? false : (f.trackLotAndExpiry.checked || requireLotExpiry),
+          isActive: row?.isActive !== false,
+          customFields: customFieldInput.values
         };
         try {
           const saved = await api(isEdit ? `/api/dms/products/${encodeURIComponent(row.id)}` : "/api/dms/products", { method: isEdit ? "PUT" : "POST", body });
@@ -485,7 +519,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
             await openVariantsModal(saved, load);
           }
         }
-        catch (e) { $("#modal-error").textContent = e.message; }
+        catch (e) {
+          $("#modal-error").textContent = applyApiFieldErrors(f, e) ? t("Vui lòng kiểm tra các trường được đánh dấu.") : e.message;
+        }
       });
     }
     $("#btn-create-prod")?.addEventListener("click", () => openProductForm());
@@ -493,7 +529,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
       const btnEl = ev.target.closest("[data-row-action]");
       if (!btnEl) return;
       const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
-      if (btnEl.dataset.rowAction === "detail" && row) return showRecordDetailsModal(row, "Chi tiết sản phẩm", "DmsProduct", "", { onEdit: () => openProductForm(row) });
+      if (btnEl.dataset.rowAction === "detail" && row) return showRecordDetailsModal(row, "Chi tiết sản phẩm", "DmsProduct", customFieldDetailHtml(productSchema, row.customFields), { onEdit: () => openProductForm(row) });
       if (btnEl.dataset.rowAction === "variants" && row) return openVariantsModal(row, load);
       if (btnEl.dataset.rowAction === "combo-items" && row) return openComboItemsModal(row, load);
       if (btnEl.dataset.rowAction === "edit" && row) return openProductForm(row);
@@ -530,14 +566,26 @@ async function renderProductsAndPrices(content, pageId = "products") {
       } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
     };
 
-    function openAttributeForm(row = null) {
+    async function openAttributeForm(row = null) {
+      // Danh sách ngành lấy từ industry profile của BE thay cho danh sách hard-code (Phase 2).
+      let industryOptions;
+      try {
+        const profiles = await loadIndustryProfiles();
+        industryOptions = ["Đa ngành", ...profiles.map((p) => p.name).filter(Boolean)];
+      } catch (e) {
+        if (isAbortError(e)) return;
+        return toast(e.message || "Không tải được danh sách ngành nghề.", "error");
+      }
+      if (!isViewActive(content)) return;
+      // Giữ giá trị ngành cũ đã lưu (chuỗi tự do trước Phase 2) để không mất dữ liệu khi sửa.
+      if (row?.industry && !industryOptions.includes(row.industry)) industryOptions.push(row.industry);
       const isEdit = Boolean(row);
       const seedVals = normalizeArray(row?.values);
       const initialVals = seedVals.length ? seedVals : [{ code: "", value: "", displayOrder: 1 }];
       showModal(isEdit ? "Cập nhật thuộc tính sản phẩm" : "Thêm thuộc tính đa ngành", "Khai báo thuộc tính (Màu sắc, Kích cỡ, Dung tích, Hương vị...) để sinh biến thể SKU.", `<form id="attr-form"><div class="form-grid">
         <label class="field">Mã thuộc tính *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"} placeholder="VD: COLOR, SIZE, VOLUME"></label>
         <label class="field">Tên thuộc tính *<input name="name" value="${escapeHtml(row?.name || "")}" required placeholder="VD: Màu sắc, Kích cỡ, Dung tích"></label>
-        <label class="field">Ngành nghề<select name="industry">${staticOptionsHtml(PRODUCT_INDUSTRY_OPTIONS, row?.industry || "Đa ngành")}</select></label>
+        <label class="field">Ngành nghề<select name="industry">${staticOptionsHtml(industryOptions, row?.industry || "Đa ngành")}</select></label>
         <label class="field">Thứ tự hiển thị<input name="displayOrder" type="number" min="1" value="${escapeHtml(row?.displayOrder ?? 1)}"></label>
       </div>
       <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">${escapeHtml(t("Danh sách giá trị"))}</strong><button type="button" class="button button-small" id="btn-add-aval">＋ Thêm giá trị</button></div>

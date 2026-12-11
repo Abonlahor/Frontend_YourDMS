@@ -54,7 +54,8 @@ YourDMS phải chạy ổn định cho nhiều công ty, nhiều ngành nghề v
 - Phase 1.1: hoàn tất cô lập render ở app shell (84/84 test pass, server chạy được).
 - Phase 1.2a/1.2b/1.2c: hoàn tất hủy request ở tầng mạng, thông báo đổi công ty sau khi tải xong, chặn màn hình cũ ghi vào màn hình mới, lượt tải theo màn hình, dừng render khi tải lại context lỗi (103/103 test pass). Còn mở: object state riêng theo màn hình chuyển vào Phase 3.
 - Phase 1.3: chế độ xem toàn tập đoàn chỉ đọc (quyền đọc theo vai trò ở công ty con, phân hệ = hợp công ty con, cột Công ty). Hoàn tất (BE 50/50, FE 107/107), đã commit và push. Xem [PHASE_1_3_GROUP_CONTEXT.md](./PHASE_1_3_GROUP_CONTEXT.md).
-- **Phase tiếp theo: Phase 2.** Đã chốt 3 industry profile (FMCG/F&B mặc định, Dược phẩm, Vật liệu xây dựng), entity làm trước Product và Outlet, giá trị custom field lưu cột JSON. Thiết kế: [PHASE_2_MASTER_DATA.md](./PHASE_2_MASTER_DATA.md).
+- Phase 2: master data đa ngành cho Sản phẩm và Điểm bán (danh mục ngành lưu trong database có màn hình quản trị, 8 ngành dựng sẵn và Ngành khác, trường tùy chỉnh theo công ty, ẩn trường chuẩn theo ngành, import/export cột `cf:<key>`). Hoàn tất code và kiểm thử (BE 60/60, FE 116/116, kiểm tra trình duyệt FMCG và Dược phẩm), đã commit và push. Báo cáo: [PHASE_2_MASTER_DATA.md](./PHASE_2_MASTER_DATA.md).
+- **Phase tiếp theo: Phase 3** (state riêng theo màn hình; lọc và sắp xếp theo trường tùy chỉnh phía server).
 - Quy tắc commit (người dùng chốt 2026-12-11): xong mỗi phase báo cáo kết quả, chỉ commit/push sau khi người dùng xác nhận.
 
 ## Phase 2 — Master data đa ngành

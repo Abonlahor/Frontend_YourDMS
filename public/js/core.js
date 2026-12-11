@@ -791,3 +791,51 @@ export function resolveActorDisplayName(rawValue, row = null, kind = "created") 
   ensureUserDirectory();
   return mapped || str;
 }
+
+// ===== Phase 2: schema master data đa ngành =====
+const masterDataSchemaCache = new Map();
+let industryProfilesCache = null;
+
+/**
+ * Tải schema (trường chuẩn hiện/ẩn, trường tùy chỉnh, capability) của entity cho công ty hiện tại.
+ * Cache theo phiên workspace context: đổi công ty/tập đoàn thì tự tải lại.
+ * Không tải được thì ném lỗi; nơi gọi không được render form (fail-closed).
+ */
+export async function loadMasterDataSchema(entity, options = {}) {
+  const normalized = String(entity || "").trim().toLowerCase();
+  if (normalized !== "product" && normalized !== "outlet") throw new Error(t("Entity master data không được hỗ trợ."));
+  if (state.contextStatus !== "ready") throw new Error(t("Ngữ cảnh làm việc chưa sẵn sàng. Vui lòng thử lại."));
+  const cacheKey = `${state.contextVersion}:${normalized}`;
+  if (masterDataSchemaCache.has(cacheKey)) return masterDataSchemaCache.get(cacheKey);
+  const version = state.contextVersion;
+  const requestOptions = Object.prototype.hasOwnProperty.call(options, "signal")
+    ? { signal: options.signal }
+    : { pageScoped: false };
+  const schema = await api(`/api/dms/master-data/schema?entity=${encodeURIComponent(normalized)}`, requestOptions);
+  if (!schema || !Array.isArray(schema.standardFields)) throw new Error(t("Không tải được cấu hình trường dữ liệu."));
+  if (!isCurrentWorkspaceContext(version)) throw new Error(t("Ngữ cảnh làm việc đã thay đổi. Vui lòng thử lại."));
+  masterDataSchemaCache.set(cacheKey, schema);
+  return schema;
+}
+
+/** Xóa cache schema sau khi quản trị trường tùy chỉnh, ngành nghề hoặc hiện/ẩn trường. */
+export function invalidateMasterDataSchema() {
+  masterDataSchemaCache.clear();
+}
+
+/** Xóa cache danh mục ngành sau khi quản trị nền tảng thêm, sửa hoặc xóa ngành. */
+export function invalidateIndustryProfiles() {
+  industryProfilesCache = null;
+}
+
+/** Danh sách ngành đang dùng do BE quản lý (thay danh sách ngành hard-code ở FE). */
+export async function loadIndustryProfiles(options = {}) {
+  if (industryProfilesCache) return industryProfilesCache;
+  const requestOptions = Object.prototype.hasOwnProperty.call(options, "signal")
+    ? { signal: options.signal }
+    : { pageScoped: false };
+  const profiles = normalizeArray(await api("/api/dms/industry-profiles", requestOptions));
+  if (!profiles.length) throw new Error(t("Không tải được danh sách ngành nghề."));
+  industryProfilesCache = profiles;
+  return profiles;
+}

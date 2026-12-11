@@ -1,6 +1,7 @@
 import {
-  $, $$, api, beginViewLoad, isViewActive, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, hasPermission, isAdminUser, isGroupContext,
-  loadCompaniesAndSettings, normalizeArray, reloadWorkspaceContext, showModal, closeModal, state, toast, withDeletedQuery
+  $, $$, api, beginViewLoad, isViewActive, escapeHtml, formatValue, getActiveCompany, getDefaultCurrencyCode, hasPermission, invalidateMasterDataSchema,
+  isAdminUser, isGroupContext, loadCompaniesAndSettings, loadIndustryProfiles, loadMasterDataSchema, normalizeArray, reloadWorkspaceContext, showModal,
+  closeModal, invalidateIndustryProfiles, state, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import {
@@ -13,7 +14,10 @@ import {
   SOURCE_DEPARTMENT_OPTIONS, TIMEZONE_OPTIONS,
   getVisiblePermissionResources, pageHeading, setBreadcrumbs, renderTabs, loadingPanel
 } from "./pages-config.js";
-import { bindChannelTargets, currencyOptionsHtml, formatAuditSideSummary, renderAuditHistoryTable, renderDataTable, selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions } from "./ui-table.js";
+import {
+  applyApiFieldErrors, bindChannelTargets, clearFieldErrors, currencyOptionsHtml, formatAuditSideSummary, renderAuditHistoryTable, renderDataTable,
+  selectOptionsHtml, showRecordDetailsModal, staticOptionsHtml, trashFilterOptions
+} from "./ui-table.js";
 
 export async function renderCrmOrAdminPage(pageId, content) {
   if (pageId === "contacts") return renderContacts(content);
@@ -552,12 +556,16 @@ async function renderCompanySettings(content) {
       <div class="panel"><div class="empty-state"><div class="empty-icon">🏢</div><strong>Đang ở chế độ xem toàn tập đoàn</strong>Mỗi công ty con có cấu hình vận hành, tiền tệ, giao diện và logo riêng. Hãy chọn một công ty con cụ thể ở bộ chuyển đổi góc trên để chỉnh sửa cấu hình.</div></div>`;
     return;
   }
-  content.innerHTML = `${pageHeading("Cấu hình hệ thống theo công ty", "Thiết lập thông số vận hành, quy tắc GPS, lịch công tác và bật/tắt phân hệ tùy chọn.")}<div id="set-region">${loadingPanel()}</div>`;
+  if (!["general", "custom-fields"].includes(state.tab)) state.tab = "general";
+  const settingsTabs = [{ label: "Cấu hình chung", value: "general" }, { label: "Ngành nghề & trường tùy chỉnh", value: "custom-fields" }];
+  content.innerHTML = `${pageHeading("Cấu hình hệ thống theo công ty", "Thiết lập thông số vận hành, quy tắc GPS, lịch công tác và bật/tắt phân hệ tùy chọn.")}${renderTabs(settingsTabs, state.tab)}<div id="set-region">${loadingPanel()}</div>`;
   const region = $("#set-region");
+  if (state.tab === "custom-fields") return renderCustomFieldsAdmin(content, region);
   try {
-    const [s, currencies] = await Promise.all([
+    const [s, currencies, industryProfiles] = await Promise.all([
       api("/api/dms/company-settings"),
-      api("/api/dms/currencies").catch(() => [])
+      api("/api/dms/currencies").catch(() => []),
+      loadIndustryProfiles().catch(() => null)
     ]);
     if (!isViewActive(content)) return;
     state.companySettings = s;
@@ -573,6 +581,9 @@ async function renderCompanySettings(content) {
         </div>
         ${renderLogoPickerHtml(activeCompany?.logoUrl || "", "logoUrl")}
       </div>
+      <label class="field">Ngành nghề (industry profile)${industryProfiles
+        ? `<select name="industryProfileCode">${industryProfiles.map((p) => `<option value="${escapeHtml(p.code)}" ${String(s.industryProfileCode || "FMCG") === String(p.code) ? "selected" : ""}>${escapeHtml(p.name)}</option>`).join("")}</select><small class="field-hint">Đổi ngành sẽ thêm trường mặc định của ngành, không xóa dữ liệu đã có.</small>`
+        : `<select name="industryProfileCode" disabled><option>${escapeHtml(s.industryProfileCode || "FMCG")}</option></select><small class="field-hint">${escapeHtml(t("Không tải được danh sách ngành nghề, giữ nguyên ngành hiện tại."))}</small>`}</label>
       <label class="field">Múi giờ hiển thị<select name="timeZoneId" required>${staticOptionsHtml(TIMEZONE_OPTIONS, s.timeZoneId || "Asia/Ho_Chi_Minh")}</select></label>
       <label class="field">Tiền tệ mặc định<select name="defaultCurrencyCode" required>${currencyOptionsHtml(s.defaultCurrencyCode || getDefaultCurrencyCode())}</select></label>
       <label class="field">Bán kính GPS hợp lệ mặc định (m)<input name="gpsRadiusMeters" type="number" min="0" value="${s.gpsRadiusMeters ?? 200}" required></label>
@@ -779,10 +790,13 @@ async function renderCompanySettings(content) {
         themeMode: f.themeMode?.value || "light",
         brandAccentColor: f.brandAccentColor?.value || "",
         logoUrl: f.logoUrl?.value || "",
-        defaultCurrencyCode: f.defaultCurrencyCode?.value || getDefaultCurrencyCode()
+        defaultCurrencyCode: f.defaultCurrencyCode?.value || getDefaultCurrencyCode(),
+        // Không tải được danh sách ngành thì không gửi field này, BE giữ nguyên ngành hiện tại.
+        ...(f.industryProfileCode && !f.industryProfileCode.disabled ? { industryProfileCode: f.industryProfileCode.value } : {})
       };
       try {
         state.companySettings = await api("/api/dms/company-settings", { method: "PUT", body });
+        invalidateMasterDataSchema();
         if (!(await reloadWorkspaceContext())) return;
         document.dispatchEvent(new CustomEvent("yourdms:modules-changed"));
         applyCompanyThemeFromSettings(state.companySettings, state.companyId);
@@ -911,6 +925,159 @@ async function renderCompanySettings(content) {
 }
 
 // 7. DYNAMIC ROLES & PERMISSION MATRIX
+const CUSTOM_FIELD_ENTITY_OPTIONS = [
+  { value: "product", label: "Sản phẩm" },
+  { value: "outlet", label: "Điểm bán" }
+];
+
+const CUSTOM_FIELD_TYPE_OPTIONS = [
+  { value: "text", label: "Văn bản" },
+  { value: "number", label: "Số" },
+  { value: "date", label: "Ngày" },
+  { value: "boolean", label: "Có / không" },
+  { value: "select", label: "Chọn một" },
+  { value: "multiselect", label: "Chọn nhiều" }
+];
+
+/**
+ * Phase 2: quản trị trường tùy chỉnh và hiện/ẩn trường chuẩn theo entity.
+ * Ngành nghề chọn ở tab Cấu hình chung; BE là nơi kiểm tra kiểu, lựa chọn và bắt buộc.
+ */
+async function renderCustomFieldsAdmin(content, region) {
+  const canManage = isAdminUser() || hasPermission("settings", "update");
+  const entityLabels = Object.fromEntries(CUSTOM_FIELD_ENTITY_OPTIONS.map((x) => [x.value, x.label]));
+  const typeLabels = Object.fromEntries(CUSTOM_FIELD_TYPE_OPTIONS.map((x) => [x.value, x.label]));
+  if (!["product", "outlet"].includes(state.filters?.cfEntity)) state.filters = { ...state.filters, cfEntity: "product" };
+  region.innerHTML = `<div class="panel" id="cf-visibility-panel">${loadingPanel()}</div><div id="cf-table-region" style="margin-top:18px">${loadingPanel()}</div>`;
+  const visibilityPanel = $("#cf-visibility-panel");
+  const tableRegion = $("#cf-table-region");
+
+  async function loadCustomFields() {
+    const loadTicket = beginViewLoad(content, "loadCustomFields");
+    try {
+      const entity = state.filters.cfEntity;
+      const params = new URLSearchParams({ entity, page: String(state.pageNumber), pageSize: String(state.pageSize) });
+      if (state.search) params.set("search", state.search);
+      const [res, schema] = await Promise.all([
+        api(withDeletedQuery(`/api/dms/custom-fields?${params}`), { signal: loadTicket.signal }),
+        loadMasterDataSchema(entity, { signal: loadTicket.signal })
+      ]);
+      if (!loadTicket.isCurrent()) return;
+      state.pageData = normalizeArray(res);
+      state.total = Number(res?.total ?? state.pageData.length);
+      const hideable = normalizeArray(schema.standardFields).filter((f) => f.hideable);
+      visibilityPanel.innerHTML = `<div class="panel-header"><div><h2>${escapeHtml(t("Trường chuẩn hiển thị"))} · ${escapeHtml(t(entityLabels[entity]))}</h2><div class="panel-subtitle">${escapeHtml(t("Ngành hiện tại"))}: <strong>${escapeHtml(schema.industryProfile?.name || schema.industryProfile?.code || "—")}</strong>. ${escapeHtml(t("Bỏ chọn để ẩn trường không dùng cho ngành của công ty. Ẩn trên giao diện không thay đổi dữ liệu đã lưu."))}</div></div>
+        ${canManage ? `<button class="button button-small" id="btn-save-visibility" type="button">${escapeHtml(t("Lưu hiện/ẩn trường"))}</button>` : ""}</div>
+        <div class="switch-grid">${hideable.map((f) => `<label class="switch-card"><input type="checkbox" name="cf-visible" value="${escapeHtml(f.key)}" ${f.visible !== false ? "checked" : ""} ${canManage ? "" : "disabled"}><div><strong>${escapeHtml(t(f.label || f.key))}</strong></div></label>`).join("") || `<div class="empty-state">${escapeHtml(t("Entity này không có trường chuẩn ẩn được."))}</div>`}</div>`;
+      $("#btn-save-visibility")?.addEventListener("click", async () => {
+        const fields = Object.fromEntries([...visibilityPanel.querySelectorAll('input[name="cf-visible"]')].map((x) => [x.value, x.checked]));
+        try {
+          await api("/api/dms/master-data/field-visibility", { method: "PUT", body: { entity, fields } });
+          invalidateMasterDataSchema();
+          toast("Đã lưu hiện/ẩn trường chuẩn.", "success");
+          loadCustomFields();
+        } catch (e) { toast(e.message, "error"); }
+      });
+
+      renderDataTable(tableRegion, {
+        rows: state.pageData, search: state.search, paginated: true, pageNumber: state.pageNumber, pageSize: state.pageSize, total: state.total,
+        onPageChange: (p) => { state.pageNumber = p; loadCustomFields(); },
+        onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; loadCustomFields(); },
+        onServerSearch: (v) => { state.search = v; state.pageNumber = 1; loadCustomFields(); },
+        toolbarHtml: `<select id="cf-entity" class="filter-control">${CUSTOM_FIELD_ENTITY_OPTIONS.map((o) => `<option value="${o.value}" ${entity === o.value ? "selected" : ""}>${escapeHtml(t(o.label))}</option>`).join("")}</select>${canManage ? `<button class="button button-primary" id="btn-create-cf" type="button">＋ ${escapeHtml(t("Thêm trường tùy chỉnh"))}</button>` : ""}`,
+        columns: [
+          ["key", "Mã trường"], ["label", "Nhãn"],
+          ["dataType", "Kiểu dữ liệu", (r) => escapeHtml(t(typeLabels[r.dataType] || r.dataType || "—"))],
+          ["options", "Lựa chọn", (r) => escapeHtml(normalizeArray(r.options).join(", ") || "—")],
+          ["isRequired", "Bắt buộc"], ["showInList", "Hiện trên bảng"], ["isActive", "Đang dùng"],
+          ["source", "Nguồn", (r) => escapeHtml(t(r.source === "profile" ? "Theo ngành" : "Công ty thêm"))]
+        ],
+        actions: () => canManage ? [{ id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }] : [],
+        bulkDeleteUrl: canManage ? "/api/dms/custom-fields" : "",
+        ...trashFilterOptions("custom-fields", loadCustomFields, "settings")
+      });
+      $("#cf-entity")?.addEventListener("change", (e) => { state.filters = { ...state.filters, cfEntity: e.target.value }; state.pageNumber = 1; loadCustomFields(); });
+      $("#btn-create-cf")?.addEventListener("click", () => openCustomFieldForm());
+    } catch (e) {
+      if (!loadTicket.isCurrent()) return;
+      // Fail-closed: không có schema thì không hiển thị cấu hình trường.
+      visibilityPanel.innerHTML = "";
+      tableRegion.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`;
+    }
+  }
+
+  function openCustomFieldForm(row = null) {
+    const isEdit = Boolean(row);
+    const entity = row?.entity || state.filters.cfEntity;
+    const dataType = row?.dataType || "text";
+    const errorSlot = (key) => `<small class="field-error-text" data-field-error="${key}" hidden></small>`;
+    showModal(isEdit ? "Cập nhật trường tùy chỉnh" : "Thêm trường tùy chỉnh", "Mã trường và kiểu dữ liệu không đổi được sau khi tạo.", `<form id="cf-form"><div class="form-grid">
+      <label class="field">Áp dụng cho<select name="entity" ${isEdit ? "disabled" : ""}>${staticOptionsHtml(CUSTOM_FIELD_ENTITY_OPTIONS, entity)}</select>${errorSlot("entity")}</label>
+      <label class="field">Mã trường *<input name="key" value="${escapeHtml(row?.key || "")}" ${isEdit ? "readonly" : "required"} placeholder="vd: license_no" pattern="[a-z][a-z0-9_]{1,59}">${errorSlot("key")}</label>
+      <label class="field">Nhãn hiển thị *<input name="label" value="${escapeHtml(row?.label || "")}" required maxlength="120">${errorSlot("label")}</label>
+      <label class="field">Kiểu dữ liệu<select name="dataType" id="cf-type" ${isEdit ? "disabled" : ""}>${staticOptionsHtml(CUSTOM_FIELD_TYPE_OPTIONS, dataType)}</select>${errorSlot("dataType")}</label>
+      <label class="field full" id="cf-options-wrap">Danh sách lựa chọn (mỗi dòng một giá trị)<textarea name="options" rows="4">${escapeHtml(normalizeArray(row?.options).join("\n"))}</textarea>${errorSlot("options")}</label>
+      <label class="field">Thứ tự hiển thị<input name="displayOrder" type="number" min="1" value="${escapeHtml(row?.displayOrder ?? 1)}"></label>
+      <div class="field full"><div class="switch-grid">
+        <label class="switch-card"><input type="checkbox" name="isRequired" ${row?.isRequired ? "checked" : ""}><div><strong>Bắt buộc nhập</strong><small>Chỉ áp dụng trên Web; ứng dụng di động cũ không bị chặn</small></div></label>
+        <label class="switch-card"><input type="checkbox" name="showInList" ${row?.showInList ? "checked" : ""}><div><strong>Hiện trên bảng danh sách</strong></div></label>
+        <label class="switch-card"><input type="checkbox" name="isActive" ${row?.isActive !== false ? "checked" : ""}><div><strong>Đang dùng</strong><small>Tắt để ẩn khỏi form mà vẫn giữ dữ liệu đã nhập</small></div></label>
+      </div></div>
+    </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`, true);
+    const syncOptions = () => {
+      const type = $("#cf-type")?.value || dataType;
+      const wrap = $("#cf-options-wrap");
+      if (wrap) wrap.hidden = !["select", "multiselect"].includes(type);
+    };
+    $("#cf-type")?.addEventListener("change", syncOptions);
+    syncOptions();
+    $("#cf-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      clearFieldErrors(f);
+      $("#modal-error").textContent = "";
+      const body = {
+        entity: isEdit ? row.entity : f.entity.value,
+        key: isEdit ? row.key : f.key.value.trim(),
+        label: f.label.value.trim(),
+        dataType: isEdit ? row.dataType : f.dataType.value,
+        options: String(f.options.value || "").split("\n").map((x) => x.trim()).filter(Boolean),
+        isRequired: f.isRequired.checked,
+        showInList: f.showInList.checked,
+        isActive: f.isActive.checked,
+        displayOrder: Number(f.displayOrder.value || 1),
+        filterable: Boolean(row?.filterable)
+      };
+      try {
+        await api(isEdit ? `/api/dms/custom-fields/${encodeURIComponent(row.id)}` : "/api/dms/custom-fields", { method: isEdit ? "PUT" : "POST", body });
+        invalidateMasterDataSchema();
+        closeModal();
+        toast(isEdit ? "Đã cập nhật trường tùy chỉnh." : "Đã thêm trường tùy chỉnh.", "success");
+        loadCustomFields();
+      } catch (e) {
+        $("#modal-error").textContent = applyApiFieldErrors(f, e) ? t("Vui lòng kiểm tra các trường được đánh dấu.") : e.message;
+      }
+    });
+  }
+
+  tableRegion.addEventListener("click", async (ev) => {
+    const btnEl = ev.target.closest("[data-row-action]");
+    if (!btnEl) return;
+    const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
+    if (btnEl.dataset.rowAction === "edit" && row) return openCustomFieldForm(row);
+    if (btnEl.dataset.rowAction === "delete") {
+      if (!confirm(t("Xóa trường tùy chỉnh này? Dữ liệu đã nhập được giữ lại và khôi phục được từ thùng rác."))) return;
+      try {
+        await api(`/api/dms/custom-fields/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" });
+        invalidateMasterDataSchema();
+        toast("Đã xóa trường tùy chỉnh.", "success");
+        loadCustomFields();
+      } catch (e) { toast(e.message, "error"); }
+    }
+  });
+  await loadCustomFields();
+}
+
 function renderPermissionMatrixTable(permMap, idPrefix = "perm-matrix", { defaultSeeFromView = true } = {}) {
   const resources = getVisiblePermissionResources(state.enabledModules);
   const actions = ["canSee", "canView", "canCreate", "canUpdate", "canDelete", "canRestore", "canApprove", "canExport"];
@@ -1045,19 +1212,224 @@ async function renderDynamicRoles(content) {
   await load();
 }
 
+/**
+ * Phase 2 (phương án A): danh mục ngành cấp nền tảng lưu ở BE. Chỉ quản trị nền tảng thêm, sửa, ngừng dùng,
+ * xóa và khôi phục ngành. Form chạy trong trang (không dùng modal) vì có danh sách trường mẫu dài.
+ */
+async function renderIndustryProfilesAdmin(content, region) {
+  if (!state.user?.isPlatformAdmin) {
+    region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(t("Chỉ quản trị nền tảng được quản lý danh mục ngành."))}</div></div>`;
+    return;
+  }
+  const entityLabels = Object.fromEntries(CUSTOM_FIELD_ENTITY_OPTIONS.map((x) => [x.value, x.label]));
+  let meta = null;
+
+  async function loadIndustryProfilesAdmin() {
+    const loadTicket = beginViewLoad(content, "loadIndustryProfilesAdmin");
+    try {
+      const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
+      if (state.search) params.set("search", state.search);
+      const [res, metaRes] = await Promise.all([
+        api(withDeletedQuery(`/api/platform/industry-profiles?${params}`), { signal: loadTicket.signal }),
+        meta ? Promise.resolve(meta) : api("/api/platform/industry-profiles/meta", { signal: loadTicket.signal })
+      ]);
+      if (!loadTicket.isCurrent()) return;
+      meta = metaRes;
+      state.pageData = normalizeArray(res);
+      state.total = Number(res?.total ?? state.pageData.length);
+      renderDataTable(region, {
+        rows: state.pageData, search: state.search, paginated: true, pageNumber: state.pageNumber, pageSize: state.pageSize, total: state.total,
+        onPageChange: (p) => { state.pageNumber = p; loadIndustryProfilesAdmin(); },
+        onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; loadIndustryProfilesAdmin(); },
+        onServerSearch: (v) => { state.search = v; state.pageNumber = 1; loadIndustryProfilesAdmin(); },
+        toolbarHtml: `<button class="button button-primary" id="btn-create-industry" type="button">＋ ${escapeHtml(t("Thêm ngành"))}</button>`,
+        columns: [
+          ["code", "Mã ngành"], ["name", "Tên ngành"],
+          ["isSystem", "Nguồn", (r) => escapeHtml(t(r.isSystem ? "Dựng sẵn" : "Tự tạo"))],
+          ["capabilities", "Bắt buộc lô / hạn dùng", (r) => escapeHtml(t(normalizeArray(r.capabilities).includes("product.requireLotExpiry") ? "Có" : "Không"))],
+          ["hiddenStandardFields", "Trường chuẩn ẩn", (r) => escapeHtml(Object.values(r.hiddenStandardFields || {}).flat().length || "—")],
+          ["defaultFields", "Trường mẫu", (r) => escapeHtml(normalizeArray(r.defaultFields).length || "—")],
+          ["companyCount", "Số công ty dùng"], ["isActive", "Đang dùng"], ["displayOrder", "Thứ tự"]
+        ],
+        actions: () => [{ id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
+        ...trashFilterOptions("industry-profiles", loadIndustryProfilesAdmin)
+      });
+      $("#btn-create-industry")?.addEventListener("click", () => openIndustryProfileForm());
+    } catch (e) {
+      if (!loadTicket.isCurrent()) return;
+      region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`;
+    }
+  }
+
+  const errorSlot = (key) => `<small class="field-error-text" data-field-error="${escapeHtml(key)}" hidden></small>`;
+
+  function fieldRowHtml(field = {}) {
+    const dataType = field.dataType || "text";
+    return `<div class="panel industry-field-row" style="margin-top:10px"><div class="form-grid">
+      <label class="field">Áp dụng cho<select data-k="entity">${staticOptionsHtml(CUSTOM_FIELD_ENTITY_OPTIONS, field.entity || "product")}</select><span data-slot="entity"></span></label>
+      <label class="field">Mã trường *<input data-k="key" value="${escapeHtml(field.key || "")}" placeholder="vd: license_no"><span data-slot="key"></span></label>
+      <label class="field">Nhãn hiển thị *<input data-k="label" value="${escapeHtml(field.label || "")}" maxlength="120"><span data-slot="label"></span></label>
+      <label class="field">Kiểu dữ liệu<select data-k="dataType">${staticOptionsHtml(CUSTOM_FIELD_TYPE_OPTIONS, dataType)}</select><span data-slot="dataType"></span></label>
+      <label class="field full" data-options-wrap ${["select", "multiselect"].includes(dataType) ? "" : "hidden"}>Lựa chọn (ngăn cách bằng dấu ;)<input data-k="options" value="${escapeHtml(normalizeArray(field.options).join("; "))}"><span data-slot="options"></span></label>
+      <label class="field">Thứ tự<input data-k="displayOrder" type="number" min="1" value="${escapeHtml(field.displayOrder ?? 1)}"></label>
+      <div class="field full"><div class="switch-grid">
+        <label class="switch-card"><input type="checkbox" data-k="isRequired" ${field.isRequired ? "checked" : ""}><div><strong>Bắt buộc nhập</strong><small>Chỉ chặn trên Web</small></div></label>
+        <label class="switch-card"><input type="checkbox" data-k="showInList" ${field.showInList ? "checked" : ""}><div><strong>Hiện trên bảng danh sách</strong></div></label>
+      </div></div>
+      <div class="field full"><button class="button button-small" type="button" data-remove-field>Bỏ trường này</button></div>
+    </div></div>`;
+  }
+
+  // Gắn ô lỗi theo vị trí dòng để lỗi BE "defaultFields[i].key" hiện đúng tại field.
+  function reindexFieldRows(container) {
+    [...container.querySelectorAll(".industry-field-row")].forEach((rowEl, index) => {
+      rowEl.querySelectorAll("[data-slot]").forEach((slot) => {
+        slot.innerHTML = errorSlot(`defaultFields[${index}].${slot.dataset.slot}`);
+      });
+    });
+  }
+
+  function openIndustryProfileForm(row = null) {
+    const isEdit = Boolean(row);
+    const capabilities = normalizeArray(row?.capabilities);
+    const hidden = row?.hiddenStandardFields || {};
+    const standardFields = meta?.standardFields || {};
+    const capabilityHtml = normalizeArray(meta?.capabilities).map((c) => `<label class="switch-card"><input type="checkbox" name="capability" value="${escapeHtml(c.code)}" ${capabilities.includes(c.code) ? "checked" : ""}><div><strong>${escapeHtml(t(c.label || c.code))}</strong></div></label>`).join("");
+    const hiddenHtml = Object.entries(standardFields).map(([entity, fields]) => {
+      const hideable = normalizeArray(fields).filter((f) => f.hideable);
+      if (!hideable.length) return "";
+      const current = normalizeArray(hidden[entity]);
+      return `<div class="field full"><span class="field-label-text">${escapeHtml(t("Ẩn trường chuẩn"))} · ${escapeHtml(t(entityLabels[entity] || entity))}</span><div class="switch-grid">${hideable.map((f) => `<label class="switch-card"><input type="checkbox" name="hidden" data-entity="${escapeHtml(entity)}" value="${escapeHtml(f.key)}" ${current.includes(f.key) ? "checked" : ""}><div><strong>${escapeHtml(t(f.label || f.key))}</strong></div></label>`).join("")}</div>${errorSlot(`hiddenStandardFields.${entity}`)}</div>`;
+    }).join("");
+
+    region.innerHTML = `<form id="industry-form" class="panel">
+      <div class="panel-header"><div><h2>${escapeHtml(t(isEdit ? "Cập nhật ngành" : "Thêm ngành"))}${isEdit ? `: ${escapeHtml(row.name)}` : ""}</h2><div class="panel-subtitle">${escapeHtml(t("Công ty chọn ngành ở Cấu hình công ty. Đổi ngành chỉ thêm trường mẫu còn thiếu, không xóa dữ liệu. Mã ngành không đổi được sau khi tạo."))}</div></div>
+        <button class="button button-small" type="button" id="btn-industry-back">${escapeHtml(t("Quay lại danh sách"))}</button></div>
+      <div class="form-grid">
+        <label class="field">Mã ngành *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"} placeholder="vd: MEDICAL_DEVICES" maxlength="30">${errorSlot("code")}</label>
+        <label class="field">Tên ngành *<input name="name" value="${escapeHtml(row?.name || "")}" required maxlength="120">${errorSlot("name")}</label>
+        <label class="field full">Mô tả<input name="description" value="${escapeHtml(row?.description || "")}" maxlength="500">${errorSlot("description")}</label>
+        <label class="field">Thứ tự hiển thị<input name="displayOrder" type="number" min="1" value="${escapeHtml(row?.displayOrder ?? 1)}"></label>
+        <div class="field"><label class="switch-card"><input type="checkbox" name="isActive" ${row?.isActive !== false ? "checked" : ""}><div><strong>Đang dùng</strong><small>Tắt để không cho công ty chọn mới; công ty đang dùng vẫn giữ nguyên</small></div></label>${errorSlot("isActive")}</div>
+        <div class="field full"><span class="field-label-text">${escapeHtml(t("Năng lực của ngành"))}</span><div class="switch-grid">${capabilityHtml}</div>${errorSlot("capabilities")}</div>
+        ${hiddenHtml}
+      </div>
+      <div class="form-section-head" style="margin-top:18px"><strong>${escapeHtml(t("Trường mẫu tạo sẵn cho công ty"))}</strong></div>
+      <div id="industry-fields">${normalizeArray(row?.defaultFields).map((f) => fieldRowHtml(f)).join("")}</div>
+      ${errorSlot("defaultFields")}
+      <div style="margin-top:10px"><button class="button" type="button" id="btn-add-industry-field">＋ ${escapeHtml(t("Thêm trường mẫu"))}</button></div>
+      <div class="form-error" id="industry-form-error"></div>
+      <div class="modal-actions"><button class="button" type="button" id="btn-industry-cancel">Hủy</button><button class="button button-primary" type="submit">${escapeHtml(t(isEdit ? "Lưu thay đổi" : "Tạo ngành"))}</button></div>
+    </form>`;
+
+    const form = $("#industry-form");
+    const fieldsContainer = $("#industry-fields");
+    reindexFieldRows(fieldsContainer);
+    const backToList = () => loadIndustryProfilesAdmin();
+    $("#btn-industry-back").addEventListener("click", backToList);
+    $("#btn-industry-cancel").addEventListener("click", backToList);
+    $("#btn-add-industry-field").addEventListener("click", () => {
+      fieldsContainer.insertAdjacentHTML("beforeend", fieldRowHtml());
+      reindexFieldRows(fieldsContainer);
+    });
+    fieldsContainer.addEventListener("click", (ev) => {
+      const removeBtn = ev.target.closest("[data-remove-field]");
+      if (!removeBtn) return;
+      removeBtn.closest(".industry-field-row")?.remove();
+      reindexFieldRows(fieldsContainer);
+    });
+    fieldsContainer.addEventListener("change", (ev) => {
+      if (ev.target.dataset?.k !== "dataType") return;
+      const wrap = ev.target.closest(".industry-field-row")?.querySelector("[data-options-wrap]");
+      if (wrap) wrap.hidden = !["select", "multiselect"].includes(ev.target.value);
+    });
+
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      clearFieldErrors(form);
+      $("#industry-form-error").textContent = "";
+      const hiddenStandardFields = {};
+      form.querySelectorAll('input[name="hidden"]:checked').forEach((x) => {
+        (hiddenStandardFields[x.dataset.entity] ||= []).push(x.value);
+      });
+      const defaultFields = [...fieldsContainer.querySelectorAll(".industry-field-row")].map((rowEl) => {
+        const value = (k) => rowEl.querySelector(`[data-k="${k}"]`);
+        const dataType = value("dataType").value;
+        return {
+          entity: value("entity").value,
+          key: value("key").value.trim(),
+          label: value("label").value.trim(),
+          dataType,
+          options: ["select", "multiselect"].includes(dataType) ? String(value("options").value || "").split(";").map((x) => x.trim()).filter(Boolean) : [],
+          isRequired: value("isRequired").checked,
+          showInList: value("showInList").checked,
+          displayOrder: Number(value("displayOrder").value || 1)
+        };
+      });
+      const body = {
+        code: isEdit ? row.code : form.code.value.trim().toUpperCase(),
+        name: form.name.value.trim(),
+        description: form.description.value.trim() || null,
+        capabilities: [...form.querySelectorAll('input[name="capability"]:checked')].map((x) => x.value),
+        hiddenStandardFields,
+        defaultFields,
+        isActive: form.isActive.checked,
+        displayOrder: Number(form.displayOrder.value || 1)
+      };
+      try {
+        await api(isEdit ? `/api/platform/industry-profiles/${encodeURIComponent(row.id)}` : "/api/platform/industry-profiles", { method: isEdit ? "PUT" : "POST", body });
+        if (!isViewActive(content)) return;
+        invalidateIndustryProfiles();
+        invalidateMasterDataSchema();
+        toast(isEdit ? "Đã cập nhật ngành." : "Đã thêm ngành.", "success");
+        loadIndustryProfilesAdmin();
+      } catch (e) {
+        if (!isViewActive(content)) return;
+        // Giữ nguyên dữ liệu đã nhập, báo lỗi tại field.
+        $("#industry-form-error").textContent = applyApiFieldErrors(form, e) ? t("Vui lòng kiểm tra các trường được đánh dấu.") : e.message;
+      }
+    });
+  }
+
+  region.addEventListener("click", async (ev) => {
+    const btnEl = ev.target.closest("[data-row-action]");
+    if (!btnEl) return;
+    const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
+    if (btnEl.dataset.rowAction === "edit" && row) return openIndustryProfileForm(row);
+    if (btnEl.dataset.rowAction === "delete") {
+      if (!confirm(t("Xóa ngành này? Ngành đang được công ty sử dụng thì không xóa được. Ngành đã xóa khôi phục được từ thùng rác."))) return;
+      try {
+        await api(`/api/platform/industry-profiles/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" });
+        invalidateIndustryProfiles();
+        toast("Đã xóa ngành.", "success");
+        loadIndustryProfilesAdmin();
+      } catch (e) { toast(e.message, "error"); }
+    }
+  });
+
+  await loadIndustryProfilesAdmin();
+}
+
 // 8. COMPANY GROUPS & COMPANIES (Multi-Tenant & Tập đoàn)
 async function renderCompaniesAndGroups(content) {
   setBreadcrumbs("Tập đoàn & công ty");
-  if (!["companies", "groups"].includes(state.tab)) state.tab = "companies";
   const isPlat = Boolean(state.user?.isPlatformAdmin);
+  // Danh mục ngành là dữ liệu cấp nền tảng: chỉ quản trị nền tảng thấy tab (fail-closed).
+  if (!["companies", "groups", ...(isPlat ? ["industries"] : [])].includes(state.tab)) state.tab = "companies";
   const canCreateCompany = isPlat || Boolean(state.user?.userCompanyGroupId);
-  const tabs = [{ label: "Danh sách công ty", value: "companies" }, { label: "Tập đoàn", value: "groups" }];
-  const btn = state.tab === "companies"
+  const tabs = [
+    { label: "Danh sách công ty", value: "companies" },
+    { label: "Tập đoàn", value: "groups" },
+    ...(isPlat ? [{ label: "Danh mục ngành", value: "industries" }] : [])
+  ];
+  const btn = state.tab === "industries" ? ""
+    : state.tab === "companies"
     ? `${canCreateCompany ? `<button class="button button-primary" id="btn-create-comp" type="button">＋ Tạo công ty</button>` : ""}${isPlat ? `<button class="button" id="btn-user-comp" type="button">Cấp quyền đa công ty</button>` : ""}<button class="button" id="btn-comp-theme" type="button">Giao diện &amp; logo</button>`
     : `${isPlat ? `<button class="button button-primary" id="btn-create-grp" type="button">＋ Tạo tập đoàn</button>` : ""}`;
   content.innerHTML = `${pageHeading("Quản trị đa công ty & tập đoàn", "Mỗi công ty có ô biểu tượng/logo riêng và dữ liệu cách ly tuyệt đối; cấp tập đoàn có thể xem hợp nhất dữ liệu các công ty con.", btn)}${renderTabs(tabs, state.tab)}<div id="comp-region">${loadingPanel()}</div>`;
   const region = $("#comp-region");
   $("#btn-comp-theme")?.addEventListener("click", () => openThemeStudioModal());
+  if (state.tab === "industries") return renderIndustryProfilesAdmin(content, region);
 
   if (state.tab === "companies") {
     state.filters.compViewMode = state.filters.compViewMode || "grid";

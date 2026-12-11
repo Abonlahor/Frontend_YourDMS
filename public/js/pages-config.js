@@ -295,7 +295,7 @@ export const DMS_ROLE_OPTIONS = ["CD", "NSM", "RSM", "ASM", "SS", "NPP", "SR", "
 
 export const PRODUCT_CATEGORY_OPTIONS = ["Cà phê", "Đồ uống", "Thực phẩm", "Bánh kẹo", "Hàng tiêu dùng", "Thời trang", "Mỹ phẩm", "Điện tử", "Dược phẩm", "Vật liệu xây dựng", "Khác"];
 
-export const PRODUCT_INDUSTRY_OPTIONS = ["Đa ngành", "F&B / Đồ uống", "FMCG / Bán lẻ", "Thời trang", "Mỹ phẩm", "Điện tử", "Dược phẩm", "Vật liệu xây dựng", "Khác"];
+// Danh sách ngành nghề lấy từ GET /api/dms/industry-profiles (Phase 2), không khai báo cứng ở FE.
 
 export const POSM_MATERIAL_OPTIONS = ["Kệ trưng bày", "Standee", "Poster", "Bảng hiệu", "Tủ mát", "Ô dù", "Vật phẩm khác"];
 

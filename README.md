@@ -13,6 +13,7 @@ Responsive bilingual (Vietnamese / English) Web Portal for the **YourDMS v2 (Mul
 > - [Mô hình master data đa ngành mục tiêu](./docs/MASTER_DATA_TARGET.md)
 > - [Baseline Phase 0](./docs/PHASE_0_BASELINE.md)
 > - [Phase 1 — Context và security boundary (gồm Phase 1.2)](./docs/PHASE_1_CONTEXT_SECURITY.md)
+> - [Phase 2 — Master data đa ngành (thiết kế và báo cáo)](./docs/PHASE_2_MASTER_DATA.md)
 
 ## Requirements
 
@@ -81,6 +82,7 @@ Desktop uses the collapsible sidebar, Bento Executive shell, uniform `Plus Jakar
   - `api()` tự gắn tín hiệu hủy của phiên render cho request **GET**; chuyển trang hoặc mở lại màn hình sẽ hủy request cũ ở tầng mạng. Request POST/PUT/PATCH/DELETE không bị hủy.
   - Request dùng chung toàn app (context, điều hướng, danh bạ nhân viên) truyền `{ pageScoped: false }`.
   - Trong `views-*.js`, sau mỗi `await` trên đường tải dữ liệu phải kiểm tra `if (!isViewActive(content)) return;` trước khi ghi DOM hoặc `state`.
+- Master data đa ngành (Phase 2): form và bảng Sản phẩm, Điểm bán dựng theo `loadMasterDataSchema(entity)` trong `core.js` (cache theo `contextVersion`, fail-closed: không tải được schema thì không mở form). Trường tùy chỉnh dùng helper trong `ui-table.js` (`customFieldInputsHtml`, `readCustomFieldValues`, `applyApiFieldErrors`, `customFieldColumns`, `customFieldDetailHtml`). Chọn hồ sơ ngành ở Cấu hình công ty, quản trị trường tùy chỉnh ở tab Trường tùy chỉnh cùng màn hình. Quản trị nền tảng thêm/sửa ngành ở tab Danh mục ngành của trang Tập đoàn & công ty.
 - Triển khai Docker Linux (MVP 1 server hoặc Production tách node Web/BE & Mobile App): xem [Dockerfile](./Dockerfile) và [docker-compose.mvp.yml](file:///E:/github/backend_YourDMS/deploy/docker-compose.mvp.yml).
 
 The UI follows the API capabilities described in [All_api.md](./All_api.md) and the backend contract at [backend_YourDMS/Main/All_api.md](file:///E:/github/backend_YourDMS/Main/All_api.md).
