@@ -225,7 +225,8 @@ function canUserAccessTrash(trashResource, explicitPermResource = "") {
 }
 
 const DELETE_ACTION_IDS = ["delete", "del-uom", "del-conv", "delete-wa", "cancel"];
-const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register"];
+// Phase 3b: "submit-doa" (gửi duyệt điểm bán nháp) và "coverage" (vùng phủ NPP) là thao tác ghi, cần quyền update của màn hình.
+const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register", "submit-doa", "coverage"];
 const APPROVE_ACTION_IDS = ["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver"];
 
 function isActionAllowedByPermission(actId, permKey) {
@@ -1475,7 +1476,8 @@ export function showLoadError(region, error, onRetry = null) {
 function fieldLabelFor(form, key) {
   const holder = form?.querySelector?.(`[data-field-error="${key}"]`)?.closest?.(".field");
   const raw = holder?.querySelector?.(".field-label-text, span")?.textContent || holder?.firstChild?.textContent || "";
-  return String(raw).replace(/\*\s*$/, "").trim();
+  // Bỏ dấu * bắt buộc và nút gợi ý "?" (field-tooltips) ở cuối nhãn.
+  return String(raw).replace(/[\s*?]+$/, "").trim();
 }
 
 /**

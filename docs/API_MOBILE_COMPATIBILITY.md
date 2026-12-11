@@ -47,3 +47,10 @@ Mỗi thay đổi API phải ghi:
 4. Ghi migration/deprecation date.
 5. Release additive trước.
 6. Chỉ xóa contract cũ sau khi Mobile migrate và có xác nhận.
+
+## Thay đổi contract theo phase
+
+| Phase | API | Thay đổi | Ảnh hưởng Mobile |
+|---|---|---|---|
+| 3b | `GET /api/dms/outlets/drafts` | Thêm `sortBy`/`sortDir`, lọc `cf.<mã>`; `search` không phân biệt dấu, tìm thêm theo mã và địa chỉ. Phản hồi giữ dạng `{ total, page, pageSize, items }`. | Không gửi tham số mới thì kết quả và thứ tự như cũ; tìm kiếm rộng hơn. |
+| 3b | `POST /api/dms/outlets/{id}/submit` | Chỉ nhân viên đã tạo nháp được gửi duyệt; người khác (kể cả nhân viên phụ trách, quản lý, Admin) nhận 403. Người dùng chốt 2026-12-11. | Nhân viên bán hàng gửi nháp của chính mình chạy như cũ. Màn hình Mobile cho phép gửi nháp của người khác (nếu có) sẽ nhận 403. |

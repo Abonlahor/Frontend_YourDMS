@@ -15,6 +15,7 @@ Responsive bilingual (Vietnamese / English) Web Portal for the **YourDMS v2 (Mul
 > - [Phase 1 — Context và security boundary (gồm Phase 1.2)](./docs/PHASE_1_CONTEXT_SECURITY.md)
 > - [Phase 2 — Master data đa ngành (thiết kế và báo cáo)](./docs/PHASE_2_MASTER_DATA.md)
 > - [Phase 3a — Nền FE dùng chung và slice Sản phẩm](./docs/PHASE_3_FE_FOUNDATION.md)
+> - [Phase 3b — Slice Khách hàng/điểm bán](./docs/PHASE_3B_PARTY.md)
 
 ## Requirements
 
@@ -84,7 +85,7 @@ Desktop uses the collapsible sidebar, Bento Executive shell, uniform `Plus Jakar
   - Request dùng chung toàn app (context, điều hướng, danh bạ nhân viên) truyền `{ pageScoped: false }`.
   - Trong `views-*.js`, sau mỗi `await` trên đường tải dữ liệu phải kiểm tra `if (!isViewActive(content)) return;` trước khi ghi DOM hoặc `state`.
 - Master data đa ngành (Phase 2): form và bảng Sản phẩm, Điểm bán dựng theo `loadMasterDataSchema(entity)` trong `core.js` (cache theo `contextVersion`, fail-closed: không tải được schema thì không mở form). Trường tùy chỉnh dùng helper trong `ui-table.js` (`customFieldInputsHtml`, `readCustomFieldValues`, `applyApiFieldErrors`, `customFieldColumns`, `customFieldDetailHtml`). Chọn hồ sơ ngành ở Cấu hình công ty, quản trị trường tùy chỉnh ở tab Trường tùy chỉnh cùng màn hình. Quản trị nền tảng thêm/sửa ngành ở tab Danh mục ngành của trang Tập đoàn & công ty.
-- Nền FE dùng chung (Phase 3a): state riêng theo màn hình ở `public/js/view-state.js` (`getViewState`, `buildListQuery`, reset khi điều hướng/đổi tab, tách theo công ty/tập đoàn); permission guard ở `public/js/permission-guard.js` (`data-perm="resource:action"`, `data-write-action`, popup ở chế độ tập đoàn chỉ xem, `data-allow-in-group` cho form lọc/xuất); thiếu ma trận quyền thì ẩn thao tác ghi. `ui-table.js` có khung trạng thái `showLoadError`/`showStatePanel` (loading, empty, error, offline), `showErrorSummary` và bộ lọc trường tùy chỉnh `customFieldFilterBarHtml`/`bindCustomFieldFilterBar` (gửi `cf.<mã>` lên server). Đã áp dụng cho Sản phẩm, Bảng giá và bộ lọc Điểm bán.
+- Nền FE dùng chung (Phase 3a): state riêng theo màn hình ở `public/js/view-state.js` (`getViewState`, `buildListQuery`, reset khi điều hướng/đổi tab, tách theo công ty/tập đoàn); permission guard ở `public/js/permission-guard.js` (`data-perm="resource:action"`, `data-write-action`, popup ở chế độ tập đoàn chỉ xem, `data-allow-in-group` cho form lọc/xuất); thiếu ma trận quyền thì ẩn thao tác ghi. `ui-table.js` có khung trạng thái `showLoadError`/`showStatePanel` (loading, empty, error, offline), `showErrorSummary` và bộ lọc trường tùy chỉnh `customFieldFilterBarHtml`/`bindCustomFieldFilterBar` (gửi `cf.<mã>` lên server). Đã áp dụng cho Sản phẩm, Bảng giá (Phase 3a) và Nhà phân phối, Hệ thống chuỗi, Điểm bán (Phase 3b). Điểm bán nháp chỉ được tạo và gửi duyệt trên Mobile; web xem, tìm, lọc và xóa nháp ở tab "Nháp & chờ duyệt DOA".
 - Triển khai Docker Linux (MVP 1 server hoặc Production tách node Web/BE & Mobile App): xem [Dockerfile](./Dockerfile) và [docker-compose.mvp.yml](file:///E:/github/backend_YourDMS/deploy/docker-compose.mvp.yml).
 
 The UI follows the API capabilities described in [All_api.md](./All_api.md) and the backend contract at [backend_YourDMS/Main/All_api.md](file:///E:/github/backend_YourDMS/Main/All_api.md).

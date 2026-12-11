@@ -101,8 +101,9 @@ test("Màn Sản phẩm và Điểm bán gắn bộ lọc trường tùy chỉnh
   assert.match(commerce, /showErrorSummary\(f, customFieldInput\.errors\)/);
 
   const distribution = fs.readFileSync(path.join(PUBLIC_DIR, "js", "views-distribution.js"), "utf8");
-  assert.match(distribution, /customFieldFilterEntries\(state\.filters\?\.customFields\)/);
-  assert.match(distribution, /toServerSortKey\(state\.sortBy\)/);
+  // Phase 3b: Điểm bán dùng state riêng; buildListQuery gửi cf.<mã> và sortBy cf.<mã> lên server ở cả hai tab.
+  assert.match(distribution, /customFieldFilterBarHtml\(outletSchema, view\.filters\.customFields\)/);
+  assert.match(distribution, /buildListQuery\(view, \{ approvalStatus: "Approved", channel: view\.filters\.channel \}\)/);
 
   const uiTable = fs.readFileSync(path.join(PUBLIC_DIR, "js", "ui-table.js"), "utf8");
   assert.match(uiTable, /id="btn-detail-edit" data-write-action/);

@@ -56,7 +56,8 @@ YourDMS phải chạy ổn định cho nhiều công ty, nhiều ngành nghề v
 - Phase 1.3: chế độ xem toàn tập đoàn chỉ đọc (quyền đọc theo vai trò ở công ty con, phân hệ = hợp công ty con, cột Công ty). Hoàn tất (BE 50/50, FE 107/107), đã commit và push. Xem [PHASE_1_3_GROUP_CONTEXT.md](./PHASE_1_3_GROUP_CONTEXT.md).
 - Phase 2: master data đa ngành cho Sản phẩm và Điểm bán (danh mục ngành lưu trong database có màn hình quản trị, 8 ngành dựng sẵn và Ngành khác, trường tùy chỉnh theo công ty, ẩn trường chuẩn theo ngành, import/export cột `cf:<key>`). Hoàn tất code và kiểm thử (BE 60/60, FE 116/116, kiểm tra trình duyệt FMCG và Dược phẩm), đã commit và push. Báo cáo: [PHASE_2_MASTER_DATA.md](./PHASE_2_MASTER_DATA.md).
 - Phase 3a: nền FE dùng chung (state riêng theo màn hình, permission guard và form chỉ xem ở chế độ tập đoàn, fail-closed hành động ghi, bộ lọc theo trường tùy chỉnh phía server, khung trạng thái loading/empty/error/offline, tóm tắt lỗi form) và slice Sản phẩm, cột Công ty cho bảng giá. Hoàn tất (BE 61/61, FE 131/131, kiểm tra trình duyệt), đã commit và push. Báo cáo: [PHASE_3_FE_FOUNDATION.md](./PHASE_3_FE_FOUNDATION.md).
-- **Phase tiếp theo: Phase 3b** (slice Khách hàng/điểm bán). Workflow stepper và audit timeline làm ở slice Đơn hàng.
+- Phase 3b: slice Khách hàng/điểm bán (NPP, Hệ thống chuỗi, Điểm bán chuyển state riêng, guard nút, khung lỗi, tóm tắt lỗi form; web bỏ tạo nháp và gửi duyệt; BE: danh sách nháp có sắp xếp/lọc cf/tìm không dấu, gửi duyệt chỉ người tạo). Hoàn tất (BE 62/62, FE 138/138, kiểm tra trình duyệt), đã commit và push. Báo cáo: [PHASE_3B_PARTY.md](./PHASE_3B_PARTY.md).
+- **Phase tiếp theo: Phase 3c** (slice Bảng giá). Workflow stepper và audit timeline làm ở slice Đơn hàng.
 - Quy tắc commit (người dùng chốt 2026-12-11): xong mỗi phase báo cáo kết quả, chỉ commit/push sau khi người dùng xác nhận.
 
 ## Phase 2 — Master data đa ngành
