@@ -8,6 +8,28 @@
 - **Phase 1.2b (chặn màn hình cũ ghi vào màn hình mới):** hoàn tất.
 - **Phase 1.2c (lượt tải theo màn hình, tải lại context sau thao tác quản trị):** hoàn tất.
 - **Còn mở:** contract group data scope cần backend xác nhận; tách hẳn object state theo màn hình chuyển sang Phase 3 (xem mục "Còn lại").
+- Cập nhật 2026-12-11: contract group data scope đã xử lý ở Phase 1.3. State riêng theo màn hình đang làm dần theo slice (3a, 3b xong; phần còn lại theo [PHASE_ROADMAP.md](./PHASE_ROADMAP.md), kết thúc ở Phase 3i).
+
+## Tài liệu đã đọc & ràng buộc áp dụng
+
+(Bổ sung khi rà soát tài liệu theo skill ngày 2026-12-11.)
+
+- `CLAUDE.md`, `README.md`, `All_api.md`, `docs/PO_RESTRUCTURE_PLAN.md`, `docs/PHASE_0_BASELINE.md`, `docs/API_MOBILE_COMPATIBILITY.md`.
+- Skill: `SKILL.md` (doc-first), `SKILL_PO_DMS.md`, `SKILL_Tester.md`, `skill_UIUX.md`, `SKILL_BE_MOBILE.md`.
+- Backend `backend_YourDMS` (chỉ đọc): `TenantContext.cs`, `DmsAccess.cs`, `AuthEndpoints.cs`, `PlatformEndpoints.cs`, `RequireModuleEndpointFilter.cs`.
+- Ràng buộc: không fail-open khi thiếu `enabledModules`, permission hoặc context; mọi request gắn đúng một header context; không dùng response của context cũ; không đổi API dùng chung với Mobile.
+
+## Báo cáo tương thích API (Phase 1, 1.1, 1.2)
+
+| Mục | Kết quả |
+|---|---|
+| Web FE impact | Menu và trang không render khi context chưa sẵn sàng; request GET của màn hình cũ bị hủy khi chuyển trang/đổi công ty. |
+| Mobile impact | Không. Không đổi API, header, status. |
+| Backward compatibility | Giữ nguyên contract BE. |
+| Version/migration | Không có. |
+| Offline/retry/idempotency | Request POST/PUT/PATCH/DELETE không bị hủy giữa chừng; không thay đổi `Idempotency-Key`. |
+| Contract test | Không cần (không đổi API). |
+| Rollback | Revert commit FE. |
 
 ## Phase 1 — Đã thay đổi
 
@@ -153,6 +175,8 @@ Bài học đã đưa vào quy trình: test hiện tại không import `app.js` 
 
 1. **Chuyển sang Phase 3:** object state riêng cho từng màn hình (`pageData`, `pageNumber`, `search`, `filters`...) và selector trong phạm vi `content`, gắn vào component bảng/bộ lọc dùng chung (lý do ở mục "Quyết định phạm vi" của Phase 1.2c).
 2. **Contract group data scope**: đã đối chiếu mã nguồn backend (xem mục dưới); còn 3 quyết định cần chốt trước khi sửa BE/FE.
+
+Cập nhật 2026-12-11: mục 2 xong ở Phase 1.3. Mục 1: Sản phẩm, Bảng giá (bộ lọc), NPP, Chuỗi, Điểm bán đã chuyển (3a, 3b); màn còn lại chuyển trong slice 3c–3h, gỡ state chung ở 3i. Bộ E2E tự động và kiểm tra đổi trang/đổi công ty trên trình duyệt thật với BE thật dồn sang Phase 4. Xem [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
 
 ## Contract group data scope — đối chiếu backend (2026-12-11)
 

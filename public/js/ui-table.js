@@ -1,5 +1,6 @@
 import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state, toast, hasPermission, isAdminUser, isGroupContext, getCompanyNameById, isAbortError, isNetworkError } from "./core.js";
 import { t } from "./i18n.js";
+import { applyPermissionGuard } from "./permission-guard.js";
 
 export function bindChannelTargets(channelEl, {
   distWrap = null, distSelect = null, distRequired = false,
@@ -1610,4 +1611,38 @@ export function bindCustomFieldFilterBar(region, onApply) {
       onApply(readCustomFieldFilters(panel));
     }
   });
+}
+
+/**
+ * Vùng làm việc trong trang (Phase 3c) cho form dài thay cho popup: ẩn vùng danh sách, chèn panel form ngay trước nó.
+ * Nút `data-workspace-close` (ví dụ "Quay lại danh sách", "Hủy") đóng vùng làm việc và hiện lại danh sách với trang,
+ * bộ lọc đang xem. Ở chế độ tập đoàn, permission guard khóa form thành chỉ xem.
+ * Trả về `{ element, close }`; mở vùng mới sẽ đóng vùng cũ trong cùng trang.
+ */
+export function openPageWorkspace(listRegion, { title = "", note = "", bodyHtml = "", onClose = null } = {}) {
+  if (!listRegion?.parentNode) return null;
+  closePageWorkspace(listRegion);
+  const ws = document.createElement("section");
+  ws.className = "panel page-workspace";
+  ws.setAttribute("data-page-workspace", "true");
+  ws.innerHTML = `<div class="panel-header page-workspace-head"><div><h2>${escapeHtml(t(title))}</h2>${note ? `<div class="panel-subtitle">${escapeHtml(t(note))}</div>` : ""}</div><button type="button" class="button button-small" data-workspace-close>← ${escapeHtml(t("Quay lại danh sách"))}</button></div><div class="page-workspace-body">${bodyHtml}</div>`;
+  listRegion.hidden = true;
+  listRegion.parentNode.insertBefore(ws, listRegion);
+  const close = () => {
+    ws.remove();
+    listRegion.hidden = false;
+    listRegion.__pageWorkspace = null;
+    if (typeof onClose === "function") onClose();
+  };
+  listRegion.__pageWorkspace = close;
+  ws.querySelectorAll("[data-workspace-close]").forEach((btn) => btn.addEventListener("click", close));
+  applyPermissionGuard(ws);
+  ws.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  return { element: ws, close };
+}
+
+/** Đóng vùng làm việc đang mở của danh sách (nếu có). */
+export function closePageWorkspace(listRegion) {
+  const close = listRegion?.__pageWorkspace;
+  if (typeof close === "function") close();
 }

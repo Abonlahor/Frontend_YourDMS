@@ -52,5 +52,30 @@ Mỗi thay đổi API phải ghi:
 
 | Phase | API | Thay đổi | Ảnh hưởng Mobile |
 |---|---|---|---|
+| 1, 1.1, 1.2 | — | Chỉ FE (fail-closed context, hủy request, lượt tải theo màn hình). Không đổi API. | Không. |
+| 1.3 | `GET /api/auth/me` (ở `X-Company-Group-Id`) | `permissions` của tài khoản tập đoàn không phải Admin = hợp quyền thấy/xem/xuất ở các công ty con (trước đây `{}`); `enabledModules` = hợp phân hệ công ty con (trước đây rỗng thì trả mọi phân hệ). Không đổi field. | Chỉ ảnh hưởng nếu Mobile dùng group context (chưa thấy). |
+| 1.3 | Mọi API đọc ở group context | Tài khoản tập đoàn không phải Admin, không có vai trò ở công ty con: `200 → 403`. Admin, PlatformAdmin và ngữ cảnh một công ty không đổi. | Đổi hành vi nếu Mobile dùng group context; cần owner Mobile xác nhận (theo dõi ở Phase 4). |
+| 1.3 | `GET /api/dms/company-modules` (group) | Trả hợp phân hệ công ty con thay vì mọi phân hệ trên host. | Như trên. |
+| 1.3 | `GET /api/dms/posm` | Thêm `companyId` mỗi dòng. | Additive, bỏ qua được. |
+| 2 | `GET /api/dms/industry-profiles`, `GET /api/dms/master-data/schema`, `PUT /api/dms/master-data/field-visibility`, `/api/dms/custom-fields`, `/api/platform/industry-profiles` | API mới (Web). | Không; Mobile có thể dùng `master-data/schema` sau. |
+| 2 | `products`, `outlets`, `outlets/drafts` (GET/POST/PUT) | Thêm `customFields` (tùy chọn). Không gửi thì giữ nguyên giá trị cũ. Trường bắt buộc chỉ chặn khi `X-Client-App: web`; Mobile chỉ bị kiểm tra kiểu. Migration `AddIndustryProfilesAndCustomFields` (thêm cột/bảng, không đổi cột cũ). | Client cũ không gửi `customFields` chạy như cũ; Mobile chưa hiển thị trường tùy chỉnh. |
+| 2 | `PUT /api/dms/company-settings` | Thêm `industryProfileCode` (tùy chọn, mặc định `FMCG`). | Không. |
+| 2 | `data-transfer` import/export/template | Thêm cột `cf:<key>`; ô trống giữ giá trị cũ; cột Kênh không bắt buộc khi hồ sơ ngành ẩn Kênh. | Không (Web). |
+| 3a | `GET /api/dms/products`, `GET /api/dms/outlets` | Thêm tham số `cf.<mã>`, `cf.<mã>.from`, `cf.<mã>.to`, `sortBy=cf.<mã>`; `total` là số dòng sau lọc. | Không gửi tham số mới thì truy vấn và kết quả như cũ. |
+| 3a | `GET /api/dms/prices` | Thêm `companyId` mỗi dòng. | Additive. |
 | 3b | `GET /api/dms/outlets/drafts` | Thêm `sortBy`/`sortDir`, lọc `cf.<mã>`; `search` không phân biệt dấu, tìm thêm theo mã và địa chỉ. Phản hồi giữ dạng `{ total, page, pageSize, items }`. | Không gửi tham số mới thì kết quả và thứ tự như cũ; tìm kiếm rộng hơn. |
 | 3b | `POST /api/dms/outlets/{id}/submit` | Chỉ nhân viên đã tạo nháp được gửi duyệt; người khác (kể cả nhân viên phụ trách, quản lý, Admin) nhận 403. Người dùng chốt 2026-12-11. | Nhân viên bán hàng gửi nháp của chính mình chạy như cũ. Màn hình Mobile cho phép gửi nháp của người khác (nếu có) sẽ nhận 403. |
+| 3c | `PUT /api/dms/prices` | Thêm `items[]` để lưu nhiều SKU; quyền `prices:create` hoặc `prices:update`. Payload một SKU giữ nguyên (thiếu `unitPrice` hiểu là 0 như trước). | Không. |
+| 3c | `GET /api/dms/prices` | Thêm `page`, `pageSize`, `search`, `sortBy`/`sortDir`; chỉ khi có `page` mới trả dạng phân trang. Dòng dữ liệu giữ đúng tên field. | Không gửi tham số mới thì vẫn là mảng, cùng thứ tự. |
+| 3c | `GET /api/dms/products` | Thêm `kind=simple|template|variant|combo`. | Không gửi thì như cũ. |
+| 3c | `data-transfer/prices` (template/export/import) | API mới cho Web. | Không. |
+
+## Thay đổi contract đang chờ quyết định
+
+Theo dõi chi tiết trong [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
+
+| Phase dự kiến | API | Vấn đề | Ảnh hưởng Mobile |
+|---|---|---|---|
+| 3d | `POST /api/dms/outlets/{id}/submit` | Gửi lại nháp đang `PendingApproval` hoặc đã `Approved` tạo thêm yêu cầu duyệt. Đề xuất trả `200` kèm yêu cầu đang có (idempotent). | Retry từ hàng đợi offline hiện có thể tạo yêu cầu duyệt trùng. |
+| 3c | `PUT /api/dms/prices` | Nhánh `wip/be-chua-commit-20261211` thêm `items[]` (nhiều SKU). Nếu lấy vào phải giữ payload đơn lẻ cũ. | Không nếu giữ payload cũ. |
+| 3f | `POST /api/dms/visits/check-in`, `/{id}/check-out` | Nhánh `wip` thêm idempotent theo `clientReferenceId`/`clientOccurredAt`. Client không gửi phải chạy như cũ. | Có lợi cho đồng bộ offline. |

@@ -9,8 +9,10 @@ import { bindLogoPicker, isSafeLogoUrl, renderCompanyLogoBox, renderLogoPickerHt
 import {
   applyApiFieldErrors, clearFieldErrors, currencyOptionsHtml, customFieldColumns, customFieldDetailHtml, customFieldInputsHtml, formatFieldLabel,
   hasSchemaCapability, isStandardFieldVisible, readCustomFieldValues, renderDataTable, selectOptionsHtml, showFieldErrors, showRecordDetailsModal,
-  staticOptionsHtml, trashFilterOptions, bindCustomFieldFilterBar, customFieldFilterBarHtml, showErrorSummary, showLoadError
+  staticOptionsHtml, trashFilterOptions, bindCustomFieldFilterBar, customFieldFilterBarHtml, showErrorSummary, showLoadError,
+  openPageWorkspace, normalizeSearchText
 } from "./ui-table.js";
+import { permAttr } from "./permission-guard.js";
 import { buildListQuery, getViewState, normalizePageSize } from "./view-state.js";
 
 export async function renderCommercePage(pageId, content) {
@@ -90,6 +92,103 @@ function buildVariantCombinations(selectedGroups, parent) {
 }
 
 // 1. PRODUCTS, MULTI-INDUSTRY ATTRIBUTES, VARIANTS & DISTRIBUTOR PRICES
+/** Lỗi khi lưu form (Phase 3c): lỗi theo trường gắn tại field và vào khối tóm tắt; dữ liệu đã nhập giữ nguyên. */
+function showFormApiError(form, error) {
+  if (applyApiFieldErrors(form, error)) showErrorSummary(form, error.data.errors);
+  else showErrorSummary(form, {}, error?.message || t("Không lưu được dữ liệu."));
+}
+
+/**
+ * Tải toàn bộ SKU cho form chọn sản phẩm (bảng giá, CTKM). API danh mục trả tối đa 200 dòng mỗi trang,
+ * nên đọc lần lượt các trang thay vì chỉ lấy trang đầu (trước Phase 3c form chỉ thấy 50 SKU đầu).
+ */
+export async function fetchAllProducts(extra = {}, fetcher = api) {
+  const all = [];
+  for (let page = 1; page <= 25; page += 1) {
+    const params = new URLSearchParams({ ...extra, page: String(page), pageSize: "200" });
+    const res = await fetcher(`/api/dms/products?${params}`);
+    const items = normalizeArray(res);
+    all.push(...items);
+    const total = Number(res?.total ?? all.length);
+    if (items.length < 200 || all.length >= total) break;
+  }
+  return all;
+}
+
+/** Ghi kết quả danh sách giá vào state riêng: dạng phân trang (web gửi `page`) hoặc mảng (tương thích cũ). */
+export function applyPriceListResult(view, res) {
+  if (res && Array.isArray(res.items)) {
+    view.rows = res.items;
+    view.total = Number(res.total ?? res.items.length);
+  } else {
+    view.rows = normalizeArray(res);
+    view.total = view.rows.length;
+  }
+  return view;
+}
+
+/** Kiểm tra form thuộc tính sản phẩm; trả về lỗi theo trường `{ code, name, values }`. */
+export function validateAttributeInput({ code = "", name = "", values = [] } = {}) {
+  const errors = {};
+  if (!String(code || "").trim()) errors.code = t("Vui lòng nhập Mã thuộc tính.");
+  if (!String(name || "").trim()) errors.name = t("Vui lòng nhập Tên thuộc tính.");
+  const list = Array.isArray(values) ? values : [];
+  if (!list.length || list.some((v) => !String(v?.value || "").trim())) errors.values = t("Mỗi dòng giá trị cần có giá trị hiển thị.");
+  return errors;
+}
+
+/**
+ * Kiểm tra thiết lập bảng giá (Phase 3c). `items` là các SKU đã tích chọn `{ productId, rawPrice }`.
+ * Trả về `{ errors, items, invalidProductIds }`: lỗi theo trường (effectiveFrom, effectiveTo, items) và danh sách gửi BE.
+ */
+export function validatePriceSetup({ effectiveFrom = "", effectiveTo = "", items = [] } = {}) {
+  const errors = {};
+  const from = effectiveFrom ? new Date(effectiveFrom) : null;
+  const to = effectiveTo ? new Date(effectiveTo) : null;
+  if (!from || Number.isNaN(from.getTime())) errors.effectiveFrom = t("Vui lòng nhập Hiệu lực từ.");
+  if (effectiveTo && (!to || Number.isNaN(to.getTime()))) errors.effectiveTo = t("Ngày hiệu lực đến không hợp lệ.");
+  else if (to && from && !errors.effectiveFrom && to <= from) errors.effectiveTo = t("Hiệu lực đến phải sau Hiệu lực từ.");
+  const invalidProductIds = [];
+  const payload = [];
+  for (const item of Array.isArray(items) ? items : []) {
+    const raw = String(item?.rawPrice ?? "").trim();
+    const unitPrice = Number(raw);
+    if (raw === "" || Number.isNaN(unitPrice) || unitPrice < 0) invalidProductIds.push(item.productId);
+    else payload.push({ productId: item.productId, unitPrice });
+  }
+  if (!items.length) errors.items = t("Vui lòng tích chọn ít nhất 1 sản phẩm / biến thể SKU.");
+  else if (invalidProductIds.length) errors.items = t(`Đơn giá của ${invalidProductIds.length} SKU đã chọn phải là số >= 0.`);
+  return { errors, items: payload, invalidProductIds };
+}
+
+/** Kiểm tra form CTKM (Phase 3c); trả về lỗi theo trường. `values` là dữ liệu đã đọc từ form. */
+export function validatePromotionInput(values = {}) {
+  const errors = {};
+  const type = values.promotionType;
+  const reward = Number(values.rewardValue || 0);
+  if (!String(values.code || "").trim()) errors.code = t("Vui lòng nhập Mã CTKM.");
+  if (!String(values.name || "").trim()) errors.name = t("Vui lòng nhập Tên CTKM.");
+  if (type === "DiscountPercent" && (reward <= 0 || reward > 100)) errors.rewardValue = t("Tỷ lệ giảm (%) phải nằm trong khoảng từ 1 đến 100.");
+  if ((type === "DiscountAmount" || type === "LoyaltyPoints") && reward <= 0) errors.rewardValue = t("Giá trị thưởng phải lớn hơn 0.");
+  if (!values.startDate) errors.startDate = t("Vui lòng nhập Từ ngày.");
+  if (!values.endDate) errors.endDate = t("Vui lòng nhập Đến ngày.");
+  else if (values.startDate && values.endDate < values.startDate) errors.endDate = t("Đến ngày phải bằng hoặc sau Từ ngày.");
+  if (type === "FreeGift" && !(values.rewardItems || []).length) errors.rewardItems = t("CTKM tặng sản phẩm cần chọn ít nhất 1 sản phẩm quà tặng với số lượng > 0.");
+  if (type === "PosmGift" && !String(values.posmItem || "").trim()) errors.posmItem = t("CTKM tặng POSM cần nhập tên vật phẩm POSM.");
+  const condition = String(values.conditionJson || "").trim();
+  if (condition) {
+    try {
+      const parsed = JSON.parse(condition);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not-object");
+    } catch {
+      errors.conditionJson = t("Điều kiện nâng cao phải là JSON dạng đối tượng, ví dụ {}.");
+    }
+  }
+  const badRule = (values.ruleItems || []).some((r) => Number(r.minQuantity || 0) <= 0 && Number(r.minAmount || 0) <= 0);
+  if (badRule) errors.ruleItems = t("Mỗi SKU điều kiện cần ít nhất một ngưỡng số lượng hoặc giá trị lớn hơn 0.");
+  return errors;
+}
+
 async function renderProductsAndPrices(content, pageId = "products") {
   if (!["products", "attributes", "uom", "prices"].includes(state.tab)) {
     state.tab = pageId === "prices" ? "prices" : pageId === "product-attributes" ? "attributes" : "products";
@@ -102,13 +201,16 @@ async function renderProductsAndPrices(content, pageId = "products") {
     { label: "Đơn vị tính & quy đổi", value: "uom" },
     { label: "Bảng giá (sell-in / sell-out)", value: "prices" }
   ];
+  // Phase 3c: nút ghi khai báo data-perm + data-write-action để permission guard gỡ khi thiếu quyền hoặc ở chế độ tập đoàn.
+  // Thiết lập bảng giá: BE nhận prices:create hoặc prices:update; khai báo quyền người dùng đang có (mặc định create).
+  const priceWritePerm = !hasPermission("prices", "create") && hasPermission("prices", "update") ? "update" : "create";
   const btn = state.tab === "products"
     ? (hasPermission("products", "create") ? `<button class="button button-primary" id="btn-create-prod" type="button">＋ Thêm sản phẩm</button>` : "")
     : state.tab === "attributes"
-      ? (hasPermission("products", "create") ? `<button class="button button-primary" id="btn-create-attr" type="button">＋ Thêm thuộc tính</button>` : "")
+      ? `<button class="button button-primary" id="btn-create-attr" type="button" ${permAttr("products", "create")} data-write-action>＋ Thêm thuộc tính</button>`
       : state.tab === "uom"
         ? (hasPermission("products", "create") ? `<button class="button" id="btn-create-uom" type="button">＋ Thêm ĐVT</button><button class="button button-primary" id="btn-create-conv" type="button">＋ Khai báo quy đổi</button>` : "")
-        : (hasPermission("prices", "update") ? `<button class="button button-primary" id="btn-set-price" type="button">＋ Thiết lập bảng giá</button>` : "");
+        : `<button class="button button-primary" id="btn-set-price" type="button" ${permAttr("prices", priceWritePerm)} data-write-action>＋ Thiết lập bảng giá</button>`;
   const sharedNote = state.companySettings?.shareCatalogInGroup ? t(" Đang bật chia sẻ danh mục dùng chung trong tập đoàn.") : "";
   content.innerHTML = `${pageHeading("Sản phẩm, biến thể & bảng giá", `${t("Quản lý sản phẩm đa ngành nghề, bộ thuộc tính biến thể SKU và bảng giá theo Vùng / Miền.")}${sharedNote}`, btn)}${renderTabs(tabs, state.tab)}<div id="prod-region">${loadingPanel()}</div>`;
   const region = $("#prod-region");
@@ -268,7 +370,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
     const load = async () => {
       const loadTicket = beginViewLoad(content, "load");
       try {
-        const params = buildListQuery(view);
+        // Phase 3c: bộ lọc Phân loại gửi lên server (`kind`), tổng số và phân trang khớp với bộ lọc.
+        const kind = view.filters.kind && view.filters.kind !== "all" ? view.filters.kind : "";
+        const params = buildListQuery(view, { kind });
         const [res, schema] = await Promise.all([
           api(withDeletedQuery(`/api/dms/products?${params}`, Boolean(view.filters.showDeleted)), { signal: loadTicket.signal }),
           loadMasterDataSchema("product", { signal: loadTicket.signal }).catch(() => null)
@@ -284,13 +388,6 @@ async function renderProductsAndPrices(content, pageId = "products") {
         }
         const draw = () => {
           const kind = view.filters.kind || "all";
-          const kindFiltered = view.rows.filter((r) => {
-            if (kind === "simple") return !r.isVariantTemplate && !r.parentProductId && !r.isCombo;
-            if (kind === "template") return Boolean(r.isVariantTemplate);
-            if (kind === "variant") return Boolean(r.parentProductId);
-            if (kind === "combo") return Boolean(r.isCombo);
-            return true;
-          });
           const kindFilterHtml = `<select id="prod-kind" class="filter-control">
             <option value="all" ${kind === "all" ? "selected" : ""}>${escapeHtml(t("Tất cả phân loại"))}</option>
             <option value="simple" ${kind === "simple" ? "selected" : ""}>${escapeHtml(t("Sản phẩm đơn"))}</option>
@@ -300,7 +397,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
           </select>`;
 
           renderDataTable(region, {
-            rows: kindFiltered,
+            rows: view.rows,
             viewState: view,
             search: view.search,
             paginated: true,
@@ -312,7 +409,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
             onServerSearch: (v) => { view.search = v; view.pageNumber = 1; load(); },
             onSortChange: () => { view.pageNumber = 1; load(); },
             toolbarHtml: `${kindFilterHtml}${customFieldFilterBarHtml(productSchema, view.filters.customFields)}`,
-            emptyText: view.filters.customFields && Object.keys(view.filters.customFields).length
+            emptyText: (view.filters.customFields && Object.keys(view.filters.customFields).length) || kind !== "all"
               ? "Không có sản phẩm khớp bộ lọc. Bạn có thể xóa bộ lọc để xem toàn bộ danh mục."
               : undefined,
             columns: [
@@ -336,7 +433,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
             bulkDeleteUrl: "/api/dms/products",
             ...trashFilterOptions("products", load, "", view)
           });
-          $("#prod-kind")?.addEventListener("change", (e) => { view.filters.kind = e.target.value; draw(); });
+          $("#prod-kind")?.addEventListener("change", (e) => { view.filters.kind = e.target.value; view.pageNumber = 1; load(); });
           bindCustomFieldFilterBar(region, (customFields) => {
             view.filters = { ...view.filters, customFields };
             view.pageNumber = 1;
@@ -555,15 +652,18 @@ async function renderProductsAndPrices(content, pageId = "products") {
     });
     await load();
   } else if (state.tab === "attributes") {
+    // Phase 3c: thuộc tính sản phẩm dùng state riêng; API trả toàn bộ danh sách nên tìm kiếm chạy trên trình duyệt.
+    const attrView = getViewState("product-attributes");
     const loadAttrs = async () => {
       const loadTicket = beginViewLoad(content, "loadAttrs");
       try {
-        const rows = normalizeArray(await api(withDeletedQuery("/api/dms/product-attributes"), { signal: loadTicket.signal }));
+        const rows = normalizeArray(await api(withDeletedQuery("/api/dms/product-attributes", Boolean(attrView.filters.showDeleted)), { signal: loadTicket.signal }));
         if (!loadTicket.isCurrent()) return;
-        state.pageData = rows;
+        attrView.rows = rows;
+        attrView.total = rows.length;
         const draw = () => renderDataTable(region, {
-          rows: state.pageData, search: state.search,
-          onSearch: (v, cb) => { state.search = v; draw(); cb(); },
+          rows: attrView.rows, search: attrView.search, permResource: "products", viewState: attrView,
+          onSearch: (v, cb) => { attrView.search = v; draw(); cb(); },
           columns: [
             ["code", "Mã"], ["name", "Tên thuộc tính"], ["industry", "Ngành nghề"],
             ["values", "Các giá trị", (r) => {
@@ -574,10 +674,13 @@ async function renderProductsAndPrices(content, pageId = "products") {
           ],
           actions: [{ id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }],
           bulkDeleteUrl: "/api/dms/product-attributes",
-          ...trashFilterOptions("product-attributes", loadAttrs)
+          ...trashFilterOptions("product-attributes", loadAttrs, "products", attrView)
         });
         draw();
-      } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+      } catch (e) {
+        if (!loadTicket.isCurrent()) return;
+        showLoadError(region, e, loadAttrs);
+      }
     };
 
     async function openAttributeForm(row = null) {
@@ -596,15 +699,15 @@ async function renderProductsAndPrices(content, pageId = "products") {
       const isEdit = Boolean(row);
       const seedVals = normalizeArray(row?.values);
       const initialVals = seedVals.length ? seedVals : [{ code: "", value: "", displayOrder: 1 }];
-      showModal(isEdit ? "Cập nhật thuộc tính sản phẩm" : "Thêm thuộc tính đa ngành", "Khai báo thuộc tính (Màu sắc, Kích cỡ, Dung tích, Hương vị...) để sinh biến thể SKU.", `<form id="attr-form"><div class="form-grid">
-        <label class="field">Mã thuộc tính *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"} placeholder="VD: COLOR, SIZE, VOLUME"></label>
-        <label class="field">Tên thuộc tính *<input name="name" value="${escapeHtml(row?.name || "")}" required placeholder="VD: Màu sắc, Kích cỡ, Dung tích"></label>
+      showModal(isEdit ? "Cập nhật thuộc tính sản phẩm" : "Thêm thuộc tính đa ngành", "Khai báo thuộc tính (Màu sắc, Kích cỡ, Dung tích, Hương vị...) để sinh biến thể SKU.", `<form id="attr-form" novalidate><div class="form-grid">
+        <label class="field">Mã thuộc tính *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"} placeholder="VD: COLOR, SIZE, VOLUME"><small class="field-error-text" data-field-error="code" hidden></small></label>
+        <label class="field">Tên thuộc tính *<input name="name" value="${escapeHtml(row?.name || "")}" required placeholder="VD: Màu sắc, Kích cỡ, Dung tích"><small class="field-error-text" data-field-error="name" hidden></small></label>
         <label class="field">Ngành nghề<select name="industry">${staticOptionsHtml(industryOptions, row?.industry || "Đa ngành")}</select></label>
         <label class="field">Thứ tự hiển thị<input name="displayOrder" type="number" min="1" value="${escapeHtml(row?.displayOrder ?? 1)}"></label>
       </div>
       <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">${escapeHtml(t("Danh sách giá trị"))}</strong><button type="button" class="button button-small" id="btn-add-aval">＋ Thêm giá trị</button></div>
-      <div id="attr-values-box" class="line-items-box"></div>
-      <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu thuộc tính</button></div></form>`, true);
+      <div class="field full field-no-tooltip"><span hidden>${escapeHtml(t("Danh sách giá trị"))}</span><div id="attr-values-box" class="line-items-box"></div><small class="field-error-text" data-field-error="values" hidden></small></div>
+      <div class="form-error" id="modal-error" data-error-summary></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu thuộc tính</button></div></form>`, true);
 
       const box = $("#attr-values-box");
       const addValueRow = (val = {}) => {
@@ -634,6 +737,14 @@ async function renderProductsAndPrices(content, pageId = "products") {
           displayOrder: Number($(".av-order", r).value || (idx + 1)),
           isActive: true
         }));
+        // Phase 3c: lỗi tại field và khối tóm tắt; dữ liệu đã nhập giữ nguyên.
+        clearFieldErrors(f);
+        const errors = validateAttributeInput({ code: row?.code || f.code.value, name: f.name.value, values });
+        if (Object.keys(errors).length) {
+          showFieldErrors(f, errors);
+          showErrorSummary(f, errors);
+          return;
+        }
         const body = {
           code: row?.code || f.code.value,
           name: f.name.value,
@@ -650,7 +761,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
           closeModal();
           toast(isEdit ? "Đã cập nhật thuộc tính." : "Đã thêm thuộc tính.", "success");
           loadAttrs();
-        } catch (e) { $("#modal-error").textContent = e.message; }
+        } catch (e) { showFormApiError(f, e); }
       });
     }
 
@@ -658,7 +769,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
     region.addEventListener("click", async (ev) => {
       const btnEl = ev.target.closest("[data-row-action]");
       if (!btnEl) return;
-      const row = state.pageData.find((x) => String(x.id) === String(btnEl.dataset.id));
+      const row = attrView.rows.find((x) => String(x.id) === String(btnEl.dataset.id));
       if (btnEl.dataset.rowAction === "edit" && row) return openAttributeForm(row);
       if (btnEl.dataset.rowAction === "delete") {
         if (!confirm(t("Xóa thuộc tính này?"))) return;
@@ -786,6 +897,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
     await loadUomAndConversions();
   } else {
     // Phase 3a: bộ lọc bảng giá thuộc state riêng của màn hình, không dùng chung với màn Đơn hàng và không mang sang công ty khác.
+    // Phase 3c: danh sách, phân trang, tìm kiếm và sắp xếp cũng thuộc state riêng và chạy phía server.
     const priceView = getViewState("prices", { filters: { orderType: "SellOut", regionId: "", areaId: "", previewDistributorId: "" } });
     const [dists, territories] = await Promise.all([
       api("/api/dms/distributors").then(normalizeArray).catch(() => []),
@@ -795,12 +907,24 @@ async function renderProductsAndPrices(content, pageId = "products") {
     const regions = territories.filter((x) => String(x.level || "").toLowerCase() === "vùng");
     const areas = territories.filter((x) => String(x.level || "").toLowerCase() === "miền");
     const getFilteredAreas = (regId) => (regId ? areas.filter((a) => String(a.parentId || "") === String(regId)) : areas);
+    const scopeQuery = () => {
+      const f = priceView.filters;
+      if (f.previewDistributorId) return { orderType: f.orderType || "SellOut", distributorId: f.previewDistributorId };
+      return { orderType: f.orderType || "SellOut", regionId: f.regionId, areaId: f.areaId };
+    };
     const drawPrices = () => {
       const visibleAreas = getFilteredAreas(priceView.filters.regionId);
       const isPreviewingDist = Boolean(priceView.filters.previewDistributorId);
       renderDataTable(region, {
         rows: priceView.rows, search: priceView.search, permResource: "prices", viewState: priceView,
-        onSearch: (v, cb) => { priceView.search = v; drawPrices(); cb(); },
+        paginated: true, pageNumber: priceView.pageNumber, pageSize: priceView.pageSize, total: priceView.total,
+        onPageChange: (p) => { priceView.pageNumber = p; loadPrices(); },
+        onPageSizeChange: (n) => { priceView.pageSize = normalizePageSize(n); priceView.pageNumber = 1; loadPrices(); },
+        onServerSearch: (v) => { priceView.search = v; priceView.pageNumber = 1; loadPrices(); },
+        onSortChange: () => { priceView.pageNumber = 1; loadPrices(); },
+        emptyText: priceView.search || priceView.filters.regionId || priceView.filters.areaId || isPreviewingDist
+          ? "Không có giá khớp bộ lọc. Bạn có thể đổi Vùng/Miền, NPP hoặc xóa từ khóa tìm kiếm."
+          : "Chưa có bảng giá cho loại đơn này.",
         toolbarHtml: `<select id="pr-type" class="filter-control"><option value="SellOut" ${priceView.filters.orderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${priceView.filters.orderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select>
           <select id="pr-region" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Vùng</option>${selectOptionsHtml(regions, priceView.filters.regionId || "", null)}</select>
           <select id="pr-area" class="filter-control" ${isPreviewingDist ? "disabled" : ""}><option value="">Tất cả Miền</option>${selectOptionsHtml(visibleAreas, priceView.filters.areaId || "", null)}</select>
@@ -822,38 +946,30 @@ async function renderProductsAndPrices(content, pageId = "products") {
         ],
         actions: isPreviewingDist ? [] : [{ id: "delete", label: "Xóa", danger: true }]
       });
-      const exportParams = new URLSearchParams({ orderType: priceView.filters.orderType || "SellOut" });
-      if (priceView.filters.previewDistributorId) exportParams.set("distributorId", priceView.filters.previewDistributorId);
-      else {
-        if (priceView.filters.regionId) exportParams.set("regionId", priceView.filters.regionId);
-        if (priceView.filters.areaId) exportParams.set("areaId", priceView.filters.areaId);
-      }
+      const exportParams = new URLSearchParams();
+      for (const [key, value] of Object.entries(scopeQuery())) if (value) exportParams.set(key, value);
       bindDataTransferToolbar(region, "prices", { onImported: loadPrices, exportQuery: exportParams.toString() });
-      $("#pr-type")?.addEventListener("change", (e) => { priceView.filters.orderType = e.target.value; loadPrices(); });
+      const reloadFirstPage = () => { priceView.pageNumber = 1; loadPrices(); };
+      $("#pr-type")?.addEventListener("change", (e) => { priceView.filters.orderType = e.target.value; reloadFirstPage(); });
       $("#pr-region")?.addEventListener("change", (e) => {
         priceView.filters.regionId = e.target.value;
         if (priceView.filters.areaId && !getFilteredAreas(priceView.filters.regionId).some((a) => String(a.id) === String(priceView.filters.areaId))) {
           priceView.filters.areaId = "";
         }
-        loadPrices();
+        reloadFirstPage();
       });
-      $("#pr-area")?.addEventListener("change", (e) => { priceView.filters.areaId = e.target.value; loadPrices(); });
-      $("#pr-dist")?.addEventListener("change", (e) => { priceView.filters.previewDistributorId = e.target.value; loadPrices(); });
+      $("#pr-area")?.addEventListener("change", (e) => { priceView.filters.areaId = e.target.value; reloadFirstPage(); });
+      $("#pr-dist")?.addEventListener("change", (e) => { priceView.filters.previewDistributorId = e.target.value; reloadFirstPage(); });
     };
 
     const loadPrices = async () => {
       const loadTicket = beginViewLoad(content, "loadPrices");
       try {
-        const params = new URLSearchParams({ orderType: priceView.filters.orderType || "SellOut" });
-        if (priceView.filters.previewDistributorId) {
-          params.set("distributorId", priceView.filters.previewDistributorId);
-        } else {
-          if (priceView.filters.regionId) params.set("regionId", priceView.filters.regionId);
-          if (priceView.filters.areaId) params.set("areaId", priceView.filters.areaId);
-        }
-        const rows = normalizeArray(await api(`/api/dms/prices?${params.toString()}`, { signal: loadTicket.signal }));
+        // Gửi `page` để BE trả dạng phân trang `{ total, page, pageSize, items }` (không gửi thì vẫn là mảng cho Mobile).
+        const params = buildListQuery(priceView, scopeQuery());
+        const res = await api(`/api/dms/prices?${params.toString()}`, { signal: loadTicket.signal });
         if (!loadTicket.isCurrent()) return;
-        priceView.rows = rows;
+        applyPriceListResult(priceView, res);
         drawPrices();
       } catch (e) {
         if (!loadTicket.isCurrent()) return;
@@ -872,28 +988,39 @@ async function renderProductsAndPrices(content, pageId = "products") {
       } catch (e) { toast(e.message, "error"); }
     });
 
-    $("#btn-set-price")?.addEventListener("click", async () => {
-      const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false").catch(() => []));
+    // Phase 3c: thiết lập bảng giá là vùng làm việc trong trang (bảng chọn SKU dài), không dùng popup.
+    const openPriceWorkspace = async () => {
+      let prods;
+      try {
+        prods = await fetchAllProducts({ onlyTemplates: "false" });
+      } catch (e) {
+        if (isAbortError(e)) return;
+        return toast(e.message || t("Không tải được danh mục sản phẩm."), "error");
+      }
       if (!isViewActive(content)) return;
       const nowIso = new Date().toISOString().slice(0, 16);
       const initRegionId = priceView.filters.regionId || "";
       const initAreaList = getFilteredAreas(initRegionId);
       const skuRowsHtml = prods.map((p) => `
-        <tr data-pf-row="${escapeHtml(p.id)}" data-pf-search="${escapeHtml(`${p.sku || ""} ${p.name || ""}`.toLowerCase())}">
-          <td style="width:40px;text-align:center"><input type="checkbox" class="pf-sku-cb" data-prod-id="${escapeHtml(p.id)}"></td>
+        <tr data-pf-row="${escapeHtml(p.id)}" data-pf-search="${escapeHtml(normalizeSearchText(`${p.sku || ""} ${p.name || ""}`))}">
+          <td style="width:40px;text-align:center"><input type="checkbox" class="pf-sku-cb" data-prod-id="${escapeHtml(p.id)}" aria-label="${escapeHtml(t("Chọn SKU"))} ${escapeHtml(p.sku || "")}"></td>
           <td><code>${escapeHtml(p.sku || "")}</code></td>
           <td><strong>${escapeHtml(p.name || "")}</strong><div class="cell-secondary">${escapeHtml(p.unit || "")} · Niêm yết: ${escapeHtml(formatValue(p.listPrice, "listPrice"))} ${escapeHtml(p.currency || getDefaultCurrencyCode())}</div></td>
-          <td style="width:160px"><input type="number" step="any" min="0" class="pf-sku-price" data-prod-id="${escapeHtml(p.id)}" value="${escapeHtml(String(p.listPrice ?? 0))}" disabled></td>
+          <td style="width:160px"><input type="number" step="any" min="0" class="pf-sku-price" data-prod-id="${escapeHtml(p.id)}" value="${escapeHtml(String(p.listPrice ?? 0))}" aria-label="${escapeHtml(t("Đơn giá áp dụng"))} ${escapeHtml(p.sku || "")}" disabled></td>
         </tr>`).join("");
 
-      showModal("Thiết lập bảng giá", "Chọn Vùng và/hoặc Miền áp dụng (để trống = Tất cả), sau đó tích chọn 1 hoặc nhiều SKU bên dưới. Khi lên đơn sẽ ưu tiên Miền → Vùng → Tất cả.", `<form id="price-form"><div class="form-grid">
-        <label class="field">Vùng (để trống = Tất cả Vùng)<select name="regionTerritoryId" id="pf-region"><option value="">-- Tất cả Vùng (áp dụng toàn hệ thống) --</option>${selectOptionsHtml(regions, initRegionId, null)}</select></label>
-        <label class="field">Miền (để trống = Toàn Vùng / Tất cả)<select name="areaTerritoryId" id="pf-area"><option value="">-- Tất cả Miền --</option>${selectOptionsHtml(initAreaList, priceView.filters.areaId || "", null)}</select></label>
-        <label class="field">Loại đơn *<select name="orderType"><option value="SellOut" ${priceView.filters.orderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${priceView.filters.orderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select></label>
-        <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml()}</select></label>
-        <label class="field">Hiệu lực từ *<input name="effectiveFrom" type="datetime-local" value="${nowIso}" required></label>
-        <label class="field">Hiệu lực đến<input name="effectiveTo" type="datetime-local"></label>
+      const workspace = openPageWorkspace(region, {
+        title: "Thiết lập bảng giá",
+        note: "Chọn Vùng và/hoặc Miền áp dụng (để trống = Tất cả), sau đó tích chọn 1 hoặc nhiều SKU bên dưới. Khi lên đơn sẽ ưu tiên Miền → Vùng → Tất cả.",
+        bodyHtml: `<form id="price-form" novalidate><div class="form-error" data-error-summary></div><div class="form-grid">
+        <label class="field">Vùng (để trống = Tất cả Vùng)<select name="regionTerritoryId" id="pf-region"><option value="">-- Tất cả Vùng (áp dụng toàn hệ thống) --</option>${selectOptionsHtml(regions, initRegionId, null)}</select><small class="field-error-text" data-field-error="regionTerritoryId" hidden></small></label>
+        <label class="field">Miền (để trống = Toàn Vùng / Tất cả)<select name="areaTerritoryId" id="pf-area"><option value="">-- Tất cả Miền --</option>${selectOptionsHtml(initAreaList, priceView.filters.areaId || "", null)}</select><small class="field-error-text" data-field-error="areaTerritoryId" hidden></small></label>
+        <label class="field">Loại đơn *<select name="orderType"><option value="SellOut" ${priceView.filters.orderType === "SellOut" ? "selected" : ""}>Đơn bán (sell-out)</option><option value="SellIn" ${priceView.filters.orderType === "SellIn" ? "selected" : ""}>Đơn nhập (sell-in)</option></select><small class="field-error-text" data-field-error="orderType" hidden></small></label>
+        <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml()}</select><small class="field-error-text" data-field-error="currency" hidden></small></label>
+        <label class="field">Hiệu lực từ *<input name="effectiveFrom" type="datetime-local" value="${nowIso}" required><small class="field-error-text" data-field-error="effectiveFrom" hidden></small></label>
+        <label class="field">Hiệu lực đến<input name="effectiveTo" type="datetime-local"><small class="field-error-text" data-field-error="effectiveTo" hidden></small></label>
         <div class="field full field-no-tooltip">
+          <span class="field-label-text">${escapeHtml(t("Sản phẩm áp dụng"))}</span>
           <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px">
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
               <input id="pf-sku-search" class="search-control" type="search" placeholder="Tìm mã SKU / tên sản phẩm..." style="width:220px">
@@ -904,20 +1031,24 @@ async function renderProductsAndPrices(content, pageId = "products") {
             </div>
             <span class="badge badge-info" id="pf-selected-count">Đang chọn 0 / ${prods.length} SKU</span>
           </div>
-          <div class="table-wrap" style="max-height:290px;overflow:auto;border:1px solid var(--line);border-radius:10px">
+          <div class="table-wrap" style="max-height:480px;overflow:auto;border:1px solid var(--line);border-radius:10px">
             <table class="perm-table">
               <thead><tr><th style="width:40px;text-align:center">Chọn</th><th>SKU</th><th>Sản phẩm &amp; niêm yết</th><th style="width:160px">Đơn giá áp dụng *</th></tr></thead>
               <tbody>${skuRowsHtml || `<tr><td colspan="4" class="empty-state">Chưa có SKU sản phẩm hoạt động.</td></tr>`}</tbody>
             </table>
           </div>
+          <small class="field-error-text" data-field-error="items" hidden></small>
         </div>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu bảng giá</button></div></form>`, true);
-
-      const regionSel = $("#pf-region");
-      const areaSel = $("#pf-area");
-      const countBadge = $("#pf-selected-count");
-      const cbs = Array.from($$("#price-form .pf-sku-cb"));
-      const priceInputByProd = new Map(Array.from($$("#price-form .pf-sku-price")).map((inp) => [inp.dataset.prodId, inp]));
+      </div><div class="modal-actions"><button class="button" type="button" data-workspace-close>Hủy</button><button class="button button-primary" type="submit">Lưu bảng giá</button></div></form>`
+      });
+      if (!workspace) return;
+      const ws = workspace.element;
+      const form = $("#price-form", ws);
+      const regionSel = $("#pf-region", ws);
+      const areaSel = $("#pf-area", ws);
+      const countBadge = $("#pf-selected-count", ws);
+      const cbs = Array.from($$(".pf-sku-cb", ws));
+      const priceInputByProd = new Map(Array.from($$(".pf-sku-price", ws)).map((inp) => [inp.dataset.prodId, inp]));
       const syncSelectedCount = () => {
         let count = 0;
         for (const cb of cbs) {
@@ -929,19 +1060,19 @@ async function renderProductsAndPrices(content, pageId = "products") {
       };
 
       cbs.forEach((cb) => cb.addEventListener("change", syncSelectedCount));
-      $("#pf-select-all")?.addEventListener("click", () => {
+      $("#pf-select-all", ws)?.addEventListener("click", () => {
         cbs.forEach((cb) => {
           const tr = cb.closest("tr");
           if (!tr?.hidden) cb.checked = true;
         });
         syncSelectedCount();
       });
-      $("#pf-clear-all")?.addEventListener("click", () => {
+      $("#pf-clear-all", ws)?.addEventListener("click", () => {
         cbs.forEach((cb) => { cb.checked = false; });
         syncSelectedCount();
       });
-      $("#pf-apply-bulk")?.addEventListener("click", () => {
-        const val = $("#pf-bulk-price")?.value;
+      $("#pf-apply-bulk", ws)?.addEventListener("click", () => {
+        const val = $("#pf-bulk-price", ws)?.value;
         if (val === "" || Number(val) < 0 || Number.isNaN(Number(val))) {
           toast("Nhập đơn giá chung hợp lệ (>= 0) trước khi áp.", "warning");
           return;
@@ -950,14 +1081,14 @@ async function renderProductsAndPrices(content, pageId = "products") {
         for (const cb of cbs) {
           if (!cb.checked) continue;
           const inp = priceInputByProd.get(cb.dataset.prodId);
-          if (inp) { inp.value = String(val); applied++; }
+          if (inp) { inp.value = String(val); inp.classList.remove("input-invalid"); applied++; }
         }
         if (applied === 0) toast("Tích chọn ít nhất 1 SKU để áp đơn giá chung.", "warning");
         else toast(`Đã áp đơn giá cho ${applied} SKU đang chọn.`, "success");
       });
-      $("#pf-sku-search")?.addEventListener("input", (ev) => {
-        const q = String(ev.currentTarget.value || "").trim().toLowerCase();
-        $$("#price-form tbody tr[data-pf-row]").forEach((tr) => {
+      $("#pf-sku-search", ws)?.addEventListener("input", (ev) => {
+        const q = normalizeSearchText(ev.currentTarget.value || "");
+        $$("tbody tr[data-pf-row]", ws).forEach((tr) => {
           tr.hidden = Boolean(q && !(tr.dataset.pfSearch || "").includes(q));
         });
       });
@@ -975,24 +1106,22 @@ async function renderProductsAndPrices(content, pageId = "products") {
           regionSel.value = chosenArea.parentId;
         }
       });
-      $("#price-form").addEventListener("submit", async (ev) => {
+      let saving = false;
+      form?.addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        const items = [];
-        for (const cb of cbs) {
-          if (!cb.checked) continue;
-          const inp = priceInputByProd.get(cb.dataset.prodId);
-          const unitPrice = Number(inp?.value);
-          if (inp?.value === "" || Number.isNaN(unitPrice) || unitPrice < 0) {
-            $("#modal-error").textContent = t("Đơn giá của các SKU đã chọn phải là số >= 0.");
-            return;
-          }
-          items.push({ productId: cb.dataset.prodId, unitPrice });
-        }
-        if (items.length === 0) {
-          $("#modal-error").textContent = t("Vui lòng tích chọn ít nhất 1 sản phẩm / biến thể SKU.");
+        if (saving) return;
+        const fd = new FormData(form);
+        clearFieldErrors(form);
+        priceInputByProd.forEach((inp) => inp.classList.remove("input-invalid"));
+        const selected = cbs.filter((cb) => cb.checked).map((cb) => ({ productId: cb.dataset.prodId, rawPrice: priceInputByProd.get(cb.dataset.prodId)?.value }));
+        const check = validatePriceSetup({ effectiveFrom: fd.get("effectiveFrom"), effectiveTo: fd.get("effectiveTo"), items: selected });
+        check.invalidProductIds.forEach((id) => priceInputByProd.get(id)?.classList.add("input-invalid"));
+        if (Object.keys(check.errors).length) {
+          showFieldErrors(form, check.errors);
+          showErrorSummary(form, check.errors);
           return;
         }
+        saving = true;
         const body = {
           regionTerritoryId: fd.get("regionTerritoryId") || null,
           areaTerritoryId: fd.get("areaTerritoryId") || null,
@@ -1000,16 +1129,21 @@ async function renderProductsAndPrices(content, pageId = "products") {
           currency: fd.get("currency") || getDefaultCurrencyCode(),
           effectiveFrom: new Date(fd.get("effectiveFrom")).toISOString(),
           effectiveTo: fd.get("effectiveTo") ? new Date(fd.get("effectiveTo")).toISOString() : null,
-          items
+          items: check.items
         };
         try {
           await api("/api/dms/prices", { method: "PUT", body });
-          closeModal();
-          toast(`Đã lưu bảng giá cho ${items.length} SKU.`, "success");
+          toast(`Đã lưu bảng giá cho ${check.items.length} SKU.`, "success");
+          workspace.close();
           loadPrices();
-        } catch (e) { $("#modal-error").textContent = e.message; }
+        } catch (e) {
+          showFormApiError(form, e);
+        } finally {
+          saving = false;
+        }
       });
-    });
+    };
+    $("#btn-set-price")?.addEventListener("click", () => openPriceWorkspace());
     await loadPrices();
   }
 }
@@ -1612,50 +1746,48 @@ async function renderOrdersPage(pageId, content) {
 // 3. PROMOTIONS (GT ONLY)
 async function renderPromotions(content) {
   setBreadcrumbs("Khuyến mãi (CTKM)");
-  const canCreatePromo = hasPermission("promotions", "create");
-  const canRegisterPromo = hasPermission("promotions", "update") || canCreatePromo || hasPermission("outlets", "update");
-  content.innerHTML = `${pageHeading("Chương trình khuyến mãi (CTKM — kênh GT)", "Quản lý CTKM GT, kiểm tra tồn quà tặng theo NPP, đăng ký suất và chatter kiểm toán.", canCreatePromo ? `<button class="button button-primary" id="btn-create-promo" type="button">＋ Tạo CTKM</button>` : "")}<div id="promo-region">${loadingPanel()}</div>`;
+  // Phase 3c: CTKM dùng state riêng; nút ghi khai báo data-perm để permission guard gỡ khi thiếu quyền hoặc ở chế độ tập đoàn.
+  const view = getViewState("promotions");
+  const canRegisterPromo = hasPermission("promotions", "update") || hasPermission("promotions", "create") || hasPermission("outlets", "update");
+  content.innerHTML = `${pageHeading("Chương trình khuyến mãi (CTKM — kênh GT)", "Quản lý CTKM GT, kiểm tra tồn quà tặng theo NPP, đăng ký suất và chatter kiểm toán.", `<button class="button button-primary" id="btn-create-promo" type="button" ${permAttr("promotions", "create")} data-write-action>＋ Tạo CTKM</button>`)}<div id="promo-region">${loadingPanel()}</div>`;
   const region = $("#promo-region");
+  const promoTypeLabels = {
+    DiscountPercent: "Giảm theo %",
+    DiscountAmount: "Giảm số tiền",
+    FreeGift: "Tặng sản phẩm",
+    PosmGift: "Tặng vật phẩm POSM",
+    FreeShipping: "Miễn phí giao hàng",
+    LoyaltyPoints: "Tích điểm thưởng"
+  };
+  const formatPromoReward = (r) => {
+    if (r.promotionType === "DiscountPercent") return `${escapeHtml(r.rewardValue)}%`;
+    if (r.promotionType === "DiscountAmount") return escapeHtml(formatValue(r.rewardValue, "rewardValue", r.currency));
+    if (r.promotionType === "FreeGift") {
+      const items = normalizeArray(r.rewardItems);
+      if (items.length) return escapeHtml(items.map((rw) => `${rw.name || rw.productName || rw.sku || t("Quà tặng")} × ${rw.quantity}`).join(", "));
+      return `${escapeHtml(r.freeQuantity ?? r.rewardValue ?? 1)} ${escapeHtml(t("quà"))}`;
+    }
+    if (r.promotionType === "PosmGift") return escapeHtml(r.posmItem || t("Vật phẩm POSM"));
+    if (r.promotionType === "FreeShipping") return escapeHtml(t("Miễn phí giao hàng"));
+    if (r.promotionType === "LoyaltyPoints") return `${escapeHtml(r.rewardValue ?? 0)} ${escapeHtml(t("điểm"))}`;
+    return escapeHtml(formatValue(r.rewardValue, "rewardValue", r.currency));
+  };
 
   async function load() {
     const loadTicket = beginViewLoad(content, "load");
     try {
-      const params = new URLSearchParams({ page: String(state.pageNumber), pageSize: String(state.pageSize) });
-      if (state.search) params.set("search", state.search);
-      if (state.sortBy) { params.set("sortBy", state.sortBy); params.set("sortDir", state.sortDir); }
-      const res = await api(withDeletedQuery(`/api/dms/promotions?${params}`), { signal: loadTicket.signal });
+      const params = buildListQuery(view);
+      const res = await api(withDeletedQuery(`/api/dms/promotions?${params}`, Boolean(view.filters.showDeleted)), { signal: loadTicket.signal });
       if (!loadTicket.isCurrent()) return;
-      state.pageData = normalizeArray(res);
-      state.totalCount = Number(res?.total ?? state.pageData.length);
-      const promoTypeLabels = {
-        DiscountPercent: "Giảm theo %",
-        DiscountAmount: "Giảm số tiền",
-        FreeGift: "Tặng sản phẩm",
-        PosmGift: "Tặng vật phẩm POSM",
-        FreeShipping: "Miễn phí giao hàng",
-        LoyaltyPoints: "Tích điểm thưởng"
-      };
-      const formatPromoReward = (r) => {
-        if (r.promotionType === "DiscountPercent") return `${escapeHtml(r.rewardValue)}%`;
-        if (r.promotionType === "DiscountAmount") return escapeHtml(formatValue(r.rewardValue, "rewardValue", r.currency));
-        if (r.promotionType === "FreeGift") {
-          const items = normalizeArray(r.rewardItems);
-          if (items.length) return escapeHtml(items.map((rw) => `${rw.name || rw.productName || rw.sku || t("Quà tặng")} × ${rw.quantity}`).join(", "));
-          return `${escapeHtml(r.freeQuantity ?? r.rewardValue ?? 1)} ${escapeHtml(t("quà"))}`;
-        }
-        if (r.promotionType === "PosmGift") return escapeHtml(r.posmItem || t("Vật phẩm POSM"));
-        if (r.promotionType === "FreeShipping") return escapeHtml(t("Miễn phí giao hàng"));
-        if (r.promotionType === "LoyaltyPoints") return `${escapeHtml(r.rewardValue ?? 0)} ${escapeHtml(t("điểm"))}`;
-        return escapeHtml(formatValue(r.rewardValue, "rewardValue", r.currency));
-      };
-      const draw = () => renderDataTable(region, {
-        rows: state.pageData, search: state.search,
-        permResource: "promotions",
-        paginated: true, pageNumber: state.pageNumber, pageSize: state.pageSize, total: state.totalCount,
-        onPageChange: (p) => { state.pageNumber = p; load(); },
-        onPageSizeChange: (n) => { state.pageSize = n; state.pageNumber = 1; load(); },
-        onServerSearch: (v) => { state.search = v; state.pageNumber = 1; load(); },
-        onSortChange: () => { state.pageNumber = 1; load(); },
+      applyPriceListResult(view, res);
+      renderDataTable(region, {
+        rows: view.rows, search: view.search,
+        permResource: "promotions", viewState: view,
+        paginated: true, pageNumber: view.pageNumber, pageSize: view.pageSize, total: view.total,
+        onPageChange: (p) => { view.pageNumber = p; load(); },
+        onPageSizeChange: (n) => { view.pageSize = normalizePageSize(n); view.pageNumber = 1; load(); },
+        onServerSearch: (v) => { view.search = v; view.pageNumber = 1; load(); },
+        onSortChange: () => { view.pageNumber = 1; load(); },
         columns: [["code", "Mã CTKM"], ["name", "Tên CTKM"], ["promotionType", "Loại", (r) => escapeHtml(t(promoTypeLabels[r.promotionType] || r.promotionType || "—"))], ["startDate", "Từ ngày"], ["endDate", "Đến ngày"], ["currency", "Tiền tệ"], ["rewardValue", "Giá trị thưởng", formatPromoReward], ["maxRegistrationsPerOutlet", "Suất/outlet"], ["isActive", "Trạng thái"]],
         actions: () => [
           { id: "detail", label: "Chi tiết" },
@@ -1665,15 +1797,24 @@ async function renderPromotions(content) {
           { id: "delete", label: "Xóa", danger: true }
         ],
         bulkDeleteUrl: "/api/dms/promotions",
-        ...trashFilterOptions("promotions", load)
+        ...trashFilterOptions("promotions", load, "", view)
       });
-      draw();
-    } catch (e) { region.innerHTML = `<div class="table-panel"><div class="error-state">${escapeHtml(e.message)}</div></div>`; }
+    } catch (e) {
+      if (!loadTicket.isCurrent()) return;
+      showLoadError(region, e, load);
+    }
   }
 
+  // Phase 3c: form CTKM dài nên mở thành vùng làm việc trong trang thay cho popup; lỗi hiện tại field, dữ liệu giữ nguyên.
   async function openPromoForm(row = null) {
     const isEdit = Boolean(row);
-    const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false").catch(() => []));
+    let prods;
+    try {
+      prods = await fetchAllProducts({ onlyTemplates: "false" });
+    } catch (e) {
+      if (isAbortError(e)) return;
+      return toast(e.message || t("Không tải được danh mục sản phẩm."), "error");
+    }
     if (!isViewActive(content)) return;
     const today = formatDateInput(new Date());
     const seedRules = normalizeArray(row?.ruleItems);
@@ -1688,21 +1829,25 @@ async function renderPromotions(content) {
       ["FreeShipping", "Miễn phí giao hàng"],
       ["LoyaltyPoints", "Tích điểm thưởng"]
     ];
+    const fieldError = (key) => `<small class="field-error-text" data-field-error="${key}" hidden></small>`;
 
-    showModal(isEdit ? "Cập nhật CTKM" : "Tạo CTKM", "Hỗ trợ CTKM nền mặc định, CTKM combo nhiều SKU, nhiều quà tặng & chatter kiểm toán.", `<form id="promo-form"><div class="form-grid">
-      <label class="field">Mã CTKM *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"}></label>
-      <label class="field">Tên CTKM *<input name="name" value="${escapeHtml(row?.name || "")}" required></label>
-      <label class="field">Loại thưởng<select name="promotionType">${promoTypeOptions.map(([v, lbl]) => `<option value="${v}" ${(row?.promotionType || "DiscountPercent") === v ? "selected" : ""}>${escapeHtml(lbl)}</option>`).join("")}</select></label>
-      <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml(row?.currency || "")}</select></label>
-      <label class="field">Giá trị thưởng<input name="rewardValue" type="number" step="any" min="0" value="${escapeHtml(row?.rewardValue ?? 0)}"></label>
-      <label class="field">Trần giảm tối đa<input name="maxDiscountAmount" type="number" step="any" min="0" value="${escapeHtml(row?.maxDiscountAmount ?? "")}" placeholder="Không giới hạn"></label>
-      <label class="field">Từ ngày *<input name="startDate" type="date" value="${escapeHtml((row?.startDate || today).slice(0, 10))}" required></label>
-      <label class="field">Đến ngày *<input name="endDate" type="date" value="${escapeHtml((row?.endDate || today).slice(0, 10))}" required></label>
-      <label class="field">Đơn tối thiểu<input name="minOrderAmount" type="number" step="any" min="0" value="${escapeHtml(row?.minOrderAmount ?? 0)}"></label>
-      <label class="field">Số suất tối đa / outlet<input name="maxRegistrationsPerOutlet" type="number" min="1" value="${escapeHtml(row?.maxRegistrationsPerOutlet ?? 1)}"></label>
-      <label class="field">Vật phẩm POSM (nếu tặng POSM)<input name="posmItem" value="${escapeHtml(row?.posmItem || "")}" placeholder="VD: Standee / Kệ trưng bày / Ô dù"></label>
-      <label class="field">Mô tả chương trình<input name="description" value="${escapeHtml(row?.description || "")}" placeholder="Mô tả ngắn gọn chương trình KM"></label>
-      <label class="field full">Điều kiện nâng cao (JSON — dành cho quản trị viên)<input name="conditionJson" value="${escapeHtml(row?.conditionJson || "{}")}" placeholder="Để trống {} nếu áp dụng cho tất cả. VD: {&quot;outletTypes&quot;:[&quot;Retail&quot;]}"></label>
+    const workspace = openPageWorkspace(region, {
+      title: isEdit ? `Cập nhật CTKM: ${row.name || row.code || ""}` : "Tạo CTKM",
+      note: "Hỗ trợ CTKM nền mặc định, CTKM combo nhiều SKU, nhiều quà tặng & chatter kiểm toán.",
+      bodyHtml: `<form id="promo-form" novalidate><div class="form-error" data-error-summary></div><div class="form-grid">
+      <label class="field">Mã CTKM *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"}>${fieldError("code")}</label>
+      <label class="field">Tên CTKM *<input name="name" value="${escapeHtml(row?.name || "")}" required>${fieldError("name")}</label>
+      <label class="field">Loại thưởng<select name="promotionType">${promoTypeOptions.map(([v, lbl]) => `<option value="${v}" ${(row?.promotionType || "DiscountPercent") === v ? "selected" : ""}>${escapeHtml(t(lbl))}</option>`).join("")}</select>${fieldError("promotionType")}</label>
+      <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml(row?.currency || "")}</select>${fieldError("currency")}</label>
+      <label class="field">Giá trị thưởng<input name="rewardValue" type="number" step="any" min="0" value="${escapeHtml(row?.rewardValue ?? 0)}">${fieldError("rewardValue")}</label>
+      <label class="field">Trần giảm tối đa<input name="maxDiscountAmount" type="number" step="any" min="0" value="${escapeHtml(row?.maxDiscountAmount ?? "")}" placeholder="Không giới hạn">${fieldError("maxDiscountAmount")}</label>
+      <label class="field">Từ ngày *<input name="startDate" type="date" value="${escapeHtml((row?.startDate || today).slice(0, 10))}" required>${fieldError("startDate")}</label>
+      <label class="field">Đến ngày *<input name="endDate" type="date" value="${escapeHtml((row?.endDate || today).slice(0, 10))}" required>${fieldError("endDate")}</label>
+      <label class="field">Đơn tối thiểu<input name="minOrderAmount" type="number" step="any" min="0" value="${escapeHtml(row?.minOrderAmount ?? 0)}">${fieldError("minOrderAmount")}</label>
+      <label class="field">Số suất tối đa / outlet<input name="maxRegistrationsPerOutlet" type="number" min="1" value="${escapeHtml(row?.maxRegistrationsPerOutlet ?? 1)}">${fieldError("maxRegistrationsPerOutlet")}</label>
+      <label class="field">Vật phẩm POSM (nếu tặng POSM)<input name="posmItem" value="${escapeHtml(row?.posmItem || "")}" placeholder="VD: Standee / Kệ trưng bày / Ô dù">${fieldError("posmItem")}</label>
+      <label class="field">Mô tả chương trình<input name="description" value="${escapeHtml(row?.description || "")}" placeholder="Mô tả ngắn gọn chương trình KM">${fieldError("description")}</label>
+      <label class="field full">Điều kiện nâng cao (JSON — dành cho quản trị viên)<input name="conditionJson" value="${escapeHtml(row?.conditionJson || "{}")}" placeholder="Để trống {} nếu áp dụng cho tất cả. VD: {&quot;outletTypes&quot;:[&quot;Retail&quot;]}">${fieldError("conditionJson")}</label>
       <div class="field full"><div class="switch-grid">
         <label class="switch-card"><input type="checkbox" name="isBackgroundDefault" ${row?.isBackgroundDefault ? "checked" : ""}><div><strong>Áp dụng mặc định (nền)</strong><small>Tự động gắn vào đơn hàng, nhân viên không thể bỏ chọn</small></div></label>
         <label class="switch-card"><input type="checkbox" name="allowStacking" ${row?.allowStacking ? "checked" : ""}><div><strong>Cho phép gộp nhiều CTKM</strong><small>Có thể dùng đồng thời với các CTKM khác trên cùng đơn</small></div></label>
@@ -1712,42 +1857,52 @@ async function renderPromotions(content) {
         <label class="switch-card"><input type="checkbox" name="isActive" ${row?.isActive !== false ? "checked" : ""}><div><strong>Đang kích hoạt</strong></div></label>
       </div></div>
     </div>
-    <div class="form-section-head"><strong>${escapeHtml(t("Sản phẩm điều kiện (tùy chọn)"))}</strong><button type="button" class="button button-small" id="btn-add-prule">＋ ${escapeHtml(t("Thêm SKU điều kiện"))}</button></div>
-    <p class="promo-rule-note">${escapeHtml(t("Tắt chế độ mua kèm combo: chỉ cần đạt một SKU; bật chế độ này: phải đạt tất cả SKU. Trong mỗi SKU, các ngưỡng số lượng và giá trị tiền phải đồng thời đạt; nhập 0 để bỏ qua ngưỡng tương ứng. Mỗi SKU cần có ít nhất một ngưỡng lớn hơn 0."))}</p>
-    <div id="promo-rules-box" class="line-items-box"></div>
-    <div class="form-section-head"><strong>${escapeHtml(t("Sản phẩm quà tặng (nếu FreeGift / tặng combo)"))}</strong><button type="button" class="button button-small" id="btn-add-preward">＋ ${escapeHtml(t("Thêm quà tặng"))}</button></div>
-    <div id="promo-rewards-box" class="line-items-box"></div>
-    <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`, true);
-
-    const ruleBox = $("#promo-rules-box");
-    const rewardBox = $("#promo-rewards-box");
+    <div class="field full field-no-tooltip">
+      <div class="form-section-head"><strong class="field-label-text">${escapeHtml(t("Sản phẩm điều kiện (tùy chọn)"))}</strong><button type="button" class="button button-small" id="btn-add-prule">＋ ${escapeHtml(t("Thêm SKU điều kiện"))}</button></div>
+      <p class="promo-rule-note">${escapeHtml(t("Tắt chế độ mua kèm combo: chỉ cần đạt một SKU; bật chế độ này: phải đạt tất cả SKU. Trong mỗi SKU, các ngưỡng số lượng và giá trị tiền phải đồng thời đạt; nhập 0 để bỏ qua ngưỡng tương ứng. Mỗi SKU cần có ít nhất một ngưỡng lớn hơn 0."))}</p>
+      <div id="promo-rules-box" class="line-items-box"></div>${fieldError("ruleItems")}
+    </div>
+    <div class="field full field-no-tooltip">
+      <div class="form-section-head"><strong class="field-label-text">${escapeHtml(t("Sản phẩm quà tặng (nếu FreeGift / tặng combo)"))}</strong><button type="button" class="button button-small" id="btn-add-preward">＋ ${escapeHtml(t("Thêm quà tặng"))}</button></div>
+      <div id="promo-rewards-box" class="line-items-box"></div>${fieldError("rewardItems")}
+    </div>
+    <div class="modal-actions"><button class="button" type="button" data-workspace-close>Hủy</button><button class="button button-primary" type="submit">Lưu CTKM</button></div></form>`
+    });
+    if (!workspace) return;
+    const ws = workspace.element;
+    const form = $("#promo-form", ws);
+    const ruleBox = $("#promo-rules-box", ws);
+    const rewardBox = $("#promo-rewards-box", ws);
     const addRuleRow = (item = {}) => {
       const d = document.createElement("div");
       d.className = "line-item-row promo-rule-row";
       d.innerHTML = `<label class="promo-line-field"><span>${escapeHtml(t("SKU điều kiện"))}</span><select class="pr-prod">${selectOptionsHtml(prods, item.productId || "", "Chọn SKU điều kiện", "id", (p) => `${p.name} (${p.sku}${p.isCombo ? " · Combo" : ""})`)}</select></label>
         <label class="promo-line-field"><span>${escapeHtml(t("Số lượng mua tối thiểu"))}</span><input class="pr-qty" type="number" step="any" min="0" value="${escapeHtml(item.minQuantity ?? 1)}" placeholder="VD: 10"><small>${escapeHtml(t("Tính theo đơn vị tính của sản phẩm; nhập 0 để bỏ qua."))}</small></label>
         <label class="promo-line-field"><span>${escapeHtml(t("Giá trị mua tối thiểu"))}</span><input class="pr-amt" type="number" step="any" min="0" value="${escapeHtml(item.minAmount ?? 0)}" placeholder="VD: 100000"><small>${escapeHtml(t("Tính theo tổng tiền các dòng của SKU; nhập 0 để bỏ qua."))}</small></label>
-        <button type="button" class="button button-small button-danger pr-del">×</button>`;
+        <button type="button" class="button button-small button-danger pr-del" aria-label="${escapeHtml(t("Xóa dòng"))}">×</button>`;
       d.querySelector(".pr-del").addEventListener("click", () => d.remove());
       ruleBox.appendChild(d);
     };
     const addRewardRow = (item = {}) => {
       const d = document.createElement("div");
       d.className = "line-item-row promo-reward-row";
-      d.innerHTML = `<select class="prw-prod">${selectOptionsHtml(prods, item.productId || "", "Chọn SKU / Combo tặng", "id", (p) => `${p.name} (${p.sku}${p.isCombo ? " · Combo" : ""})`)}</select>
+      d.innerHTML = `<select class="prw-prod" aria-label="${escapeHtml(t("SKU / Combo tặng"))}">${selectOptionsHtml(prods, item.productId || "", "Chọn SKU / Combo tặng", "id", (p) => `${p.name} (${p.sku}${p.isCombo ? " · Combo" : ""})`)}</select>
         <label class="promo-line-field"><span>${escapeHtml(t("Số lượng quà tặng"))}</span><input class="prw-qty" type="number" step="any" min="0.01" value="${escapeHtml(item.quantity ?? 1)}" placeholder="VD: 1"><small>${escapeHtml(t("Theo đơn vị tính của sản phẩm."))}</small></label>
-        <button type="button" class="button button-small button-danger prw-del">×</button>`;
+        <button type="button" class="button button-small button-danger prw-del" aria-label="${escapeHtml(t("Xóa dòng"))}">×</button>`;
       d.querySelector(".prw-del").addEventListener("click", () => d.remove());
       rewardBox.appendChild(d);
     };
     seedRules.forEach(addRuleRow);
     seedRewards.forEach(addRewardRow);
-    $("#btn-add-prule").addEventListener("click", () => addRuleRow({ minQuantity: 1, minAmount: 0 }));
-    $("#btn-add-preward").addEventListener("click", () => addRewardRow({ quantity: 1 }));
+    $("#btn-add-prule", ws)?.addEventListener("click", () => addRuleRow({ minQuantity: 1, minAmount: 0 }));
+    $("#btn-add-preward", ws)?.addEventListener("click", () => addRewardRow({ quantity: 1 }));
 
-    $("#promo-form").addEventListener("submit", async (ev) => {
+    let saving = false;
+    form?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      const f = ev.currentTarget;
+      if (saving) return;
+      const f = form;
+      clearFieldErrors(f);
       const ruleItems = [...ruleBox.children]
         .map((r) => ({
           productId: r.querySelector(".pr-prod").value,
@@ -1761,27 +1916,9 @@ async function renderPromotions(content) {
           quantity: Number(r.querySelector(".prw-qty").value || 0)
         }))
         .filter((x) => x.productId && x.quantity > 0);
-      const pType = f.promotionType.value;
-      const rVal = Number(f.rewardValue.value || 0);
-      if (pType === "DiscountPercent" && (rVal <= 0 || rVal > 100)) {
-        $("#modal-error").textContent = t("Tỷ lệ giảm (%) phải nằm trong khoảng từ 1 đến 100.");
-        return;
-      }
-      if ((pType === "DiscountAmount" || pType === "LoyaltyPoints") && rVal <= 0) {
-        $("#modal-error").textContent = t("Giá trị thưởng phải lớn hơn 0.");
-        return;
-      }
-      if (pType === "FreeGift" && rewardItems.length === 0) {
-        $("#modal-error").textContent = t("CTKM tặng sản phẩm cần chọn ít nhất 1 sản phẩm quà tặng với số lượng > 0.");
-        return;
-      }
-      if (pType === "PosmGift" && !f.posmItem.value.trim()) {
-        $("#modal-error").textContent = t("CTKM tặng POSM cần nhập tên vật phẩm POSM.");
-        return;
-      }
       const body = {
-        code: row?.code || f.code.value,
-        name: f.name.value,
+        code: row?.code || f.code.value.trim(),
+        name: f.name.value.trim(),
         description: f.description.value || null,
         promotionType: f.promotionType.value,
         currency: f.currency.value || getDefaultCurrencyCode(),
@@ -1804,10 +1941,23 @@ async function renderPromotions(content) {
         ruleItems,
         rewardItems
       };
+      const errors = validatePromotionInput(body);
+      if (Object.keys(errors).length) {
+        showFieldErrors(f, errors);
+        showErrorSummary(f, errors);
+        return;
+      }
+      saving = true;
       try {
         await api(isEdit ? `/api/dms/promotions/${encodeURIComponent(row.id)}` : "/api/dms/promotions", { method: isEdit ? "PUT" : "POST", body });
-        closeModal(); toast("Đã lưu CTKM.", "success"); load();
-      } catch (e) { $("#modal-error").textContent = e.message; }
+        toast("Đã lưu CTKM.", "success");
+        workspace.close();
+        load();
+      } catch (e) {
+        showFormApiError(f, e);
+      } finally {
+        saving = false;
+      }
     });
   }
 
@@ -1816,18 +1966,20 @@ async function renderPromotions(content) {
     const btn = ev.target.closest("[data-row-action]");
     if (!btn) return;
     const { rowAction, id } = btn.dataset;
-    const row = state.pageData.find((x) => String(x.id) === String(id));
+    const row = view.rows.find((x) => String(x.id) === String(id));
     if (rowAction === "detail" && row) {
       const rules = normalizeArray(row.ruleItems);
       const rewards = normalizeArray(row.rewardItems);
       const ruleHtml = rules.length
-        ? `<div class="panel-header" style="margin:14px 0 8px"><h2>${escapeHtml(t("Sản phẩm điều kiện"))}</h2></div>${rules.map((r) => `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(r.name || r.productName || r.sku || r.productId)}</strong><small>SL tối thiểu: ${escapeHtml(String(r.minQuantity ?? 0))} · Tiền tối thiểu: ${formatValue(r.minAmount ?? 0, "amount", row.currency)}</small></div>`).join("")}`
+        ? `<div class="panel-header" style="margin:14px 0 8px"><h2>${escapeHtml(t("Sản phẩm điều kiện"))}</h2></div>${rules.map((r) => `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(r.name || r.productName || r.sku || r.productId)}</strong><small>SL tối thiểu: ${escapeHtml(String(r.minQuantity ?? 0))} · Tiền tối thiểu: ${escapeHtml(formatValue(r.minAmount ?? 0, "amount", row.currency))}</small></div>`).join("")}`
         : "";
       const rewardHtml = rewards.length
         ? `<div class="panel-header" style="margin:14px 0 8px"><h2>${escapeHtml(t("Quà tặng / phần thưởng"))}</h2></div>${rewards.map((rw) => `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:6px"><strong>${escapeHtml(rw.name || rw.productName || rw.sku || rw.productId)}</strong><small>Số lượng tặng: ${escapeHtml(String(rw.quantity ?? 1))}</small></div>`).join("")}`
         : "";
-      const canEditPromo = hasPermission("promotions", "update");
-      return showRecordDetailsModal(row, "Chi tiết CTKM", "PromotionProgram", `${ruleHtml}${rewardHtml}`, canEditPromo ? { onEdit: () => openPromoForm(row) } : null);
+      return showRecordDetailsModal(row, "Chi tiết CTKM", "PromotionProgram", `${ruleHtml}${rewardHtml}`, {
+        permResource: "promotions",
+        onEdit: () => { closeModal(); openPromoForm(row); }
+      });
     }
     if (rowAction === "edit" && row) return openPromoForm(row);
     if (rowAction === "delete") {
@@ -1841,22 +1993,40 @@ async function renderPromotions(content) {
         showModal(`Lịch sử thay đổi CTKM: ${row?.name || ""}`, "Lịch sử chỉnh sửa từng trường.", logs.length
           ? logs.map((l) => `<div class="detail-item" data-no-tooltip="1" style="margin-bottom:8px"><strong>${escapeHtml(formatFieldLabel(l.fieldName))} · ${escapeHtml(l.actor)}</strong><small>${escapeHtml(formatValue(l.changedAt, "changedAt"))}</small><div style="font-size:13px;margin-top:4px">${escapeHtml(l.oldValue || "—")} → <strong>${escapeHtml(l.newValue || "—")}</strong></div></div>`).join("")
           : `<div class="empty-state">Chưa có thay đổi nào được ghi nhận.</div>`);
-      } catch (e) { toast(e.message, "error"); }
+      } catch (e) { if (!isAbortError(e)) toast(e.message, "error"); }
     }
     if (rowAction === "register") {
-      const outlets = normalizeArray(await api("/api/dms/outlets?channel=GT&approvalStatus=Approved&page=1&pageSize=200").catch(() => [])).filter((o) => o.approvalStatus !== "Draft");
+      let outlets;
+      try {
+        outlets = normalizeArray(await api("/api/dms/outlets?channel=GT&approvalStatus=Approved&page=1&pageSize=200")).filter((o) => o.approvalStatus !== "Draft");
+      } catch (e) {
+        if (!isAbortError(e)) toast(e.message, "error");
+        return;
+      }
       if (!isViewActive(content)) return;
-      showModal(`Đăng ký suất CTKM: ${row?.name || ""}`, `Tối đa ${row?.maxRegistrationsPerOutlet || 1} suất/outlet.`, `<form id="regp-form"><div class="form-grid">
-        <label class="field full">Điểm bán GT *<select name="outletId" required>${selectOptionsHtml(outlets, "", "Chọn điểm bán GT")}</select></label>
-        <label class="field full">Số suất đăng ký *<input name="slots" type="number" min="1" value="1" required></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Đăng ký</button></div></form>`);
+      showModal(`Đăng ký suất CTKM: ${row?.name || ""}`, `Tối đa ${row?.maxRegistrationsPerOutlet || 1} suất/outlet.`, `<form id="regp-form" novalidate><div class="form-error" id="modal-error" data-error-summary></div><div class="form-grid">
+        <label class="field full">Điểm bán GT *<select name="outletId" required>${selectOptionsHtml(outlets, "", "Chọn điểm bán GT")}</select><small class="field-error-text" data-field-error="outletId" hidden></small></label>
+        <label class="field full">Số suất đăng ký *<input name="slots" type="number" min="1" value="1" required><small class="field-error-text" data-field-error="slots" hidden></small></label>
+      </div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Đăng ký</button></div></form>`);
       $("#regp-form").addEventListener("submit", async (ev2) => {
         ev2.preventDefault();
-        const fd = new FormData(ev2.currentTarget);
+        const f2 = ev2.currentTarget;
+        const fd = new FormData(f2);
+        clearFieldErrors(f2);
+        const errors = {};
+        if (!fd.get("outletId")) errors.outletId = t("Vui lòng chọn Điểm bán GT.");
+        const maxSlots = Number(row?.maxRegistrationsPerOutlet || 1);
+        const slots = Number(fd.get("slots"));
+        if (!Number.isInteger(slots) || slots < 1 || slots > maxSlots) errors.slots = t(`Số suất phải từ 1 đến ${maxSlots}.`);
+        if (Object.keys(errors).length) {
+          showFieldErrors(f2, errors);
+          showErrorSummary(f2, errors);
+          return;
+        }
         try {
-          await api(`/api/dms/promotions/${encodeURIComponent(id)}/register`, { method: "POST", body: { outletId: fd.get("outletId"), slots: Number(fd.get("slots")) } });
+          await api(`/api/dms/promotions/${encodeURIComponent(id)}/register`, { method: "POST", body: { outletId: fd.get("outletId"), slots } });
           closeModal(); toast("Đã đăng ký suất CTKM.", "success");
-        } catch (e) { $("#modal-error").textContent = e.message; }
+        } catch (e) { showFormApiError(f2, e); }
       });
     }
   });

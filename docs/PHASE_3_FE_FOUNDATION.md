@@ -2,6 +2,15 @@
 
 Ngày: 2026-12-11. Trạng thái: hoàn tất, đã commit và push (BE 50d0f52).
 
+## Tài liệu đã đọc & ràng buộc áp dụng
+
+(Bổ sung khi rà soát tài liệu theo skill ngày 2026-12-11.)
+
+- `CLAUDE.md`, `README.md`, `All_api.md`, `docs/PO_RESTRUCTURE_PLAN.md`, `docs/PHASE_1_CONTEXT_SECURITY.md` (mục "Còn lại"), `docs/PHASE_1_3_GROUP_CONTEXT.md`, `docs/PHASE_2_MASTER_DATA.md`, `docs/API_MOBILE_COMPATIBILITY.md`.
+- Skill: `SKILL.md`, `SKILL_PO_DMS.md` (Phase 3 vertical slice), `SKILL_BE_MOBILE.md`, `SKILL_Tester.md`, `skill_UIUX.md` (mục 3 Design system).
+- Backend `backend_YourDMS` commit `9f52f58`: `ProductEndpoints.cs`, `OutletEndpoints.cs`, `PriceEndpoints.cs`, `CustomFieldService.cs`.
+- Ràng buộc: di chuyển theo slice, không Big Bang; BE là nơi quyết định quyền (FE ẩn nút chỉ là trải nghiệm); API chỉ additive; danh sách phân trang 50/100/200.
+
 ## Phạm vi đã chốt (người dùng đồng ý cả 5 điểm)
 
 1. Phase 3 chia nhỏ: **3a** = component nền dùng chung + slice 1 (Sản phẩm), kèm 4 việc dời từ Phase 1.3/2. Các slice sau (Khách hàng/điểm bán, Bảng giá, Đơn hàng, Tồn kho, Field force, CRM, Báo cáo) làm thành phase con 3b, 3c...
@@ -56,6 +65,21 @@ Workflow stepper và audit timeline dời sang slice Đơn hàng (nơi dùng th�
 - Fail-closed hành động ghi: người dùng không phải Admin mà BE không trả ma trận quyền sẽ không thấy nút ghi (BE vẫn là nơi quyết định). Đây là thay đổi hành vi đã được chốt.
 - Ở chế độ tập đoàn mọi form trong popup bị khóa. Form chỉ đọc mới thêm cần khai báo `data-allow-in-group`.
 - Các màn chưa chuyển vẫn đọc `state.pageData`/`state.filters` dùng chung.
+
+Cập nhật 2026-12-11 (rà soát theo skill): bộ lọc "Phân loại" ở Sản phẩm dồn sang Phase 3c; lọc cf trong bộ nhớ ở điểm bán dồn sang Phase 4 (đo tải); các màn chưa chuyển chuyển trong slice 3c–3h và gỡ state chung ở 3i. Xem [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
+
+## Báo cáo tương thích API bắt buộc
+
+| Mục | Kết quả |
+|---|---|
+| Web FE impact | Bộ lọc/sắp xếp trường tùy chỉnh phía server ở Sản phẩm và Điểm bán; cột Công ty ở Bảng giá. |
+| Mobile impact | Không. Tham số `cf.*` và `companyId` là additive; không gửi tham số thì truy vấn như cũ. |
+| Backward compatibility | Không đổi field, status, header; `total` chỉ khác khi có lọc `cf.*`. |
+| Version/migration | Không có migration. |
+| Offline/retry/idempotency | Chỉ API đọc; không ảnh hưởng. |
+| Contract test | `CustomFieldFilterAndSort_OnProductsAndOutlets` (BE); `tests/custom-field-filter.test.js`, `tests/view-state.test.js`, `tests/permission-guard.test.js` (FE). |
+| Rollback | Revert commit BE `50d0f52` và FE `9f91f2c`. |
+| Quyết định cần người dùng | Không còn (5 điểm đã chốt). |
 
 ## Phase tiếp theo
 

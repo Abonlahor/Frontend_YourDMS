@@ -168,7 +168,7 @@ test("Bảng giá hỗ trợ cấu trúc Vùng / Miền / Tất cả và form Th
   assert.match(commerceSrc, /id="pr-region"/);
   assert.match(commerceSrc, /id="pr-area"/);
   assert.match(commerceSrc, /Miền → Vùng → Tất cả/);
-  const priceFormBlock = commerceSrc.match(/<form id="price-form">[\s\S]*?<\/form>/)?.[0] || "";
+  const priceFormBlock = commerceSrc.match(/<form id="price-form"[^>]*>[\s\S]*?<\/form>/)?.[0] || "";
   assert.ok(priceFormBlock.length > 0);
   assert.doesNotMatch(priceFormBlock, /name="distributorId"/);
   assert.match(commerceSrc, /dataTransferButtonsHtml\("prices"\)/);

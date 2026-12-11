@@ -57,7 +57,10 @@ YourDMS phải chạy ổn định cho nhiều công ty, nhiều ngành nghề v
 - Phase 2: master data đa ngành cho Sản phẩm và Điểm bán (danh mục ngành lưu trong database có màn hình quản trị, 8 ngành dựng sẵn và Ngành khác, trường tùy chỉnh theo công ty, ẩn trường chuẩn theo ngành, import/export cột `cf:<key>`). Hoàn tất code và kiểm thử (BE 60/60, FE 116/116, kiểm tra trình duyệt FMCG và Dược phẩm), đã commit và push. Báo cáo: [PHASE_2_MASTER_DATA.md](./PHASE_2_MASTER_DATA.md).
 - Phase 3a: nền FE dùng chung (state riêng theo màn hình, permission guard và form chỉ xem ở chế độ tập đoàn, fail-closed hành động ghi, bộ lọc theo trường tùy chỉnh phía server, khung trạng thái loading/empty/error/offline, tóm tắt lỗi form) và slice Sản phẩm, cột Công ty cho bảng giá. Hoàn tất (BE 61/61, FE 131/131, kiểm tra trình duyệt), đã commit và push. Báo cáo: [PHASE_3_FE_FOUNDATION.md](./PHASE_3_FE_FOUNDATION.md).
 - Phase 3b: slice Khách hàng/điểm bán (NPP, Hệ thống chuỗi, Điểm bán chuyển state riêng, guard nút, khung lỗi, tóm tắt lỗi form; web bỏ tạo nháp và gửi duyệt; BE: danh sách nháp có sắp xếp/lọc cf/tìm không dấu, gửi duyệt chỉ người tạo). Hoàn tất (BE 62/62, FE 138/138, kiểm tra trình duyệt), đã commit và push. Báo cáo: [PHASE_3B_PARTY.md](./PHASE_3B_PARTY.md).
-- **Phase tiếp theo: Phase 3c** (slice Bảng giá). Workflow stepper và audit timeline làm ở slice Đơn hàng.
+- Rà soát tài liệu theo skill (2026-12-11): bổ sung mục "Tài liệu đã đọc & ràng buộc áp dụng" và báo cáo tương thích API (Web/Mobile, migration, idempotency, contract test, rollback) cho Phase 1.2, 2, 3a, 3b; bảng thay đổi contract Phase 1.3, 2, 3a trong `API_MOBILE_COMPATIBILITY.md`; trạng thái triển khai trong `MASTER_DATA_TARGET.md`; BE `docs/ARCHITECTURE.md`.
+- **Lộ trình các phase còn lại:** [PHASE_ROADMAP.md](./PHASE_ROADMAP.md): 3c Bảng giá và Khuyến mãi → 3d Đơn hàng và Phê duyệt → 3e Tồn kho → 3f Mạng lưới và lực lượng bán hàng → 3g CRM → 3h Báo cáo và Tự động hóa → 3i Quản trị và dọn state toàn cục → 4 QA, UAT và rollout. Mỗi phase một luồng riêng; việc dồn sang phase sau phải chép vào mục "Việc dồn từ phase trước" của phase nhận.
+- Phase 3c: slice Bảng giá và Khuyến mãi (Bảng giá, Thuộc tính, CTKM chuyển state riêng, guard nút, khung lỗi; form thiết lập giá và CTKM là vùng làm việc trong trang, lỗi tại field; lọc Phân loại sản phẩm phía server; BE: lưu nhiều SKU, nhập/xuất CSV bảng giá lấy từ nhánh dở, danh sách giá phân trang khi gửi `page`). Hoàn tất (BE 64/64 `06c868a`, FE 149/149, kiểm tra trình duyệt), đã commit và push. Báo cáo: [PHASE_3C_PRICING_PROMO.md](./PHASE_3C_PRICING_PROMO.md).
+- **Phase tiếp theo: Phase 3d** (slice Đơn hàng và Phê duyệt, gồm workflow stepper và audit timeline).
 - Quy tắc commit (người dùng chốt 2026-12-11): xong mỗi phase báo cáo kết quả, chỉ commit/push sau khi người dùng xác nhận.
 
 ## Phase 2 — Master data đa ngành
@@ -93,14 +96,17 @@ Các domain nền: Organization, Party, Location, Product, Channel, Territory, R
 
 ### Thứ tự vertical slice
 
-1. Catalog/product.
-2. Party/customer.
-3. Pricing.
-4. Order.
-5. Inventory.
-6. Field force.
-7. CRM.
-8. Reporting.
+1. Catalog/product (3a, xong).
+2. Party/customer (3b, xong).
+3. Pricing (3c, gồm Khuyến mãi, xong).
+4. Order (3d, gồm Phê duyệt).
+5. Inventory (3e).
+6. Field force (3f, gồm địa bàn, tuyến, nhân sự).
+7. CRM (3g).
+8. Reporting (3h, gồm Tự động hóa).
+9. Quản trị và dọn state toàn cục (3i).
+
+Chi tiết phạm vi, việc dồn và quyết định của từng phase: [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
 
 ## Phase 4 — QA, UAT và rollout
 

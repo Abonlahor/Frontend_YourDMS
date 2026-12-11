@@ -67,6 +67,29 @@ Mobile: app `tni_dms_mobile_flutter` gọi endpoint kiểu `/api/dms/get_product
 3. Sáu file BE sửa dở (bảng giá, viếng thăm, nhập/xuất dữ liệu, 2 test, `All_api.md`) đã được cất nguyên trạng sang nhánh `wip/be-chua-commit-20261211` (commit `14e4075`, đã push) theo yêu cầu người dùng; nhánh này chưa build được và không merge vào `main`. Sau khi cất, `main` build lại bình thường và chạy 50/50 test pass trên cây làm việc thật.
 4. Chưa có bộ E2E tự động; kiểm tra trình duyệt là thủ công.
 
+Cập nhật 2026-12-11 (rà soát theo skill):
+
+- Mục 1 xong ở Phase 3a (`GET /api/dms/prices` có `companyId`).
+- Mục 2 xong ở Phase 3a (permission guard dùng chung, popup chỉ xem ở chế độ tập đoàn); màn chưa chuyển được rà trong slice của nó.
+- Mục 3 dồn sang Phase 3c (bảng giá, nhập/xuất bảng giá), 3f (viếng thăm idempotent) và 3h (xuất chấm công tổng hợp), mỗi phase cần người dùng quyết định có lấy vào `main` không.
+- Mục 4 và việc owner Mobile xác nhận đổi hành vi `200 → 403` ở group context dồn sang Phase 4.
+- Phân hệ riêng cấp tập đoàn (báo cáo hợp nhất, quyết định 2) dồn sang Phase 3h.
+- Xem [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
+
+## Báo cáo tương thích API bắt buộc
+
+(Bổ sung các mục còn thiếu theo `SKILL_BE_MOBILE.md`; matrix ở mục trên.)
+
+| Mục | Kết quả |
+|---|---|
+| Web FE impact | Chế độ tập đoàn hiện menu theo quyền đọc, ẩn thao tác ghi, có cột Công ty. |
+| Mobile impact | Chỉ khi Mobile dùng `X-Company-Group-Id` (chưa thấy): tài khoản tập đoàn không có vai trò ở công ty con nhận 403. |
+| Backward compatibility | Không đổi field/header/status code; chỉ đổi giá trị quyền ở group context; `companyId` POSM là additive. |
+| Version/migration | Không có migration database. |
+| Offline/retry/idempotency | Không ảnh hưởng (chỉ đọc). |
+| Contract test | `GroupContextReadPermissionTests.cs` (BE), `tests/group-mode-read-only.test.js` (FE); test BE cũ ở ngữ cảnh một công ty vẫn pass. |
+| Rollback | Revert commit BE `e45b555` và FE `4838fd6`. |
+
 ## Phase tiếp theo
 
 Phase 2 (master data đa ngành), thiết kế tại `docs/PHASE_2_MASTER_DATA.md`.

@@ -1,6 +1,15 @@
 # Phase 2 — Master data đa ngành (thiết kế 2a và báo cáo kết quả)
 
-Trạng thái: **bản nháp thiết kế**, chưa sửa code BE/FE. Ngày lập: 2026-12-11.
+Trạng thái: **hoàn tất**, đã commit và push (BE `9f52f58`, FE `fe63a7c`). Ngày lập: 2026-12-11. Phần đầu là thiết kế 2a, kết quả ở mục "Báo cáo kết quả".
+
+## Tài liệu đã đọc & ràng buộc áp dụng
+
+(Bổ sung khi rà soát tài liệu theo skill ngày 2026-12-11.)
+
+- `CLAUDE.md`, `README.md`, `All_api.md`, `docs/PO_RESTRUCTURE_PLAN.md`, `docs/MASTER_DATA_TARGET.md`, `docs/API_MOBILE_COMPATIBILITY.md`, `docs/PHASE_1_3_GROUP_CONTEXT.md`.
+- Skill: `SKILL.md`, `SKILL_PO_DMS.md`, `SKILL_BE_MOBILE.md`, `SKILL_Tester.md`, `skill_UIUX.md` (mục 5 Đa ngành).
+- Backend `backend_YourDMS` commit `fabc9f2`/`e45b555`: entity `DmsProduct`, `Outlet`, `CompanySettings`, `ProductEndpoints.cs`, `OutletEndpoints.cs`, `DataTransferEndpoints.cs`, `AuditEntries`.
+- Ràng buộc: không hard-code ngành trong FE (bỏ `PRODUCT_INDUSTRY_OPTIONS`); API chỉ additive; không bắt Mobile gửi field chỉ có trên Web (trường bắt buộc chỉ chặn với `X-Client-App: web`); fail-closed khi không tải được schema.
 
 ## Quyết định đã chốt
 
@@ -153,3 +162,18 @@ Trạng thái: **hoàn tất**, người dùng xác nhận commit và push ngày
 - Sắp xếp theo cột trường tùy chỉnh chưa có tác dụng phía server; lọc theo trường tùy chỉnh để Phase 3.
 - Đổi ngành không xóa trường mẫu của ngành cũ (giữ dữ liệu đã nhập); trường trùng key giữa các ngành (ví dụ `license_no`, `origin`) giữ nhãn của ngành tạo trước, Admin công ty sửa nhãn được ở tab Trường tùy chỉnh.
 - Mobile chưa hiển thị trường tùy chỉnh; nhờ quy tắc giữ nguyên khi không gửi nên dữ liệu không mất.
+
+Cập nhật 2026-12-11 (rà soát theo skill): lọc và sắp xếp theo trường tùy chỉnh phía server đã xong ở Phase 3a (sản phẩm, điểm bán) và 3b (điểm bán nháp). Migration Postgres khi triển khai và việc Mobile hiển thị trường tùy chỉnh dồn sang Phase 4. Mở rộng master data cho giá, tồn kho, địa bàn/kênh dồn sang 3c, 3e, 3f. Xem [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
+
+### Báo cáo tương thích API bắt buộc
+
+| Mục | Kết quả |
+|---|---|
+| Web FE impact | Form, bảng, chi tiết Sản phẩm và Điểm bán theo schema ngành; màn quản trị ngành và trường tùy chỉnh mới. |
+| Mobile impact | Không bắt buộc thay đổi. Mobile cũ không gửi `customFields` thì giá trị giữ nguyên; trường bắt buộc không chặn Mobile; Mobile chưa hiển thị trường tùy chỉnh. |
+| Backward compatibility | Chỉ thêm field tùy chọn và API mới; công ty FMCG cũ không đổi hành vi (test BE và trình duyệt). |
+| Version/migration | EF migration `AddIndustryProfilesAndCustomFields` (thêm cột/bảng, `IndustryProfileCode` mặc định `FMCG`); xuất lại `database/postgres/yourdms_schema.sql`. Database Postgres đã có cần chạy migration. |
+| Offline/retry/idempotency | Lưu lại cùng payload cho cùng kết quả (gộp giá trị cũ); không đổi `Idempotency-Key`. |
+| Contract test | `IndustryProfileAndCustomFieldTests.cs` (10 test, gồm FMCG cũ không đổi), `tests/master-data-schema.test.js`. |
+| Rollback | Revert commit BE `9f52f58` và FE `fe63a7c`; migration chỉ thêm cột/bảng nên có thể để lại hoặc gỡ bằng `dotnet ef database update` về migration trước. |
+| Quyết định cần người dùng | Không còn. |

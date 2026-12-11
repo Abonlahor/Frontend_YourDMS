@@ -2,6 +2,15 @@
 
 Ngày: 2026-12-11. Trạng thái: hoàn tất, đã commit và push (BE dca1a58).
 
+## Tài liệu đã đọc & ràng buộc áp dụng
+
+(Bổ sung khi rà soát tài liệu theo skill ngày 2026-12-11.)
+
+- `CLAUDE.md`, `README.md`, `All_api.md`, `docs/PO_RESTRUCTURE_PLAN.md`, `docs/PHASE_3_FE_FOUNDATION.md`, `docs/API_MOBILE_COMPATIBILITY.md`, `docs/MASTER_DATA_TARGET.md`.
+- Skill: `SKILL.md`, `SKILL_PO_DMS.md`, `SKILL_BE_MOBILE.md` (đổi semantics `submit` cần matrix), `SKILL_Tester.md`, `skill_UIUX.md`.
+- Backend `backend_YourDMS` commit `50d0f52`: `OutletEndpoints.cs`, `CustomFieldQuery.cs`, `ApprovalWorkflow` (DOA), test `ModularArchitectureAndCompanyModulesTests.cs`.
+- Ràng buộc: không thêm hard-code GT/MT mới; đổi semantics API dùng chung với Mobile phải được người dùng chốt (đã chốt quyết định 1); lỗi form tại field, giữ dữ liệu.
+
 ## Phạm vi đã chốt (người dùng đồng ý 4 điểm)
 
 1. **Gửi duyệt điểm bán nháp:** chỉ nhân viên đã tạo nháp (trên Mobile) được gửi duyệt nháp của chính mình. Nhân viên phụ trách, quản lý, Admin không gửi thay được. Web **không có** chức năng tạo nháp và gửi duyệt: bỏ nút "＋ Lưu nháp mở mới" và "Gửi duyệt DOA"; tab "Nháp & chờ duyệt DOA" chỉ xem, tìm, lọc, xem chi tiết và xóa. Duyệt vẫn làm ở màn Phê duyệt.
@@ -54,6 +63,28 @@ Ngày: 2026-12-11. Trạng thái: hoàn tất, đã commit và push (BE dca1a58)
 - Lọc trường tùy chỉnh và tìm kiếm ở danh sách nháp chạy trong bộ nhớ như danh sách chính thức (Phase 3a).
 - Nhãn "kênh GT" ở NPP vẫn cố định (quyết định 4).
 
+Cập nhật 2026-12-11 (rà soát theo skill): gửi lại nháp đang chờ duyệt/đã duyệt và nháp không có người tạo là nhân sự dồn sang Phase 3d; nhãn "kênh GT" dồn sang Phase 3f; lọc trong bộ nhớ dồn sang Phase 4 (đo tải). Xem [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
+
+## Báo cáo tương thích API bắt buộc
+
+| Hạng mục | Web FE | Mobile | Cách bảo vệ |
+|---|---|---|---|
+| `GET /outlets/drafts` tham số mới | dùng `sortBy`, `cf.*`, `search` | tùy chọn | additive; không gửi thì truy vấn DB như cũ |
+| `GET /outlets/drafts` phản hồi | `{ total, page, pageSize, items }` | như cũ | không đổi dạng |
+| `POST /outlets/{id}/submit` | web không gọi nữa | nhân viên tạo nháp gọi như cũ | người khác nhận 403 (đổi semantics, người dùng chốt) |
+| Header, status | không đổi | không đổi | — |
+
+| Mục | Kết quả |
+|---|---|
+| Web FE impact | Bỏ tạo nháp và gửi duyệt; tab Nháp chỉ xem, tìm, lọc, xóa. |
+| Mobile impact | Nhân viên gửi nháp của chính mình: không đổi. Gửi nháp của người khác: nay 403. |
+| Backward compatibility | `drafts` additive; `submit` đổi semantics phân quyền (đã chốt). |
+| Version/migration | Không có migration. |
+| Offline/retry/idempotency | `submit` lặp vẫn tạo thêm yêu cầu duyệt (defect còn lại, xử lý ở Phase 3d). |
+| Contract test | `OutletDrafts_SearchSortCustomFieldFilter_AndOnlyCreatorCanSubmit` (BE), `tests/party-slice.test.js` (FE). |
+| Rollback | Revert commit BE `dca1a58` và FE `762a9aa`. |
+| Quyết định cần người dùng | Cách xử lý `submit` lặp (Phase 3d). |
+
 ## Phase tiếp theo
 
-Phase 3c — slice Bảng giá (Pricing) theo thứ tự trong `docs/PO_RESTRUCTURE_PLAN.md`.
+Phase 3c — slice Bảng giá và Khuyến mãi theo [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).

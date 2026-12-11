@@ -2077,3 +2077,11 @@ body.sidebar-collapsed .user-card { justify-content: center; padding: 10px 0 0; 
 .cf-filter-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; }
 
 .group-readonly-hint { margin-bottom: 12px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent-dark); font-size: 13px; }
+
+/* Phase 3c: vùng làm việc trong trang cho form dài (Bảng giá, CTKM) thay cho popup. */
+.page-workspace { margin-bottom: 16px; }
+.page-workspace-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.page-workspace-body { padding-top: 4px; }
+.page-workspace .modal-actions { position: sticky; bottom: 0; background: var(--surface, #fff); padding-top: 10px; }
+.page-workspace .line-items-box { max-height: none; }
+.field-has-error input.pf-sku-price, input.pf-sku-price.input-invalid { border-color: var(--red); }

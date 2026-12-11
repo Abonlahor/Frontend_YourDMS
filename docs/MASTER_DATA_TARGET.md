@@ -61,3 +61,19 @@ FE không mở rộng danh sách ngành bằng cách thêm chuỗi vào file Jav
 ## Nguyên tắc BE
 
 BE là nơi quyết định validation, scope, capability, workflow và data isolation. FE chỉ cải thiện trải nghiệm và không được coi việc ẩn UI là biện pháp bảo mật.
+
+## Trạng thái triển khai (cập nhật 2026-12-11)
+
+| Lớp / domain | Trạng thái | Phase |
+|---|---|---|
+| Platform master: danh mục ngành | Có: bảng `IndustryProfileDefinitions`, 9 ngành dựng sẵn (FMCG mặc định, Dược phẩm, Vật liệu xây dựng, Điện tử điện máy, Mỹ phẩm, Vật tư nông nghiệp, Đồ uống có cồn, Phụ tùng ô tô xe máy, Ngành khác), PlatformAdmin quản trị qua màn hình | 2 |
+| Industry pack: field schema, validation, ẩn trường chuẩn | Có cho Product và Outlet (`GET /api/dms/master-data/schema`, Lot/Date bắt buộc theo ngành, ẩn Kênh/Chuỗi/Loại điểm bán) | 2 |
+| Industry pack: workflow, pricing dimension, inventory capability, KPI dataset | Chưa; xem Phase 3c (giá), 3d (workflow), 3e (tồn kho), 3h (báo cáo) | — |
+| Company custom schema: custom field | Có cho Product và Outlet (form, bảng, chi tiết, import/export `cf:<key>`, audit, lọc/sắp xếp phía server `cf.<mã>`) | 2, 3a, 3b |
+| Company custom schema: custom status, validation, view, report, workflow step | Chưa | 3d, 3h |
+| Party: Distributor, Chain | Dùng nền FE chung; chưa có trường tùy chỉnh; nhãn "kênh GT" còn cố định | 3b, 3f |
+| Location / Territory / Route / Channel | Còn cây Vùng → Miền → Địa bàn và GT/MT cố định | 3f |
+| Price scope | Vùng / Miền / Tất cả | 3c |
+| Warehouse | Chưa mở rộng | 3e |
+
+Lộ trình đầy đủ: [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
