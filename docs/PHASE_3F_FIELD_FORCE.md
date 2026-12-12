@@ -1,6 +1,6 @@
 # Phase 3f — Slice Mạng lưới và lực lượng bán hàng
 
-Ngày: 2026-12-12. Trạng thái: hoàn tất code và kiểm thử. BE đã commit và push (`7676a1b`); FE chờ người dùng xác nhận trước khi commit và push.
+Ngày: 2026-12-12. Trạng thái: hoàn tất code và kiểm thử. BE đã commit và push (`7676a1b`); FE đã commit và push sau khi người dùng xác nhận (`6681229`).
 
 ## Tài liệu đã đọc & ràng buộc áp dụng
 
