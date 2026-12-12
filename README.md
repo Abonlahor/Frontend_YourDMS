@@ -22,6 +22,7 @@ Responsive bilingual (Vietnamese / English) Web Portal for the **YourDMS v2 (Mul
 > - [Phase 3e — Slice Tồn kho](./docs/PHASE_3E_INVENTORY.md)
 > - [Phase 3f — Slice Mạng lưới và lực lượng bán hàng](./docs/PHASE_3F_FIELD_FORCE.md)
 > - [Phase 3g — Slice CRM](./docs/PHASE_3G_CRM.md)
+> - [Phase 3h — Slice Báo cáo và Tự động hóa](./docs/PHASE_3H_REPORTS_AUTOMATION.md)
 > - [Lộ trình các phase còn lại (3c → 4)](./docs/PHASE_ROADMAP.md)
 
 ## Requirements

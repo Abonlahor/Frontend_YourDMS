@@ -70,7 +70,9 @@
    - `GET/POST/PUT/DELETE /api/dms/outlets`, `GET /api/dms/outlets/{id}`, `GET/POST /api/dms/outlets/drafts` (Phase 3b: `GET` nhận thêm `sortBy`/`sortDir`, lọc `cf.<mã>`, `cf.<mã>.from`/`.to`; `search` không phân biệt dấu theo mã, tên, điện thoại, địa chỉ; phản hồi luôn `{ total, page, pageSize, items }`. Web chỉ đọc danh sách nháp, không tạo nháp), `POST /api/dms/outlets/{id}/submit` (Phase 3b: chỉ nhân viên đã tạo nháp được gửi duyệt, người khác nhận 403; web không gọi API này. Phase 3d: gửi lại nháp đang chờ duyệt/đã duyệt trả `200` kèm yêu cầu duyệt đang có, không tạo yêu cầu mới; tạo nháp từ tài khoản không gắn nhân sự trả `422`)
    - `GET/POST/PUT/DELETE /api/dms/employees`, `GET/PUT /api/dms/employees/{id}/assignments`
    - `GET/POST/PUT/DELETE /api/dms/uoms`, `GET/POST/DELETE /api/dms/product-unit-conversions`, `POST /api/dms/warehouse/export-convert` (Phase 3e: kiểm tra phạm vi NPP, web gửi `Idempotency-Key` một lần cho cả phiên form, trừ lô FEFO, body thêm `serialNumbers` tùy chọn, phản hồi thêm `lotNumber`, `serialNumbers`, `replayed`)
+   - Phase 3h: `GET /api/dms/reports/attendance-overview` nhận quyền `reports:view` hoặc `attendance:view`; xuất CSV `attendance-overview` cần `reports:export` hoặc `attendance:export`, web gửi cùng khoảng ngày và `dmsRole` đang xem
    - `GET /api/dms/reports/attendance-overview`, `GET /api/dms/data-transfer/{entity}/template`, `GET /api/dms/data-transfer/{entity}/export`, `POST /api/dms/data-transfer/{entity}/import`
+   - Phase 3h: `GET /api/dms/automation/flows` nhận `triggerType` (tab Lịch chạy định kỳ gửi `Scheduled`); ghi ở chế độ tập đoàn trả `409`; web ẩn thao tác ghi theo `automation:update`/`automation:delete`
    - `GET/POST/PUT/DELETE /api/dms/automation/flows`, `POST /api/dms/automation/flows/auto-apply-defaults`, `POST /api/dms/automation/flows/{id}/run`, `POST /api/dms/automation/flows/{id}/toggle`, `GET /api/dms/automation/logs` (chuẩn Odoo `base.automation` + `ir.cron`)
 4. **Sản phẩm, Biến thể, Combo, Giá, Kho & Module tùy chọn**:
    - `GET/POST/PUT/DELETE /api/dms/product-attributes` (khai báo thuộc tính sản phẩm đa ngành nghề & giá trị)
@@ -92,7 +94,8 @@
    - `GET/POST /api/dms/posm` (Phase 3f: `GET` thêm `search` theo tên/mã điểm bán hoặc loại vật phẩm, dòng thêm `outletCode`; web phân trang phía server, lọc `status`)
 7. **KPI Động & Báo cáo**:
    - `GET /api/dms/kpi-configurations/variables`, `/metrics`, `GET/POST /api/dms/kpi-configurations`, `POST /api/dms/kpi-configurations/{id}/versions`
-   - `GET /api/dms/reports/team-kpis`, `/overview`, `/orders`, `/sales-out-grid`, `/birthdays`, `/leads`, `/maps/attendance`, `/maps/sales`, `/maps/visits`
+   - `GET /api/dms/reports/team-kpis`, `/overview`, `/orders`, `/sales-out-grid`, `/birthdays`, `/leads`, `/maps/attendance`, `/maps/sales`, `/maps/visits` (Phase 3h: `/orders`, `/sales-out-grid` thêm `companyId`, `companyName`)
+   - `GET /api/dms/reports/sales-daily?from=&to=` (Phase 3h: doanh số sell-in/sell-out theo ngày theo múi giờ công ty cho biểu đồ dashboard; BE cũ trả `404` thì web cộng dồn từ danh sách đơn)
 8. **CRM, DOA, Hóa đơn, Truyền thông & Kiểm toán**:
    - `GET/POST/PUT/DELETE /api/crm/contacts` (Phase 3g: ghi cần `contacts:create/update/delete`, nhân sự chưa gán quyền tường minh nào giữ hành vi cũ, tập đoàn `409`; web phân trang, tìm, sắp xếp phía server)
    - `GET/POST/PUT/DELETE /api/crm/leads`, `POST /{id}/visit`, `POST /{id}/lost`, `POST /{id}/convert` (Phase 3g: ghi cần quyền `leads:*`, viếng thăm/thất bại/chuyển đổi cần `leads:update`; `GET` thêm `search`, `sortBy`/`sortDir`, `stage=Lost` để xem lead thất bại; `POST`/`PUT` không đặt được giai đoạn `PendingConversion`/`Converted`/`Lost`; chuyển đổi gửi lại khi phiếu còn chờ trả `200` kèm phiếu đang có; phiếu bị từ chối trả lead về `Visited`/`New`. Chi tiết lead đọc `GET /api/approvals/requests/{approvalRequestId}` khi có quyền `approvals:view`)
@@ -103,5 +106,6 @@
 9. **Báo cáo Động (.xlsx), Hàng đợi Xuất & Menu Động Đa Cấp**:
    - `GET /api/dms/report-templates/datasets`, `/sample-xlsx`, `GET/DELETE /api/dms/report-templates`, `/{id}`
    - `POST /api/dms/report-templates/import` (`422` chi tiết từng ô công thức), `POST /{id}/clone-to`, `POST /{id}/execute` (Listview `50/100/200`)
+   - Phase 3h: dataset có trường `CompanyName` và trường tùy chỉnh điểm bán `OutletCf_<mã>` (`sales.orders`, `field.visits`); `execute`/`export-jobs` nhận `fieldFilters: [{ key, value, match }]`; hàng đợi Excel cần `reports:export`; web quản lý mẫu theo `reports:create`/`reports:delete`
    - `POST /api/dms/report-templates/{id}/export-jobs`, `GET /export-jobs`, `/{jobId}`, `POST /{jobId}/retry`, `GET /{jobId}/download` (Excel 3 sheet: `DATA`, `DIEN_GIAI_CONG_THUC`, `BAO_CAO_TONG_HOP`)
    - `GET /api/dms/navigation`, `GET/POST/PUT/DELETE /api/dms/company-menus/`, `/init-from-default`, `/items`, `/items/{id}`, `/reorder`

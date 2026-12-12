@@ -1,10 +1,19 @@
 import {
-  $, $$, api, isViewActive, closeModal, escapeHtml, extractErrorMessage, formatValue, hasPermission, normalizeArray, showModal, state, statusBadge, toast, withDeletedQuery
+  $, $$, api, beginViewLoad, isViewActive, closeModal, escapeHtml, extractErrorMessage, formatValue, hasPermission, normalizeArray, showModal, state, toast, withDeletedQuery
 } from "./core.js";
 import { t } from "./i18n.js";
 import { loadingPanel, pageHeading, renderTabs, setBreadcrumbs } from "./pages-config.js";
+import { permAttr } from "./permission-guard.js";
+import { showLoadError } from "./ui-table.js";
+import { getViewState } from "./view-state.js";
 
-const REPORT_STATE = {
+/**
+ * Phase 3h: báo cáo động dùng state riêng theo công ty/tập đoàn (`getViewState("dynamic-reports")`, đổi công ty là về
+ * mặc định), lỗi tải mẫu/dataset hiện khung lỗi kèm "Thử lại". Quản lý mẫu theo quyền `reports:create`/`reports:delete`
+ * (không theo vai trò ADMIN), xuất Excel theo `reports:export`. Dataset có điểm bán (đơn hàng, viếng thăm) có thêm bộ lọc
+ * theo một trường tùy chỉnh của điểm bán (`fieldFilters`, khóa `OutletCf_<mã>`).
+ */
+const REPORT_DEFAULTS = {
   tab: "viewer",
   datasets: [],
   templates: [],
@@ -18,11 +27,28 @@ const REPORT_STATE = {
   pageSize: 50,
   execution: null,
   jobs: [],
-  pollTimer: null,
   lastImportError: null,
   showDeleted: false,
-  deletedTemplates: []
+  deletedTemplates: [],
+  cfKey: "",
+  cfValue: ""
 };
+
+let exportPollTimer = null;
+
+/** Trường tùy chỉnh điểm bán của dataset (BE đánh dấu `isCustomField`, khóa `OutletCf_<mã>`). */
+export function datasetCustomFields(dataset) {
+  return normalizeArray(dataset?.fields).filter((f) => f && (f.isCustomField || String(f.key || "").startsWith("OutletCf_")));
+}
+
+/** Bộ lọc gửi BE: lựa chọn (có danh sách giá trị) so khớp nguyên giá trị, còn lại tìm chứa chuỗi. */
+export function buildReportFieldFilters(dataset, cfKey, cfValue) {
+  const value = String(cfValue ?? "").trim();
+  if (!cfKey || !value) return [];
+  const field = datasetCustomFields(dataset).find((f) => f.key === cfKey);
+  if (!field) return [];
+  return [{ key: cfKey, value, match: normalizeArray(field.options).length ? "equals" : "contains" }];
+}
 
 function buildAuthHeaders(extra = {}) {
   const headers = { ...extra };
@@ -57,9 +83,9 @@ async function downloadAuthorizedBinary(url, fallbackName) {
 }
 
 function stopExportPolling() {
-  if (REPORT_STATE.pollTimer) {
-    clearInterval(REPORT_STATE.pollTimer);
-    REPORT_STATE.pollTimer = null;
+  if (exportPollTimer) {
+    clearInterval(exportPollTimer);
+    exportPollTimer = null;
   }
 }
 
@@ -158,13 +184,14 @@ function formatCellByType(value, dataType) {
   return escapeHtml(String(value));
 }
 
-function isAdminRole() {
-  const r = String(state.user?.role || "").toUpperCase();
-  return Boolean(state.user?.isPlatformAdmin) || r === "ADMIN";
+/** Tab quản lý mẫu: cần quyền tạo mẫu báo cáo (ở chế độ tập đoàn luôn ẩn vì chỉ xem). */
+function canManageTemplates() {
+  return hasPermission("reports", "create");
 }
 
 export async function renderDynamicReportsPage(pageId, content, navContext = null) {
   stopExportPolling();
+  const REPORT_STATE = getViewState("dynamic-reports", REPORT_DEFAULTS);
   const isSingleReportView = pageId === "dynamic-report" || Boolean(navContext?.reportTemplateId);
   if (navContext?.reportTemplateId) {
     REPORT_STATE.selectedTemplateId = navContext.reportTemplateId;
@@ -185,9 +212,10 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
   `;
 
   async function refreshMetadata() {
+    // Lỗi tải dataset/mẫu báo cáo được ném ra để hiện khung lỗi; hàng đợi xuất lỗi thì coi như rỗng.
     const [datasets, templates, jobs] = await Promise.all([
-      api("/api/dms/report-templates/datasets").catch(() => []),
-      api("/api/dms/report-templates").catch(() => []),
+      api("/api/dms/report-templates/datasets"),
+      api("/api/dms/report-templates"),
       api("/api/dms/report-templates/export-jobs").catch(() => [])
     ]);
     if (!isViewActive(content)) return;
@@ -228,8 +256,8 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
 
   function ensurePollingIfActive() {
     const hasActive = REPORT_STATE.jobs.some((j) => j.status === "Queued" || j.status === "Processing");
-    if (hasActive && !REPORT_STATE.pollTimer) {
-      REPORT_STATE.pollTimer = setInterval(() => {
+    if (hasActive && !exportPollTimer) {
+      exportPollTimer = setInterval(() => {
         // Dừng polling khi màn hình báo cáo không còn hiển thị (đã chuyển trang hoặc mở lại màn hình).
         if (!isViewActive(content) || !document.getElementById("dynamic-reports-body")) {
           stopExportPolling();
@@ -276,6 +304,15 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     });
   }
 
+  function selectedDataset() {
+    const tpl = REPORT_STATE.templates.find((x) => x.id === REPORT_STATE.selectedTemplateId);
+    return REPORT_STATE.datasets.find((d) => d.key === tpl?.datasetKey) || null;
+  }
+
+  function currentFieldFilters() {
+    return buildReportFieldFilters(selectedDataset(), REPORT_STATE.cfKey, REPORT_STATE.cfValue);
+  }
+
   async function runExecuteReport() {
     if (!REPORT_STATE.selectedTemplateId) {
       REPORT_STATE.execution = null;
@@ -290,7 +327,8 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
         sortBy: REPORT_STATE.sortBy || null,
         sortDir: REPORT_STATE.sortDir || "asc",
         page: REPORT_STATE.page,
-        pageSize: REPORT_STATE.pageSize
+        pageSize: REPORT_STATE.pageSize,
+        fieldFilters: currentFieldFilters()
       }
     });
   }
@@ -303,7 +341,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       { value: "viewer", label: "Xem báo cáo" },
       { value: "queue", label: `Hàng đợi xuất Excel${activeCount ? ` (${activeCount} đang chạy)` : ""}` }
     ];
-    if (isAdminRole()) {
+    if (canManageTemplates()) {
       tabs.splice(1, 0, { value: "templates", label: `Quản lý mẫu báo cáo (${REPORT_STATE.templates.length})` });
     }
     tabsHost.innerHTML = renderTabs(tabs, REPORT_STATE.tab);
@@ -311,7 +349,6 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       btn.addEventListener("click", async (ev) => {
         ev.stopPropagation();
         REPORT_STATE.tab = btn.dataset.tab || "viewer";
-        state.tab = REPORT_STATE.tab;
         renderTabsHeader();
         await drawCurrentTab();
       });
@@ -343,6 +380,28 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     const columns = Array.isArray(exec?.columns) ? exec.columns : [];
     const items = Array.isArray(exec?.items) ? exec.items : [];
     const summaryRow = exec?.summaryRow || {};
+    const cfFields = datasetCustomFields(selectedDataset());
+    if (REPORT_STATE.cfKey && !cfFields.some((f) => f.key === REPORT_STATE.cfKey)) {
+      REPORT_STATE.cfKey = "";
+      REPORT_STATE.cfValue = "";
+    }
+    const activeCf = cfFields.find((f) => f.key === REPORT_STATE.cfKey);
+    const cfOptions = normalizeArray(activeCf?.options);
+    const cfFilterHtml = cfFields.length ? `
+          <label class="field" style="min-width:190px;">
+            <span>${escapeHtml(t("Lọc theo trường tùy chỉnh"))}</span>
+            <select id="rpt-cf-key" class="select-control">
+              <option value="">${escapeHtml(t("Không lọc"))}</option>
+              ${cfFields.map((f) => `<option value="${escapeHtml(f.key)}" ${f.key === REPORT_STATE.cfKey ? "selected" : ""}>${escapeHtml(f.label || f.key)}</option>`).join("")}
+            </select>
+          </label>
+          <label class="field" style="min-width:170px;">
+            <span>${escapeHtml(t("Giá trị"))}</span>
+            ${cfOptions.length
+              ? `<select id="rpt-cf-value" class="select-control" ${activeCf ? "" : "disabled"}><option value="">${escapeHtml(t("Tất cả"))}</option>${cfOptions.map((o) => `<option value="${escapeHtml(o)}" ${String(o) === REPORT_STATE.cfValue ? "selected" : ""}>${escapeHtml(o)}</option>`).join("")}</select>`
+              : `<input id="rpt-cf-value" type="search" class="input-control" value="${escapeHtml(REPORT_STATE.cfValue)}" ${activeCf ? "" : "disabled"} placeholder="${escapeHtml(t("Nhập giá trị cần lọc"))}">`}
+          </label>` : "";
+    const canExport = hasPermission("reports", "export");
 
     host.innerHTML = `
       <div class="panel" style="margin-bottom:14px;">
@@ -371,14 +430,15 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
               ${[50, 100, 200].map((s) => `<option value="${s}" ${Number(REPORT_STATE.pageSize) === s ? "selected" : ""}>${s} dòng</option>`).join("")}
             </select>
           </label>
+          ${cfFilterHtml}
           <div style="display:flex;gap:8px;align-items:center;">
-            <button id="btn-run-report" type="button" class="button button-primary">↻ Chạy báo cáo</button>
-            <button id="btn-queue-export" type="button" class="button" style="border-color:var(--accent);color:var(--accent);">📥 Tải Excel (hàng đợi 3 sheet)</button>
+            <button id="btn-run-report" type="button" class="button button-primary">↻ ${escapeHtml(t("Chạy báo cáo"))}</button>
+            ${canExport ? `<button id="btn-queue-export" type="button" class="button" ${permAttr("reports", "export")} style="border-color:var(--accent);color:var(--accent);">📥 ${escapeHtml(t("Tải Excel (hàng đợi 3 sheet)"))}</button>` : ""}
           </div>
         </div>
       </div>
 
-      ${exec?.error ? `<div class="panel" style="color:#b91c1c;">${escapeHtml(exec.error)}</div>` : `
+      ${exec?.error ? `<div class="panel"><div class="error-state" role="alert">${escapeHtml(exec.error)}<br><button type="button" class="button" id="btn-retry-report">${escapeHtml(t("Thử lại"))}</button></div></div>` : `
         <div class="panel" style="margin-bottom:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
             <div>
@@ -461,6 +521,8 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       REPORT_STATE.toDate = $("#rpt-to-date")?.value || "";
       REPORT_STATE.search = $("#rpt-search")?.value?.trim() || "";
       REPORT_STATE.pageSize = Number($("#rpt-page-size")?.value || 50);
+      REPORT_STATE.cfKey = $("#rpt-cf-key")?.value || "";
+      REPORT_STATE.cfValue = REPORT_STATE.cfKey ? String($("#rpt-cf-value")?.value || "").trim() : "";
       if (resetPage) REPORT_STATE.page = 1;
       await runExecuteReport().catch((err) => { REPORT_STATE.execution = { error: err.message }; });
       if (!isViewActive(content)) return;
@@ -473,6 +535,13 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
       if (ev.key === "Enter") { ev.preventDefault(); syncFiltersAndRun(true); }
     });
     $("#btn-run-report")?.addEventListener("click", () => syncFiltersAndRun(true));
+    $("#btn-retry-report")?.addEventListener("click", () => syncFiltersAndRun(false));
+    $("#rpt-cf-key")?.addEventListener("change", () => {
+      REPORT_STATE.cfKey = $("#rpt-cf-key")?.value || "";
+      REPORT_STATE.cfValue = "";
+      syncFiltersAndRun(true);
+    });
+    $("#rpt-cf-value")?.addEventListener("change", () => syncFiltersAndRun(true));
     $("#rpt-prev-page")?.addEventListener("click", () => {
       if (REPORT_STATE.page > 1) { REPORT_STATE.page -= 1; syncFiltersAndRun(false); }
     });
@@ -505,7 +574,8 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
             toDate: REPORT_STATE.toDate || null,
             search: REPORT_STATE.search || null,
             sortBy: REPORT_STATE.sortBy || null,
-            sortDir: REPORT_STATE.sortDir || "asc"
+            sortDir: REPORT_STATE.sortDir || "asc",
+            fieldFilters: currentFieldFilters()
           }
         });
         toast(job?.statusMessage || "Đã đưa báo cáo vào hàng đợi xử lý...", "success");
@@ -523,6 +593,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
     const firstDataset = REPORT_STATE.datasets[0]?.key || "sales.orders";
     const selectedDsObj = REPORT_STATE.datasets.find((d) => d.key === firstDataset) || REPORT_STATE.datasets[0];
     const canRestoreTemplates = hasPermission("reports", "restore");
+    const canDeleteTemplates = hasPermission("reports", "delete");
     const isDeletedView = Boolean(REPORT_STATE.showDeleted && canRestoreTemplates);
     const activeRows = isDeletedView ? REPORT_STATE.deletedTemplates : REPORT_STATE.templates;
 
@@ -567,7 +638,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
           </label>
           <div style="display:flex;gap:8px;grid-column:1/-1;flex-wrap:wrap;">
             <button id="btn-download-sample" type="button" class="button">⬇ Tải mẫu Excel (.xlsx) theo nguồn dữ liệu</button>
-            <button id="btn-submit-template" type="submit" class="button button-primary">⬆ Nhập &amp; lưu mẫu báo cáo cho công ty</button>
+            <button id="btn-submit-template" type="submit" class="button button-primary" ${permAttr("reports", "create")} data-write-action>⬆ Nhập &amp; lưu mẫu báo cáo cho công ty</button>
           </div>
         </form>
         <div id="tpl-dataset-fields" style="margin-top:12px;font-size:12px;color:var(--muted);">
@@ -819,8 +890,8 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
           <div class="action-bar-info"><span class="badge badge-info">Đã chọn 1 dòng</span><button type="button" class="text-button" id="tpl-clear-sel">Bỏ chọn</button></div>
           <div class="action-bar-buttons">
             <button type="button" class="text-button" data-open-tpl="${escapeHtml(tpl.id)}">👁 Xem</button>
-            <button type="button" class="text-button" data-clone-tpl="${escapeHtml(tpl.id)}">⧉ Sao chép sang công ty khác</button>
-            <button type="button" class="text-button button-danger" data-del-tpl="${escapeHtml(tpl.id)}">🗑 Xóa</button>
+            ${canManageTemplates() ? `<button type="button" class="text-button" data-clone-tpl="${escapeHtml(tpl.id)}">⧉ Sao chép sang công ty khác</button>` : ""}
+            ${canDeleteTemplates ? `<button type="button" class="text-button button-danger" data-del-tpl="${escapeHtml(tpl.id)}">🗑 Xóa</button>` : ""}
           </div>
         `;
       } else {
@@ -829,7 +900,7 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
           <div class="action-bar-buttons">
             <button type="button" class="text-button" disabled title="Chỉ áp dụng khi chọn 1 dòng">👁 Xem</button>
             <button type="button" class="text-button" disabled title="Chỉ áp dụng khi chọn 1 dòng">⧉ Sao chép sang công ty khác</button>
-            <button type="button" class="text-button button-danger" id="tpl-bulk-del">🗑 Xóa đã chọn (${ids.length})</button>
+            ${canDeleteTemplates ? `<button type="button" class="text-button button-danger" id="tpl-bulk-del">🗑 Xóa đã chọn (${ids.length})</button>` : ""}
           </div>
         `;
       }
@@ -924,13 +995,24 @@ export async function renderDynamicReportsPage(pageId, content, navContext = nul
   async function drawCurrentTab() {
     const body = $("#dynamic-reports-body");
     if (!body) return;
-    if (REPORT_STATE.tab === "templates" && isAdminRole()) return drawTemplatesTab(body);
+    if (REPORT_STATE.tab === "templates" && canManageTemplates()) return drawTemplatesTab(body);
     if (REPORT_STATE.tab === "queue") return drawQueueTab(body);
     return drawViewerTab(body);
   }
 
-  await refreshMetadata();
-  if (!isViewActive(content)) return;
-  renderTabsHeader();
-  await drawCurrentTab();
+  async function loadDynamicReports() {
+    const loadTicket = beginViewLoad(content, "loadDynamicReports");
+    try {
+      await refreshMetadata();
+    } catch (error) {
+      if (!loadTicket.isCurrent()) return;
+      showLoadError($("#dynamic-reports-body"), error, loadDynamicReports);
+      return;
+    }
+    if (!loadTicket.isCurrent()) return;
+    renderTabsHeader();
+    await drawCurrentTab();
+  }
+
+  await loadDynamicReports();
 }

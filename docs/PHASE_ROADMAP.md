@@ -187,6 +187,8 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 
 **Gate:** báo cáo ở chế độ tập đoàn gộp đúng công ty con; xuất file theo quyền `export`.
 
+**Kết quả (2026-12-12):** hoàn tất, báo cáo [PHASE_3H_REPORTS_AUTOMATION.md](./PHASE_3H_REPORTS_AUTOMATION.md). Người dùng chốt cả 5 đề xuất: (1) không làm phân hệ báo cáo hợp nhất riêng, báo cáo hiện có gộp công ty con và có cột Công ty, phân hệ riêng chuyển backlog Phase 4; (2) không làm saved view (backlog Phase 4); (3) tự động hóa ở chế độ tập đoàn chỉ xem (`409`); (4) xuất báo cáo cần `reports:export` (chấm công tổng hợp nhận thêm `attendance:export`), nhân sự chưa gán quyền tường minh nào giữ hành vi cũ; (5) trường tùy chỉnh điểm bán vào dataset `sales.orders`, `field.visits` (cột và bộ lọc). BE `8d67cd9`; dashboard lấy doanh số từ API mới `sales-daily`. Export CSV chấm công từ nhánh dở đã có trên `main`, phase này thêm quyền xuất và lọc vai trò/kênh. Gate tập đoàn và quyền `export` có test BE/FE; chưa kiểm tra trên trình duyệt với BE thật (dồn Phase 4). Việc chưa xong đã chép sang Phase 3i và Phase 4.
+
 ---
 
 ## Phase 3i — Slice Quản trị và dọn state toàn cục
@@ -205,6 +207,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3e: tiến độ state riêng thêm màn Kho & tồn kho (6 tab) và tab ĐVT/quy đổi của màn Sản phẩm. Quản trị trường tùy chỉnh (`company-settings`) đã có entity Kho nhưng chưa chuyển state riêng.
 - Phase 3f: tiến độ state riêng thêm Địa bàn (3 cấp và phân công phường), Tuyến, Nhân sự & KPI (3 tab), Chấm công & lịch công tác, Kế hoạch MCP & viếng thăm (3 tab), POSM. `state.territoryTab` và `state.tab` vẫn dùng để chọn tab (giống các màn trước); gỡ khi dọn state chung.
 - Phase 3g: tiến độ state riêng thêm Liên hệ, Điểm bán tiềm năng, Hóa đơn điện tử, Tin nhắn & tích hợp (2 tab, `views-crm.js`). Màn Tin nhắn vẫn dùng `state.tab` để chọn tab. Quyền ghi kèm hành vi cũ (`TenantContext.HasWriteOrLegacyAsync`, BE) mới áp dụng cho CRM; rà các màn quản trị còn ghi không kiểm tra quyền khi chuyển màn.
+- Phase 3h: tiến độ state riêng thêm Dashboard, Tổng quan nhân viên, Báo cáo quản trị (4 tab), Báo cáo động, Tự động hóa (3 tab). Báo cáo quản trị và Tự động hóa vẫn dùng `state.tab` để chọn tab. Quyền xuất kèm hành vi cũ (`TenantContext.HasExportOrLegacyAsync`) mới áp dụng cho chấm công tổng hợp và hàng đợi Excel báo cáo động; các thực thể CSV khác (`data-transfer` điểm bán, sản phẩm, bảng giá…) vẫn xuất theo quyền xem, rà cùng ma trận quyền ở màn `roles`.
 
 **Gate:** `grep state.pageData` trong `public/js/views-*.js` không còn kết quả; toàn bộ test pass.
 
@@ -249,6 +252,10 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3g: tìm kiếm lead, liên hệ, hóa đơn, tin nhắn, nhật ký tích hợp lọc trong bộ nhớ; form lead/chuyển đổi đọc NPP, địa bàn, tuyến, nhân sự không phân trang. Đo tải. Hai request chuyển đổi cùng lúc vẫn có thể cùng tạo phiếu (web đã chống bấm trùng): cân nhắc khóa theo lead.
 - Phase 3g (quyết định 5): tích hợp nhà cung cấp hóa đơn điện tử thật (VNPT, Viettel, MISA...) là backlog; nút phát hành giữ tắt khi BE trả `501`. Lọc liên hệ theo loại cần tham số BE mới (backlog).
 - Phase 3g: chưa kiểm tra trên trình duyệt với BE thật 4 màn CRM, chuyển đổi lead qua phê duyệt nhiều cấp, tài khoản thiếu quyền ghi, chế độ tập đoàn, công ty ngành ẩn Kênh (đã có test FE/BE); đưa vào bộ E2E.
+- Phase 3h (quyết định 1 và 2): phân hệ báo cáo hợp nhất cấp tập đoàn (bật riêng cho tập đoàn) và saved view cho bảng là backlog, chỉ làm khi người dùng cần.
+- Phase 3h (quyết định 4): xuất CSV chấm công tổng hợp và hàng đợi Excel báo cáo động nay cần quyền `export` (tài khoản có ma trận quyền nhưng thiếu quyền nhận `403`); ghi tự động hóa ở chế độ tập đoàn trả `409`. Cần owner Mobile xác nhận.
+- Phase 3h: lưới sell-out (`/reports/sales-out-grid`) và dataset báo cáo động vẫn gom theo ngày UTC (chỉ `sales-daily` theo múi giờ công ty); lọc trường tùy chỉnh trong báo cáo động chạy trong bộ nhớ. Đo tải và chuyển sang múi giờ công ty.
+- Phase 3h: chưa kiểm tra trên trình duyệt với BE thật Dashboard, Tổng quan nhân viên, Báo cáo quản trị, Báo cáo động (bộ lọc trường tùy chỉnh, hàng đợi Excel), Tự động hóa; chế độ tập đoàn gộp công ty con, tài khoản thiếu `reports:export` (đã có test FE/BE); đưa vào bộ E2E.
 - Phase 3f (quyết định 2 và 3 của người dùng): đổi tên kênh GT/MT theo ngành và tên cấp địa bàn cấu hình được (thay Vùng/Miền/Địa bàn cố định) là backlog, chỉ làm khi có công ty thật cần, additive theo `MASTER_DATA_TARGET.md`.
 
 **Quyết định cần người dùng**
@@ -275,6 +282,6 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 | 3e | Hoàn tất | `PHASE_3E_INVENTORY.md` | BE `daa2097`; người dùng chốt làm luôn Serial/bảo hành và trường tùy chỉnh Kho; state riêng màn còn lại dồn 3i; migration Postgres, quyền khai báo lô, serial phiếu trả hàng, đo tải, E2E dồn 4 |
 | 3f | Hoàn tất | `PHASE_3F_FIELD_FORCE.md` | BE `7676a1b`; tách `views-field-force.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận work-plans/check-in, đo tải tìm kiếm, E2E, tên cấp địa bàn và đổi tên GT/MT dồn 4 |
 | 3g | Hoàn tất | `PHASE_3G_CRM.md` | BE `b134653`, FE `4c01d37`; tách `views-crm.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận quyền ghi CRM và hành vi lead, đo tải tìm kiếm CRM, tích hợp hóa đơn điện tử, E2E dồn 4 |
-| 3h | Chưa bắt đầu | | |
+| 3h | Hoàn tất | `PHASE_3H_REPORTS_AUTOMATION.md` | BE `8d67cd9`; FE chờ người dùng xác nhận commit; state riêng màn còn lại và quyền xuất CSV khác dồn 3i; báo cáo hợp nhất tập đoàn, saved view, ngày theo múi giờ cho lưới sell-out/dataset, đo tải, Mobile xác nhận quyền xuất, E2E dồn 4 |
 | 3i | Chưa bắt đầu | | |
 | 4 | Chưa bắt đầu | | |

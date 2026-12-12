@@ -30,7 +30,10 @@ async function downloadAuthorizedCsv(url, fallbackFileName) {
 export function dataTransferButtonsHtml(entity, { allowImport = true, allowTemplate = true, allowExport = true } = {}) {
   const permRes = entity === "attendance-overview" ? "reports" : entity;
   const canImport = allowImport && (hasPermission(permRes, "create") || (permRes === "prices" && hasPermission("prices", "update")));
-  const canExport = allowExport && (hasPermission(permRes, "export") || hasPermission(permRes, "view"));
+  // Phase 3h: xuất chấm công tổng hợp cần quyền xuất (reports:export hoặc attendance:export), không chỉ quyền xem.
+  const canExport = allowExport && (entity === "attendance-overview"
+    ? hasPermission("reports", "export") || hasPermission("attendance", "export")
+    : hasPermission(permRes, "export") || hasPermission(permRes, "view"));
   const canTemplate = allowTemplate && canImport;
   if (!canTemplate && !canImport && !canExport) return "";
   return `
