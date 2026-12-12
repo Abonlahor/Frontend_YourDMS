@@ -255,6 +255,8 @@ test("Màn hình Cấu hình Menu động mở modal Thêm mục menu hiển th�
   const calls = [];
   state.token = "test-token";
   state.companyId = "comp-1";
+  // Phase 3i: BE chỉ cho quản trị công ty cấu hình menu; màn fail-closed với tài khoản khác.
+  state.user = { role: "Admin" };
 
   globalThis.fetch = async (url, opts = {}) => {
     calls.push({ url: String(url), method: opts.method || "GET" });
@@ -287,6 +289,7 @@ test("Màn hình Cấu hình Menu động mở modal Thêm mục menu hiển th�
     globalThis.fetch = originalFetch;
     state.token = null;
     state.companyId = "";
+    state.user = null;
   }
 });
 

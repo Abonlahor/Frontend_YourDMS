@@ -25,16 +25,10 @@ export const state = {
   page: "overview",
   openNavGroup: "",
   navSearch: "",
-  pageData: [],
-  pageNumber: 1,
-  pageSize: 50,
-  search: "",
-  sortBy: "",
-  sortDir: "asc",
-  status: "",
+  // Phase 3i: bỏ các trường danh sách dùng chung (pageData, pageNumber, pageSize, search, sortBy, sortDir, status, filters);
+  // mỗi màn hình giữ trang, tìm kiếm, bộ lọc trong state riêng (getViewState). Chỉ giữ bộ chọn tab.
   tab: "",
   territoryTab: "Vùng",
-  filters: {},
   loading: false,
   contextStatus: "uninitialized",
   contextVersion: 0,
@@ -70,7 +64,8 @@ export function getValue(object, key) {
   return "";
 }
 
-export function withDeletedQuery(url, isDeleted = Boolean(state.filters?.showDeleted)) {
+/** Thêm onlyDeleted=true khi xem thùng rác. Phase 3i: cờ truyền từ state riêng của màn hình (`view.filters.showDeleted`). */
+export function withDeletedQuery(url, isDeleted = false) {
   if (!isDeleted) return url;
   return `${url}${url.includes("?") ? "&" : "?"}onlyDeleted=true`;
 }

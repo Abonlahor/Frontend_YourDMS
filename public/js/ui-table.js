@@ -270,10 +270,10 @@ const DEFAULT_TRASH_COLUMNS = [
 
 /**
  * Tùy chọn thùng rác cho bảng. Truyền `view` (state riêng theo màn hình, Phase 3a) để lưu cờ "Đã xóa"
- * vào màn hình đó thay vì `state.filters` dùng chung.
+ * vào màn hình đó. Phase 3i: `state` không còn trường danh sách dùng chung; thiếu `view` thì cờ chỉ sống trong lần gọi này.
  */
 export function trashFilterOptions(trashResource, onRefresh, permResource = "", view = null) {
-  const target = view || state;
+  const target = view || { filters: {} };
   return {
     trashResource,
     permResource,
@@ -310,8 +310,8 @@ export function renderDataTable(region, opts = {}) {
     onSearch = null,
     onServerSearch = null,
     viewState = null,
-    sortBy = (viewState || state).sortBy || "",
-    sortDir = (viewState || state).sortDir || "asc",
+    sortBy = viewState?.sortBy || "",
+    sortDir = viewState?.sortDir || "asc",
     onSortChange = null,
     toolbarHtml = "",
     paginated = false,
@@ -777,9 +777,11 @@ export function renderDataTable(region, opts = {}) {
       const colKey = th.dataset.sortKey;
       const isSame = String(sortBy || "").toLowerCase() === String(colKey).toLowerCase();
       const nextDir = isSame && String(sortDir).toLowerCase() === "asc" ? "desc" : "asc";
-      const sortTarget = viewState || state;
-      sortTarget.sortBy = colKey;
-      sortTarget.sortDir = nextDir;
+      // Phase 3i: chỉ ghi vào state riêng của màn hình; bảng không có viewState sắp xếp cục bộ qua opts.
+      if (viewState) {
+        viewState.sortBy = colKey;
+        viewState.sortDir = nextDir;
+      }
       if (onSortChange) {
         onSortChange(colKey, nextDir);
       } else {

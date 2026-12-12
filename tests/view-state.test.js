@@ -24,7 +24,7 @@ test("State riêng theo màn hình: mỗi khóa một object, giữ giá trị k
   products.search = "sữa";
   products.filters.kind = "combo";
   assert.equal(prices.pageNumber, 1, "Đổi trang ở Sản phẩm không ảnh hưởng Bảng giá");
-  assert.equal(state.pageNumber, 1, "Không ghi vào state dùng chung");
+  assert.equal("pageNumber" in state, false, "Phase 3i: state dùng chung không còn trường pageNumber");
   const again = getViewState("products", { filters: { kind: "all" } });
   assert.equal(again, products, "Render lại cùng màn hình giữ nguyên state");
   assert.equal(again.filters.kind, "combo");

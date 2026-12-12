@@ -211,6 +211,8 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 
 **Gate:** `grep state.pageData` trong `public/js/views-*.js` không còn kết quả; toàn bộ test pass.
 
+**Kết quả (2026-12-12):** hoàn tất, báo cáo [PHASE_3I_ADMIN_STATE.md](./PHASE_3I_ADMIN_STATE.md). Người dùng đồng ý cả 4 đề xuất: (1) giữ `state.tab`/`state.territoryTab` làm bộ chọn tab, gỡ các trường danh sách chung; (2) hoàn serial khi trả hàng (BE, `serialNumbers` tùy chọn, cột mới kèm migration và script Postgres); (3) mọi CSV `data-transfer` cần `<resource>:export`; (4) sửa/xóa mềm ngưỡng min/max theo quyền, tập đoàn `409`. Gate đạt: `state` không còn `pageData`, `pageNumber`, `pageSize`, `search`, `sortBy`, `sortDir`, `status`, `filters`; test tĩnh `admin-state-slice.test.js` chặn dùng lại trong `public/app.js` và `public/js/*.js`. BE `e103610` (85/85), FE 198/198.
+
 ---
 
 ## Phase 4 — QA, UAT và rollout
@@ -240,10 +242,10 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3d: quy tắc nhập CSV điểm bán dòng `Status = Draft` từ tài khoản không gắn nhân sự (lỗi 422 tại cột Status) chưa có test BE riêng; đưa vào bộ E2E/contract.
 - Phase 3e: database PostgreSQL đang chạy phải chạy `database/postgres/upgrades/20261211_phase3e_inventory.sql` (BE) hoặc EF migration `AddInventorySerialAndWarehouseCustomFields` trước khi triển khai BE mới.
 - Phase 3e: `PUT /api/dms/inventory/lots` nay cần `inventory:update` (trước chỉ cần quyền xem); key lỗi kiểm kê đổi thành `onHandQuantity`/`adjustmentNote`. Cần owner Mobile xác nhận.
-- Phase 3e: phiếu trả hàng chưa hoàn serial về kho (serial đã xuất giữ `Issued`). Backlog, cần người dùng chốt có làm không.
+- Phase 3e → 3i: phiếu trả hàng hoàn serial về kho đã làm ở Phase 3i (BE). Còn mở: web chưa có màn phiếu trả hàng để nhập serial (backlog); Mobile cần gửi `serialNumbers` để dùng.
 - Phase 3e: idempotency xuất kho quy đổi kiểm tra theo `StockMovement` đã ghi; hai request đến cùng lúc vẫn có thể cùng chạy (web đã chống bấm trùng). Cân nhắc chỉ mục duy nhất.
 - Phase 3e: `GET /api/dms/inventory` lọc/phân trang trong bộ nhớ; danh sách phiếu nhập chưa phân trang phía server. Đo tải.
-- Phase 3e: ngưỡng min/max chưa sửa/xóa được (BE chưa có API); bảng kho chưa gán loại kho từ web (API `PUT /warehouses/{id}/types` đã có). Backlog.
+- Phase 3e: bảng kho chưa gán loại kho từ web (API `PUT /warehouses/{id}/types` đã có). Backlog. (Sửa/xóa ngưỡng min/max đã làm ở Phase 3i.)
 - Phase 3e: chưa kiểm tra trên trình duyệt chế độ tập đoàn, tài khoản thiếu `inventory:update`/`inventory:approve`, xuất kho đơn hàng gán serial, khai báo lô và thêm ngưỡng min/max (đã có test FE/BE); đưa vào bộ E2E.
 - Phase 3f (quyết định 4): `GET /api/dms/work-plans` nay cần `work-plans:view` (trước không kiểm tra quyền); check-in gửi lại cùng `clientReferenceId` trả `200` kèm lượt cũ, check-out lặp hợp lệ trả `200` thay vì `409`. Cần owner Mobile xác nhận.
 - Phase 3f: tìm kiếm ở danh sách viếng thăm, kế hoạch MCP, POSM, chấm công tìm nhân sự/điểm bán trong bộ nhớ trên các công ty đang xem; đo tải với công ty nhiều điểm bán. Hai request check-in cùng mã đến cùng lúc vẫn có thể cùng chạy: cân nhắc chỉ mục duy nhất `(CompanyId, EmployeeId, ClientReferenceId)`.
@@ -256,6 +258,9 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3h (quyết định 4): xuất CSV chấm công tổng hợp và hàng đợi Excel báo cáo động nay cần quyền `export` (tài khoản có ma trận quyền nhưng thiếu quyền nhận `403`); ghi tự động hóa ở chế độ tập đoàn trả `409`. Cần owner Mobile xác nhận.
 - Phase 3h: lưới sell-out (`/reports/sales-out-grid`) và dataset báo cáo động vẫn gom theo ngày UTC (chỉ `sales-daily` theo múi giờ công ty); lọc trường tùy chỉnh trong báo cáo động chạy trong bộ nhớ. Đo tải và chuyển sang múi giờ công ty.
 - Phase 3h: chưa kiểm tra trên trình duyệt với BE thật Dashboard, Tổng quan nhân viên, Báo cáo quản trị, Báo cáo động (bộ lọc trường tùy chỉnh, hàng đợi Excel), Tự động hóa; chế độ tập đoàn gộp công ty con, tài khoản thiếu `reports:export` (đã có test FE/BE); đưa vào bộ E2E.
+- Phase 3i (quyết định 2 và 3): database PostgreSQL đang chạy phải chạy `database/postgres/upgrades/20261212_phase3i_sales_return_serials.sql` (BE) hoặc EF migration `AddSalesReturnLineSerials` trước khi triển khai BE mới. Xuất CSV `data-transfer` mọi thực thể nay cần `<resource>:export` (tài khoản có ma trận quyền nhưng thiếu quyền nhận `403`); phiếu trả có serial sai nhận `400`. Cần owner Mobile xác nhận.
+- Phase 3i: danh sách vai trò, công ty, người dùng tải toàn bộ rồi tìm trong trình duyệt (BE chưa phân trang); thông báo mới của các màn quản trị chưa có bản dịch tiếng Anh; nút "Cấu hình quyền" ở màn Người dùng chưa ẩn ở chế độ tập đoàn (popup vẫn chỉ xem). Đo tải và bổ sung.
+- Phase 3i: chưa kiểm tra trên trình duyệt với BE thật các màn Cấu hình công ty (kể cả quy trình sell-out, tiền tệ, trường tùy chỉnh), Vai trò, Tập đoàn & công ty, Người dùng, Nhật ký, Menu động, sửa/xóa min/max; chế độ tập đoàn, tài khoản thiếu quyền (đã có test FE/BE); đưa vào bộ E2E.
 - Phase 3f (quyết định 2 và 3 của người dùng): đổi tên kênh GT/MT theo ngành và tên cấp địa bàn cấu hình được (thay Vùng/Miền/Địa bàn cố định) là backlog, chỉ làm khi có công ty thật cần, additive theo `MASTER_DATA_TARGET.md`.
 
 **Quyết định cần người dùng**
@@ -283,5 +288,5 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 | 3f | Hoàn tất | `PHASE_3F_FIELD_FORCE.md` | BE `7676a1b`; tách `views-field-force.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận work-plans/check-in, đo tải tìm kiếm, E2E, tên cấp địa bàn và đổi tên GT/MT dồn 4 |
 | 3g | Hoàn tất | `PHASE_3G_CRM.md` | BE `b134653`, FE `4c01d37`; tách `views-crm.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận quyền ghi CRM và hành vi lead, đo tải tìm kiếm CRM, tích hợp hóa đơn điện tử, E2E dồn 4 |
 | 3h | Hoàn tất | `PHASE_3H_REPORTS_AUTOMATION.md` | BE `8d67cd9`, FE `e2a8930`; state riêng màn còn lại và quyền xuất CSV khác dồn 3i; báo cáo hợp nhất tập đoàn, saved view, ngày theo múi giờ cho lưới sell-out/dataset, đo tải, Mobile xác nhận quyền xuất, E2E dồn 4 |
-| 3i | Chưa bắt đầu | | |
+| 3i | Hoàn tất | `PHASE_3I_ADMIN_STATE.md` | BE `e103610`; gỡ state danh sách chung, test tĩnh chặn dùng lại; serial trả hàng và sửa/xóa min/max (dồn 3e) đã làm; migration Postgres, Mobile xác nhận quyền xuất CSV và serial trả hàng, màn trả hàng trên web, bản dịch, đo tải, E2E dồn 4 |
 | 4 | Chưa bắt đầu | | |

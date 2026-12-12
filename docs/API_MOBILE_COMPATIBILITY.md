@@ -98,6 +98,9 @@ Mỗi thay đổi API phải ghi:
 | 3h | `GET /api/dms/reports/sales-daily` | API mới: doanh số theo ngày theo múi giờ công ty. | Không ảnh hưởng client cũ. |
 | 3h | `GET /api/dms/report-templates/datasets`, `POST /{id}/execute`, `/export-jobs` | Dataset thêm trường `CompanyName`; `sales.orders`, `field.visits` thêm trường `OutletCf_<mã>` (`isCustomField`, `options`); body nhận `fieldFilters` tùy chọn. | Additive. |
 | 3h | `GET/POST/PUT/DELETE /api/dms/automation/flows`, `/auto-apply-defaults`, `/{id}/toggle`, `/{id}/run` | `GET` nhận `triggerType`; ghi ở chế độ tập đoàn trả `409`. | **Đổi hành vi** chỉ ở chế độ tập đoàn (web); Mobile không dùng tự động hóa. |
+| 3i | `POST /api/dms/sales-returns`, `POST /{id}/approve` | Dòng nhận `serialNumbers` tùy chọn cho sản phẩm theo dõi serial (số serial bằng số lượng quy đổi, không trùng, đang `Issued`; sai trả `400` theo `lines[i].serialNumbers`); duyệt đưa serial về `InStock` tại kho trả (serial đổi trạng thái giữa chừng trả `409`); dòng trả về thêm `serialNumbers`. Cột mới `SalesReturnLines.SerialNumbersJson`. | Additive: không gửi serial giữ hành vi cũ. Cần chạy migration/script Postgres trước khi triển khai. |
+| 3i | `PUT /api/dms/inventory/min-max-rules/{id}`, `DELETE /{id}` | API mới: sửa ngưỡng (`inventory:update`) và xóa mềm (`inventory:delete`, `204`); chế độ tập đoàn trả `409`. | Không ảnh hưởng client cũ. |
+| 3i | `GET /api/dms/data-transfer/{entity}/export` | Mọi thực thể cần thêm quyền `<resource>:export` (Admin luôn được; nhân sự chưa gán quyền tường minh nào giữ hành vi cũ). | **Đổi hành vi:** tài khoản có ma trận quyền nhưng thiếu quyền xuất nhận `403`. Cần owner Mobile xác nhận nếu Mobile có xuất CSV. |
 
 ## Thay đổi contract đang chờ quyết định
 

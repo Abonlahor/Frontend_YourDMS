@@ -131,7 +131,7 @@ export function validateStockAdjustInput({ onHandQuantity, adjustmentNote, reser
 }
 
 /** Kiểm tra ngưỡng tồn kho tối thiểu/tối đa. */
-export function validateMinMaxInput({ minValue, maxValue, effectiveFrom } = {}) {
+export function validateMinMaxInput({ minValue, maxValue, effectiveFrom, effectiveTo } = {}) {
   const errors = {};
   const min = Number(minValue);
   const max = Number(maxValue);
@@ -139,6 +139,7 @@ export function validateMinMaxInput({ minValue, maxValue, effectiveFrom } = {}) 
   if (maxValue === "" || !Number.isFinite(max) || max < 0) errors.maxValue = t("Mức tối đa phải là số không âm.");
   else if (!errors.minValue && max < min) errors.maxValue = t("Mức tối đa phải lớn hơn hoặc bằng mức tối thiểu.");
   if (!effectiveFrom) errors.effectiveFrom = t("Vui lòng chọn ngày hiệu lực.");
+  else if (effectiveTo && String(effectiveTo) < String(effectiveFrom)) errors.effectiveTo = t("Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.");
   return errors;
 }
 
@@ -931,7 +932,9 @@ export async function renderInventoryWorkspace(content) {
           columns: [
             ["criterionType", "Tiêu chí", (r) => escapeHtml(t(MINMAX_CRITERION_LABELS[r.criterionType] || r.criterionType || "—"))],
             ["minValue", "Tối thiểu"], ["maxValue", "Tối đa"], ["effectiveFrom", "Từ ngày"], ["effectiveTo", "Đến ngày"], ["isActive", "Trạng thái"]
-          ]
+          ],
+          // Phase 3i: sửa ngưỡng cần inventory:update, xóa (ngừng áp dụng) cần inventory:delete; tập đoàn ẩn cả hai.
+          actions: [{ id: "edit", label: "Sửa" }, { id: "delete", label: "Xóa", danger: true }]
         });
         draw();
       } catch (e) {
@@ -940,7 +943,8 @@ export async function renderInventoryWorkspace(content) {
       }
     };
 
-    async function openRuleForm() {
+    async function openRuleForm(row = null) {
+      const isEdit = Boolean(row);
       let products;
       try {
         products = await fetchAllProductPages();
@@ -951,26 +955,29 @@ export async function renderInventoryWorkspace(content) {
       if (!isViewActive(content)) return;
       const leafProducts = products.filter((p) => !p.isVariantTemplate);
       const today = formatDateInput(new Date());
-      showModal("Thêm ngưỡng tồn kho tối thiểu/tối đa", "", `<form id="mm-form" novalidate><div class="form-grid">
-        <label class="field">${escapeHtml(t("NPP (để trống = tất cả)"))}<select name="distributorId">${selectOptionsHtml(dists, "", "Tất cả NPP")}</select></label>
-        <label class="field">${escapeHtml(t("Sản phẩm (để trống = tất cả)"))}<select name="productId">${selectOptionsHtml(leafProducts, "", "Tất cả SKU", "id", (p) => `${p.name} (${p.sku})`)}</select></label>
-        <label class="field">${escapeHtml(t("Tiêu chí"))}<select name="criterionType">${Object.entries(MINMAX_CRITERION_LABELS).map(([v, label]) => `<option value="${v}">${escapeHtml(t(label))}</option>`).join("")}</select></label>
-        <label class="field">${escapeHtml(t("Từ ngày"))} *<input name="effectiveFrom" type="date" value="${today}" required>${fieldError("effectiveFrom")}</label>
-        <label class="field">${escapeHtml(t("Mức tối thiểu"))} *<input name="minValue" type="number" step="any" min="0" value="10" required>${fieldError("minValue")}</label>
-        <label class="field">${escapeHtml(t("Mức tối đa"))} *<input name="maxValue" type="number" step="any" min="0" value="100" required>${fieldError("maxValue")}</label>
+      const fromValue = row?.effectiveFrom ? String(row.effectiveFrom).slice(0, 10) : today;
+      const toValue = row?.effectiveTo ? String(row.effectiveTo).slice(0, 10) : "";
+      showModal(isEdit ? "Sửa ngưỡng tồn kho tối thiểu/tối đa" : "Thêm ngưỡng tồn kho tối thiểu/tối đa", "", `<form id="mm-form" novalidate><div class="form-grid">
+        <label class="field">${escapeHtml(t("NPP (để trống = tất cả)"))}<select name="distributorId">${selectOptionsHtml(dists, row?.distributorId || "", "Tất cả NPP")}</select>${fieldError("distributorId")}</label>
+        <label class="field">${escapeHtml(t("Sản phẩm (để trống = tất cả)"))}<select name="productId">${selectOptionsHtml(leafProducts, row?.productId || "", "Tất cả SKU", "id", (p) => `${p.name} (${p.sku})`)}</select>${fieldError("productId")}</label>
+        <label class="field">${escapeHtml(t("Tiêu chí"))}<select name="criterionType">${Object.entries(MINMAX_CRITERION_LABELS).map(([v, label]) => `<option value="${v}" ${(row?.criterionType || "Quantity") === v ? "selected" : ""}>${escapeHtml(t(label))}</option>`).join("")}</select></label>
+        <label class="field">${escapeHtml(t("Từ ngày"))} *<input name="effectiveFrom" type="date" value="${escapeHtml(fromValue)}" required>${fieldError("effectiveFrom")}</label>
+        <label class="field">${escapeHtml(t("Đến ngày"))}<input name="effectiveTo" type="date" value="${escapeHtml(toValue)}">${fieldError("effectiveTo")}</label>
+        <label class="field">${escapeHtml(t("Mức tối thiểu"))} *<input name="minValue" type="number" step="any" min="0" value="${escapeHtml(String(row?.minValue ?? 10))}" required>${fieldError("minValue")}</label>
+        <label class="field">${escapeHtml(t("Mức tối đa"))} *<input name="maxValue" type="number" step="any" min="0" value="${escapeHtml(String(row?.maxValue ?? 100))}" required>${fieldError("maxValue")}</label>
       </div><div class="form-error" id="modal-error" data-error-summary></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">${escapeHtml(t("Hủy"))}</button><button class="button button-primary" type="submit" data-write-action>${escapeHtml(t("Lưu ngưỡng"))}</button></div></form>`);
       const form = $("#mm-form");
       form?.addEventListener("submit", (ev) => {
         ev.preventDefault();
         actionGuard.run("minmax-form", async () => {
           clearFieldErrors(form);
-          const input = { minValue: form.minValue.value, maxValue: form.maxValue.value, effectiveFrom: form.effectiveFrom.value };
+          const input = { minValue: form.minValue.value, maxValue: form.maxValue.value, effectiveFrom: form.effectiveFrom.value, effectiveTo: form.effectiveTo.value };
           const errors = validateMinMaxInput(input);
           if (Object.keys(errors).length) { showFieldErrors(form, errors); showErrorSummary(form, errors); return; }
           try {
-            await api("/api/dms/inventory/min-max-rules", {
-              method: "POST",
-              body: { distributorId: form.distributorId.value || null, productId: form.productId.value || null, criterionType: form.criterionType.value, minValue: Number(input.minValue), maxValue: Number(input.maxValue), effectiveFrom: input.effectiveFrom, isActive: true }
+            await api(isEdit ? `/api/dms/inventory/min-max-rules/${encodeURIComponent(row.id)}` : "/api/dms/inventory/min-max-rules", {
+              method: isEdit ? "PUT" : "POST",
+              body: { distributorId: form.distributorId.value || null, productId: form.productId.value || null, criterionType: form.criterionType.value, minValue: Number(input.minValue), maxValue: Number(input.maxValue), effectiveFrom: input.effectiveFrom, effectiveTo: input.effectiveTo || null, isActive: true }
             });
             if (!isViewActive(content)) return;
             closeModal();
@@ -985,6 +992,26 @@ export async function renderInventoryWorkspace(content) {
     }
 
     $("#btn-inv-create-rule")?.addEventListener("click", () => openRuleForm());
+    region.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-row-action]");
+      if (!btn) return;
+      const row = ruleView.rows.find((x) => String(x.id) === String(btn.dataset.id));
+      if (!row) return;
+      if (btn.dataset.rowAction === "edit") openRuleForm(row);
+      if (btn.dataset.rowAction === "delete") {
+        if (!confirm(t("Ngừng áp dụng ngưỡng tồn kho này?"))) return;
+        actionGuard.run(`minmax-delete:${row.id}`, async () => {
+          try {
+            await api(`/api/dms/inventory/min-max-rules/${encodeURIComponent(row.id)}`, { method: "DELETE" });
+            if (!isViewActive(content)) return;
+            toast("Đã xóa ngưỡng Min/Max.", "success");
+            loadMinMax();
+          } catch (e) {
+            if (!isAbortError(e)) toast(e.message, "error");
+          }
+        }, btn);
+      }
+    });
     await loadMinMax();
   }
 }

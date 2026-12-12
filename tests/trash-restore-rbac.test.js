@@ -165,7 +165,8 @@ test("renderDataTable ẩn bộ lọc Thùng rác khi user không có quyền ca
   state.isPlatformAdmin = false;
   state.isCompanyAdmin = false;
   state.permissions = { distributors: { canView: true, canRestore: false } };
-  state.filters = {};
+  // Phase 3i: cờ thùng rác nằm trong state riêng của màn hình.
+  const trashView = { filters: {} };
   globalThis.confirm = () => true;
 
   const containerDenied = harness.createContainer();
@@ -175,14 +176,14 @@ test("renderDataTable ẩn bộ lọc Thùng rác khi user không có quyền ca
       ["code", "Mã"],
       ["name", "Tên"]
     ],
-    ...trashFilterOptions("distributors", () => {})
+    ...trashFilterOptions("distributors", () => {}, "", trashView)
   });
   assert.equal(containerDenied.querySelector("[data-trash-filter]"), null);
   assert.doesNotMatch(containerDenied.innerHTML, /Đã xóa \(thùng rác\)/);
 
   // Case 2: User có quyền canRestore -> render [data-trash-filter], chế độ Thùng rác render cột xóa và nút Khôi phục gọi POST /api/dms/restore
   state.permissions = { distributors: { canView: true, canRestore: true } };
-  state.filters.showDeleted = true;
+  trashView.filters.showDeleted = true;
 
   const restoreCalls = [];
   globalThis.fetch = async (url, init = {}) => {
@@ -204,7 +205,7 @@ test("renderDataTable ẩn bộ lọc Thùng rác khi user không có quyền ca
       ["code", "Mã"],
       ["name", "Tên"]
     ],
-    ...trashFilterOptions("distributors", async () => { refreshedCount += 1; })
+    ...trashFilterOptions("distributors", async () => { refreshedCount += 1; }, "", trashView)
   });
 
   // Assert trash dropdown & deleted columns appear
@@ -232,7 +233,6 @@ test("renderDataTable ẩn bộ lọc Thùng rác khi user không có quyền ca
   assert.equal(restoreCalls[0].body.resource, "distributors");
   assert.deepEqual(restoreCalls[0].body.ids, ["11111111-1111-1111-1111-111111111111"]);
   assert.equal(refreshedCount, 1);
-  state.filters = {};
 });
 
 test("Form phân quyền vai trò hiển thị cột Khôi phục (canRestore) và mọi từ khóa Thùng rác đã có bản dịch tiếng Anh", async () => {

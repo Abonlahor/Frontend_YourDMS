@@ -1,8 +1,21 @@
 import {
-  $, $$, api, beginViewLoad, isViewActive, closeModal, escapeHtml, normalizeArray, showModal, state, toast
+  $, $$, api, beginViewLoad, isViewActive, closeModal, escapeHtml, isAbortError, isAdminUser, isGroupContext, normalizeArray, showModal, state, toast
 } from "./core.js";
 import { t } from "./i18n.js";
 import { loadingPanel, navigationGroups, pageHeading, setBreadcrumbs } from "./pages-config.js";
+import { clearFieldErrors, createActionGuard, showErrorSummary, showFieldErrors, showLoadError } from "./ui-table.js";
+
+const menuFieldError = (key) => `<small class="field-error-text" data-field-error="${escapeHtml(key)}" hidden></small>`;
+
+/** Phase 3i: kiểm tra mục menu phía trình duyệt, cùng quy tắc với BE; trả lỗi theo tên field. */
+export function validateMenuItemInput(payload = {}) {
+  const errors = {};
+  if (!String(payload.code || "").trim()) errors.code = t("Vui lòng nhập mã định danh.");
+  if (!String(payload.label || "").trim()) errors.label = t("Vui lòng nhập tên hiển thị.");
+  if (payload.itemType === "SystemPage" && !payload.pageKey) errors.pageKey = t("Mục trang hệ thống phải chọn trang.");
+  if (payload.itemType === "DynamicReport" && !payload.reportTemplateId) errors.reportTemplateId = t("Mục báo cáo động phải chọn mẫu báo cáo.");
+  return errors;
+}
 
 const ITEM_TYPE_LABELS = {
   Group: "Nhóm chính",
@@ -53,14 +66,20 @@ const KNOWN_SYSTEM_PAGES = navigationGroups.flatMap((g) =>
 
 export async function renderDynamicMenuPage(content) {
   setBreadcrumbs("Cấu hình menu động theo công ty");
+  // Phase 3i: BE chỉ cho quản trị công ty sửa menu và chặn chế độ tập đoàn; báo rõ thay vì hiện lỗi 403 (fail-closed).
+  if (isGroupContext() || !isAdminUser()) {
+    content.innerHTML = `${pageHeading("Cấu hình menu động đa cấp", "")}<div class="panel"><div class="empty-state"><strong>${escapeHtml(t(isGroupContext() ? "Chọn công ty con để cấu hình menu" : "Không có quyền truy cập"))}</strong>${escapeHtml(t(isGroupContext() ? "Menu động cấu hình riêng cho từng công ty." : "Chỉ quản trị viên công ty được cấu hình menu động."))}</div></div>`;
+    return;
+  }
+  const actionGuard = createActionGuard();
   content.innerHTML = `
     ${pageHeading(
       "Cấu hình menu động đa cấp",
       "Xây dựng cây nhóm chức năng → thư mục con đa cấp → trang hệ thống / báo cáo động riêng cho từng công ty, hỗ trợ đổi thứ tự và tự ẩn nhánh rỗng theo phân hệ và phân quyền.",
       `<div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button id="btn-menu-init" type="button" class="button">⚙ Khởi tạo từ mặc định</button>
-        <button id="btn-menu-reset" type="button" class="button">↻ Đặt lại mặc định</button>
-        <button id="btn-menu-add" type="button" class="button button-primary">＋ Thêm mục menu / thư mục con</button>
+        <button id="btn-menu-init" type="button" class="button" data-write-action>⚙ Khởi tạo từ mặc định</button>
+        <button id="btn-menu-reset" type="button" class="button" data-write-action>↻ Đặt lại mặc định</button>
+        <button id="btn-menu-add" type="button" class="button button-primary" data-write-action>＋ Thêm mục menu / thư mục con</button>
       </div>`
     )}
     <div id="dynamic-menu-region">${loadingPanel()}</div>
@@ -94,6 +113,7 @@ export async function renderDynamicMenuPage(content) {
                 <option value="SystemPage" ${currentType === "SystemPage" ? "selected" : ""}>Trang hệ thống</option>
                 <option value="DynamicReport" ${currentType === "DynamicReport" ? "selected" : ""}>Báo cáo Excel động</option>
               </select>
+              ${menuFieldError("itemType")}
             </label>
             <label class="field">
               <span>Mục cha (tối đa 4 cấp)</span>
@@ -101,14 +121,17 @@ export async function renderDynamicMenuPage(content) {
                 <option value="">-- Cấp gốc --</option>
                 ${parentCandidates.map((p) => `<option value="${escapeHtml(p.id)}" ${existing?.parentId === p.id ? "selected" : ""}>[${escapeHtml(ITEM_TYPE_LABELS[p.itemType] || p.itemType)}] ${escapeHtml(p.label)}</option>`).join("")}
               </select>
+              ${menuFieldError("parentId")}
             </label>
             <label class="field">
               <span>Mã định danh *</span>
               <input name="code" class="input-control" required value="${escapeHtml(existing?.code || "")}" placeholder="Ví dụ: bao_cao_vung">
+              ${menuFieldError("code")}
             </label>
             <label class="field">
               <span>Tên hiển thị *</span>
               <input name="label" class="input-control" required value="${escapeHtml(existing?.label || "")}" placeholder="Ví dụ: Báo cáo doanh số vùng">
+              ${menuFieldError("label")}
             </label>
             <label id="mi-page-wrap" class="field full">
               <span>Trang hệ thống</span>
@@ -116,6 +139,7 @@ export async function renderDynamicMenuPage(content) {
                 <option value="">-- Chọn trang --</option>
                 ${KNOWN_SYSTEM_PAGES.map((p) => `<option value="${escapeHtml(p.pageKey)}" ${existing?.pageKey === p.pageKey ? "selected" : ""}>${escapeHtml(p.label)}</option>`).join("")}
               </select>
+              ${menuFieldError("pageKey")}
             </label>
             <label id="mi-report-wrap" class="field full">
               <span>Mẫu báo cáo động</span>
@@ -123,6 +147,7 @@ export async function renderDynamicMenuPage(content) {
                 <option value="">-- Chọn báo cáo --</option>
                 ${reports.map((r) => `<option value="${escapeHtml(r.id)}" ${existing?.reportTemplateId === r.id ? "selected" : ""}>${escapeHtml(r.name)} (${escapeHtml(r.code)})</option>`).join("")}
               </select>
+              ${menuFieldError("reportTemplateId")}
             </label>
             <label class="field">
               <span>Phân hệ bắt buộc (tùy chọn)</span>
@@ -139,10 +164,10 @@ export async function renderDynamicMenuPage(content) {
               </label>
             </div>
           </div>
-          <div class="form-error" id="modal-error"></div>
+          <div class="form-error" id="modal-error" data-error-summary></div>
           <div class="modal-actions">
             <button type="button" class="button" data-action="close-modal">Hủy</button>
-            <button type="submit" class="button button-primary">💾 Lưu cấu hình menu</button>
+            <button type="submit" class="button button-primary" data-write-action>💾 Lưu cấu hình menu</button>
           </div>
         </form>
       `,
@@ -161,11 +186,13 @@ export async function renderDynamicMenuPage(content) {
     typeEl?.addEventListener("change", syncType);
     syncType();
 
-    $("#frm-menu-item", modalEl)?.addEventListener("submit", async (e) => {
+    $("#frm-menu-item", modalEl)?.addEventListener("submit", (e) => {
       e.preventDefault();
-      const errEl = $("#modal-error", modalEl);
-      if (errEl) errEl.textContent = "";
-      const fd = new FormData(e.currentTarget);
+      const form = e.currentTarget;
+      actionGuard.run("save-menu-item", async () => {
+      clearFieldErrors(form);
+      showErrorSummary(form);
+      const fd = new FormData(form);
       const itemType = String(fd.get("itemType") || "Submenu");
       const payload = {
         parentId: fd.get("parentId") || null,
@@ -178,6 +205,12 @@ export async function renderDynamicMenuPage(content) {
         displayOrder: Number(fd.get("displayOrder") || 0),
         isVisible: fd.get("isVisible") === "on"
       };
+      const inputErrors = validateMenuItemInput(payload);
+      if (Object.keys(inputErrors).length) {
+        showFieldErrors(form, inputErrors);
+        showErrorSummary(form, inputErrors);
+        return;
+      }
       try {
         if (existing) {
           await api(`/api/dms/company-menus/items/${existing.id}`, { method: "PUT", body: payload });
@@ -189,9 +222,17 @@ export async function renderDynamicMenuPage(content) {
         notifyNavigationChanged();
         await load();
       } catch (err) {
-        if (errEl) errEl.textContent = err.message;
-        toast(err.message, "error");
+        if (isAbortError(err)) return;
+        // Giữ nguyên dữ liệu đã nhập; lỗi BE theo field gắn tại field.
+        const errors = err?.data?.errors && typeof err.data.errors === "object" ? err.data.errors : null;
+        if (errors) {
+          showFieldErrors(form, errors);
+          showErrorSummary(form, errors);
+        } else {
+          showErrorSummary(form, {}, err.message);
+        }
       }
+      }, form.querySelector('button[type="submit"]'));
     });
   }
 
@@ -359,24 +400,29 @@ export async function renderDynamicMenuPage(content) {
           });
         });
         $$("[data-del-mi]", bar).forEach((b) => {
-          b.addEventListener("click", async () => {
-            try {
-              await api(`/api/dms/company-menus/items/${b.dataset.delMi}`, { method: "DELETE" });
-              toast(t("Đã xóa mục menu (và các mục con nếu có)."), "success");
-              notifyNavigationChanged();
-              await load();
-            } catch (err) { toast(err.message, "error"); }
+          b.addEventListener("click", () => {
+            if (!confirm(t("Xóa mục menu này? Các mục con (nếu có) cũng bị xóa."))) return;
+            actionGuard.run(`delete:${b.dataset.delMi}`, async () => {
+              try {
+                await api(`/api/dms/company-menus/items/${encodeURIComponent(b.dataset.delMi)}`, { method: "DELETE" });
+                toast(t("Đã xóa mục menu (và các mục con nếu có)."), "success");
+                notifyNavigationChanged();
+                await load();
+              } catch (err) { if (!isAbortError(err)) toast(err.message, "error"); }
+            }, b);
           });
         });
-        $("#dm-bulk-del", bar)?.addEventListener("click", async () => {
+        $("#dm-bulk-del", bar)?.addEventListener("click", (ev) => {
           if (!confirm(t(`Xác nhận xóa ${ids.length} mục menu đã chọn?`))) return;
-          let ok = 0;
-          for (const id of ids) {
-            try { await api(`/api/dms/company-menus/items/${encodeURIComponent(id)}`, { method: "DELETE" }); ok += 1; } catch {}
-          }
-          toast(t(`Đã xóa ${ok}/${ids.length} mục menu.`), ok === ids.length ? "success" : "warning");
-          notifyNavigationChanged();
-          await load();
+          actionGuard.run("bulk-delete", async () => {
+            let ok = 0;
+            for (const id of ids) {
+              try { await api(`/api/dms/company-menus/items/${encodeURIComponent(id)}`, { method: "DELETE" }); ok += 1; } catch {}
+            }
+            toast(t(`Đã xóa ${ok}/${ids.length} mục menu.`), ok === ids.length ? "success" : "warning");
+            notifyNavigationChanged();
+            await load();
+          }, ev.currentTarget);
         });
       };
 
@@ -405,26 +451,30 @@ export async function renderDynamicMenuPage(content) {
         });
       });
     } catch (err) {
-      region.innerHTML = `<div class="panel" style="color:#b91c1c;">${escapeHtml(err.message)}</div>`;
+      if (!loadTicket.isCurrent()) return;
+      showLoadError(region, err, load);
     }
   }
 
-  $("#btn-menu-init")?.addEventListener("click", async () => {
+  $("#btn-menu-init")?.addEventListener("click", (ev) => actionGuard.run("menu-init", async () => {
     try {
       await api("/api/dms/company-menus/init-from-default", { method: "POST", body: { replace: false } });
       toast(t("Đã khởi tạo menu động từ cấu hình mặc định."), "success");
       notifyNavigationChanged();
       await load();
-    } catch (err) { toast(err.message, "error"); }
-  });
+    } catch (err) { if (!isAbortError(err)) toast(err.message, "error"); }
+  }, ev.currentTarget));
 
-  $("#btn-menu-reset")?.addEventListener("click", async () => {
-    try {
-      await api("/api/dms/company-menus/init-from-default", { method: "POST", body: { replace: true } });
-      toast(t("Đã khôi phục menu công ty về mặc định."), "success");
-      notifyNavigationChanged();
-      await load();
-    } catch (err) { toast(err.message, "error"); }
+  $("#btn-menu-reset")?.addEventListener("click", (ev) => {
+    if (!confirm(t("Đặt lại menu công ty về mặc định? Các mục menu đã tùy chỉnh sẽ bị thay thế."))) return;
+    actionGuard.run("menu-reset", async () => {
+      try {
+        await api("/api/dms/company-menus/init-from-default", { method: "POST", body: { replace: true } });
+        toast(t("Đã khôi phục menu công ty về mặc định."), "success");
+        notifyNavigationChanged();
+        await load();
+      } catch (err) { if (!isAbortError(err)) toast(err.message, "error"); }
+    }, ev.currentTarget);
   });
 
   $("#btn-menu-add")?.addEventListener("click", () => openMenuItemModal(null));

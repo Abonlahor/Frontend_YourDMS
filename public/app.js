@@ -209,12 +209,6 @@ function setPage(id) {
     const ownerGroup = id === "dynamic-report" ? "reports" : findGroupIdByPage(id);
     state.openNavGroup = ownerGroup && ownerGroup !== "pinned" ? ownerGroup : "";
   }
-  state.pageNumber = 1;
-  state.search = "";
-  state.sortBy = "";
-  state.sortDir = "asc";
-  state.status = "";
-  state.filters = {};
   // Mở trang mới luôn bắt đầu từ trang 1, ô tìm kiếm và bộ lọc trống (cả state riêng theo màn hình).
   resetViewStates();
   state.tab = id === "prices" ? "prices" : id === "product-attributes" ? "attributes" : id === "visit-plans" ? "plans" : "";
@@ -388,10 +382,7 @@ document.addEventListener("click", async (event) => {
   if (tab) {
     if (state.page === "territories") state.territoryTab = tab.dataset.tab;
     else state.tab = tab.dataset.tab;
-    state.status = "";
-    state.search = "";
-    state.filters = { ...state.filters, showDeleted: false };
-    state.pageNumber = 1;
+    // Đổi tab: state riêng các màn hình về mặc định (trang 1, tìm kiếm và bộ lọc trống, tắt thùng rác).
     resetViewStates();
     renderPage();
     return;
@@ -442,8 +433,6 @@ document.addEventListener("click", async (event) => {
     state.permissions = null;
     state.page = "overview";
     state.tab = "";
-    state.filters = {};
-    state.search = "";
     state.navSearch = "";
     state.companyId = "";
     state.groupId = "";
@@ -499,7 +488,6 @@ $("#company-switcher")?.addEventListener("change", async (event) => {
   state.selectedWarehouseId = "";
   state.openNavGroup = "";
   state.openSubmenus = new Set();
-  state.pageNumber = 1;
   const loaded = await loadCompaniesAndSettings();
   renderWorkspaceAfterLoad(loaded);
   notifyWorkspaceSwitchResult(loaded, switchedToGroup);
