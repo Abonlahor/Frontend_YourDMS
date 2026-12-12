@@ -145,6 +145,8 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 
 **Gate:** công ty ngành ẩn Kênh (Dược phẩm) không thấy nhãn GT/MT ở các màn này; check-in lặp không tạo 2 lượt.
 
+**Kết quả (2026-12-12):** hoàn tất, báo cáo [PHASE_3F_FIELD_FORCE.md](./PHASE_3F_FIELD_FORCE.md). Người dùng đồng ý cả 4 đề xuất: (1) check-in/check-out chống trùng viết lại trên `main` kèm test (BE `7676a1b`); (2) Kênh/Chuỗi ẩn theo cờ hiện/ẩn trường "Kênh" của điểm bán, không thêm API, đổi tên GT/MT theo ngành để sau; (3) giữ 3 cấp Vùng/Miền/Địa bàn, tên cấp cấu hình được để sau; (4) `GET /api/dms/work-plans` cần `work-plans:view`. Nhân sự/KPI, Chấm công, Viếng thăm, POSM tách sang `views-field-force.js`. Gate kênh ẩn đã có test FE với schema giả lập; chưa kiểm tra trên trình duyệt với BE thật (dồn Phase 4). Việc chưa xong đã chép sang Phase 3i và Phase 4.
+
 ---
 
 ## Phase 3g — Slice CRM
@@ -199,6 +201,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3a: form chỉ đọc trong popup ở chế độ tập đoàn phải khai báo `data-allow-in-group`; rà toàn bộ khi gỡ state chung.
 - Phase 3d: bảng "Cấu hình quy trình đơn Sell-out" trong Cài đặt công ty (`views-crm-admin.js`, gọi `GET/PUT /api/dms/order-workflow-steps`) chưa chuyển state riêng, chưa có lỗi tại field; thuộc màn `company-settings`. Tiến độ state riêng: thêm Đơn sell-in, Đơn sell-out, Phê duyệt (yêu cầu và luồng DOA).
 - Phase 3e: tiến độ state riêng thêm màn Kho & tồn kho (6 tab) và tab ĐVT/quy đổi của màn Sản phẩm. Quản trị trường tùy chỉnh (`company-settings`) đã có entity Kho nhưng chưa chuyển state riêng.
+- Phase 3f: tiến độ state riêng thêm Địa bàn (3 cấp và phân công phường), Tuyến, Nhân sự & KPI (3 tab), Chấm công & lịch công tác, Kế hoạch MCP & viếng thăm (3 tab), POSM. `state.territoryTab` và `state.tab` vẫn dùng để chọn tab (giống các màn trước); gỡ khi dọn state chung.
 
 **Gate:** `grep state.pageData` trong `public/js/views-*.js` không còn kết quả; toàn bộ test pass.
 
@@ -236,6 +239,10 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3e: `GET /api/dms/inventory` lọc/phân trang trong bộ nhớ; danh sách phiếu nhập chưa phân trang phía server. Đo tải.
 - Phase 3e: ngưỡng min/max chưa sửa/xóa được (BE chưa có API); bảng kho chưa gán loại kho từ web (API `PUT /warehouses/{id}/types` đã có). Backlog.
 - Phase 3e: chưa kiểm tra trên trình duyệt chế độ tập đoàn, tài khoản thiếu `inventory:update`/`inventory:approve`, xuất kho đơn hàng gán serial, khai báo lô và thêm ngưỡng min/max (đã có test FE/BE); đưa vào bộ E2E.
+- Phase 3f (quyết định 4): `GET /api/dms/work-plans` nay cần `work-plans:view` (trước không kiểm tra quyền); check-in gửi lại cùng `clientReferenceId` trả `200` kèm lượt cũ, check-out lặp hợp lệ trả `200` thay vì `409`. Cần owner Mobile xác nhận.
+- Phase 3f: tìm kiếm ở danh sách viếng thăm, kế hoạch MCP, POSM, chấm công tìm nhân sự/điểm bán trong bộ nhớ trên các công ty đang xem; đo tải với công ty nhiều điểm bán. Hai request check-in cùng mã đến cùng lúc vẫn có thể cùng chạy: cân nhắc chỉ mục duy nhất `(CompanyId, EmployeeId, ClientReferenceId)`.
+- Phase 3f: chưa kiểm tra trên trình duyệt với BE thật 6 màn Địa bàn, Tuyến, Nhân sự & KPI, Chấm công, Viếng thăm & MCP, POSM; công ty ngành ẩn Kênh (Dược phẩm), tài khoản thiếu quyền ghi, chế độ tập đoàn (đã có test FE/BE); đưa vào bộ E2E.
+- Phase 3f (quyết định 2 và 3 của người dùng): đổi tên kênh GT/MT theo ngành và tên cấp địa bàn cấu hình được (thay Vùng/Miền/Địa bàn cố định) là backlog, chỉ làm khi có công ty thật cần, additive theo `MASTER_DATA_TARGET.md`.
 
 **Quyết định cần người dùng**
 
@@ -259,7 +266,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 | 3c | Hoàn tất | `PHASE_3C_PRICING_PROMO.md` | BE `06c868a`; ĐVT dồn 3e; đo tải giá, phạm vi giá mở, E2E nhập CSV dồn 4 |
 | 3d | Hoàn tất | `PHASE_3D_ORDERS_APPROVALS.md` | BE `b31c8f7` + tìm kiếm phiếu duyệt; Lead dùng stepper dồn 3g; cấu hình quy trình đơn dồn 3i; Mobile xác nhận quyền duyệt, người duyệt theo cấp, đo tải đơn dồn 4 |
 | 3e | Hoàn tất | `PHASE_3E_INVENTORY.md` | BE `daa2097`; người dùng chốt làm luôn Serial/bảo hành và trường tùy chỉnh Kho; state riêng màn còn lại dồn 3i; migration Postgres, quyền khai báo lô, serial phiếu trả hàng, đo tải, E2E dồn 4 |
-| 3f | Chưa bắt đầu | | |
+| 3f | Hoàn tất | `PHASE_3F_FIELD_FORCE.md` | BE `7676a1b`; tách `views-field-force.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận work-plans/check-in, đo tải tìm kiếm, E2E, tên cấp địa bàn và đổi tên GT/MT dồn 4 |
 | 3g | Chưa bắt đầu | | |
 | 3h | Chưa bắt đầu | | |
 | 3i | Chưa bắt đầu | | |

@@ -73,8 +73,8 @@ BE là nơi quyết định validation, scope, capability, workflow và data iso
 | Industry pack: workflow, pricing dimension, inventory capability, KPI dataset | Chưa; xem Phase 3c (giá), 3d (workflow), 3e (tồn kho), 3h (báo cáo) | — |
 | Company custom schema: custom field | Có cho Product và Outlet (form, bảng, chi tiết, import/export `cf:<key>`, audit, lọc/sắp xếp phía server `cf.<mã>`) | 2, 3a, 3b |
 | Company custom schema: custom status, validation, view, report, workflow step | Chưa | 3d, 3h |
-| Party: Distributor, Chain | Dùng nền FE chung; chưa có trường tùy chỉnh; nhãn "kênh GT" còn cố định | 3b, 3f |
-| Location / Territory / Route / Channel | Còn cây Vùng → Miền → Địa bàn và GT/MT cố định | 3f |
+| Party: Distributor, Chain | Dùng nền FE chung; chưa có trường tùy chỉnh; nhãn NPP không còn gắn "kênh GT" (Phase 3f) | 3b, 3f |
+| Location / Territory / Route / Channel | Giữ cây Vùng → Miền → Địa bàn và giá trị GT/MT; Kênh/Chuỗi ẩn ở màn mạng lưới, lực lượng bán hàng khi ngành/công ty tắt trường "Kênh" của điểm bán. Tên cấp địa bàn cấu hình được và đổi tên kênh theo ngành là backlog | 3f, 4 |
 | Price scope | Vùng / Miền / Tất cả | 3c |
 | Warehouse | Chưa mở rộng | 3e |
 

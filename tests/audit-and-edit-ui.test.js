@@ -234,6 +234,11 @@ test("territory modal hides distributor selector on Vùng and Miền tabs, showi
         options: [],
         textContent: "",
         classList: { toggle() {}, add() {}, remove() {} },
+        // Phase 3f: form địa bàn là vùng làm việc trong trang (openPageWorkspace) nên mock cần parentNode/insertBefore.
+        parentNode: { insertBefore() {} },
+        setAttribute() {},
+        remove() {},
+        querySelectorAll() { return []; },
         addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
         async trigger(type) { for (const fn of listeners.get(type) || []) await fn({ target: el, currentTarget: el, preventDefault() {} }); },
         get value() { return _val; },
@@ -261,6 +266,7 @@ test("territory modal hides distributor selector on Vùng and Miền tabs, showi
     byId.set("#toast-region", mk("div", "toast-region"));
     globalThis.document.querySelector = (sel) => byId.get(sel) || null;
     globalThis.document.querySelectorAll = () => [];
+    globalThis.document.createElement = (tag) => mk(tag);
     return { content, byId };
   };
 
@@ -377,6 +383,8 @@ test("computeNextRouteCode formats Route-XX sequentially and openRouteForm rende
   const origFormData = globalThis.FormData;
 
   const byId = new Map();
+  const workspaces = [];
+  const origCreateElement = globalThis.document.createElement;
   const mk = (tag, id = "") => {
     const listeners = new Map();
     let _html = "";
@@ -389,6 +397,11 @@ test("computeNextRouteCode formats Route-XX sequentially and openRouteForm rende
       textContent: "",
       style: {},
       classList: { toggle() {}, add() {}, remove() {} },
+      // Phase 3f: form tuyến là vùng làm việc trong trang (openPageWorkspace) nên mock cần parentNode/insertBefore.
+      parentNode: { insertBefore(child) { workspaces.push(child); } },
+      setAttribute() {},
+      remove() {},
+      querySelectorAll() { return []; },
       addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
       async trigger(type, extra = {}) { for (const fn of listeners.get(type) || []) await fn({ target: el, currentTarget: el, preventDefault() {}, ...extra }); },
       get value() { return _val; },
@@ -417,6 +430,7 @@ test("computeNextRouteCode formats Route-XX sequentially and openRouteForm rende
     byId.set("#toast-region", mk("div", "toast-region"));
     globalThis.document.querySelector = (sel) => byId.get(sel) || null;
     globalThis.document.querySelectorAll = () => [];
+    globalThis.document.createElement = (tag) => mk(tag);
 
     let postedBody = null;
     globalThis.fetch = async (url, opts = {}) => {
@@ -435,8 +449,11 @@ test("computeNextRouteCode formats Route-XX sequentially and openRouteForm rende
     await renderDistributionPage("routes", content);
     await byId.get("#btn-create-route").trigger("click");
 
-    assert.match(modalRoot.innerHTML, /Mã tuyến \(tự tăng\)/);
-    assert.match(modalRoot.innerHTML, /name="code" value="Route-02"[^>]*readonly/);
+    // Phase 3f: form tuyến mở trong vùng làm việc của trang thay cho popup.
+    const workspaceHtml = workspaces.at(-1)?.innerHTML || "";
+    assert.equal(modalRoot.innerHTML, "");
+    assert.match(workspaceHtml, /Mã tuyến \(tự tăng\)/);
+    assert.match(workspaceHtml, /name="code" value="Route-02"[^>]*readonly/);
 
     globalThis.FormData = class {
       constructor() {
@@ -452,5 +469,6 @@ test("computeNextRouteCode formats Route-XX sequentially and openRouteForm rende
     globalThis.document.querySelectorAll = origQsa;
     globalThis.fetch = origFetch;
     globalThis.FormData = origFormData;
+    globalThis.document.createElement = origCreateElement;
   }
 });

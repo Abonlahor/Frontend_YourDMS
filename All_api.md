@@ -85,11 +85,11 @@
    - `GET/POST/PUT/DELETE /api/dms/promotions` (hỗ trợ `RuleItems` Combo nhiều SKU theo `IsComboCondition` `All`/`Any`, `RewardItems` kèm `Sku`/`Name`, bắt buộc quà cho `FreeGift` & vật phẩm cho `PosmGift`, `IsBackgroundDefault`, `MultiplyByComboCount`, `RequireRegistration`, `FreeShipping`/`LoyaltyPoints`), `GET /api/dms/promotions/eligible?distributorId=&outletId=`, `POST /api/dms/promotions/{id}/register`, `GET /api/dms/promotions/{id}/audit`
    - Mỗi `RuleItems` gồm `productId`, `minQuantity` (số lượng mua tối thiểu) và `minAmount` (tổng giá trị các dòng hàng của SKU tối thiểu). Các ngưỡng lớn hơn `0` phải đồng thời đạt; nhập `0` để bỏ qua ngưỡng tương ứng, nhưng mỗi SKU phải có ít nhất một ngưỡng lớn hơn `0`. Khi `IsComboCondition` tắt, chỉ cần đạt một SKU; khi bật, phải đạt tất cả SKU. Mỗi `RewardItems` gồm `productId` và `quantity` (số lượng quà tặng).
 6. **Thị trường, Chấm công, Lịch công tác & POSM**:
-   - `GET/POST /api/dms/attendance`
-   - `GET/POST /api/dms/work-plans`, `POST /api/dms/work-plans/{id}/reports`
-   - `GET/POST /api/dms/visit-plans`, `POST /api/dms/visit-plans/{id}/deactivate`, `GET /api/dms/visits/planned`
-   - `GET/POST /api/dms/visits`, `POST /api/dms/visits/check-in`, `POST /api/dms/visits/{id}/check-out`
-   - `GET/POST /api/dms/posm`
+   - `GET/POST /api/dms/attendance` (Phase 3f: `GET` thêm `search`, dòng thêm `employeeName`, `employeeNumber`; web gửi `page`/`pageSize`/`from`/`to` và `POST` gửi `clientReferenceId` theo phiên form)
+   - `GET/POST /api/dms/work-plans`, `POST /api/dms/work-plans/{id}/reports` (Phase 3f: `GET` bắt buộc `work-plans:view`)
+   - `GET/POST /api/dms/visit-plans`, `POST /api/dms/visit-plans/{id}/deactivate`, `GET /api/dms/visits/planned` (Phase 3f: `GET /visit-plans` thêm `search`, dòng thêm tên nhân sự, tên/mã điểm bán; web phân trang phía server)
+   - `GET/POST /api/dms/visits`, `POST /api/dms/visits/check-in`, `POST /api/dms/visits/{id}/check-out` (Phase 3f: `GET` thêm `status`, `search`, dòng thêm `employeeName`, `employeeNumber`, `outletName`, `outletCode`; check-in nhận `clientReferenceId`, gửi lại cùng mã trả `200` kèm lượt đã ghi, khác điểm bán trả `400`; check-out nhận `clientReferenceId`, lượt đã hoàn thành mà trùng mã hoặc trùng `clientOccurredAt` trả `200` thay vì `409`. Web tạo mã một lần cho mỗi phiên form check-in, check-out gửi lại mã của lượt)
+   - `GET/POST /api/dms/posm` (Phase 3f: `GET` thêm `search` theo tên/mã điểm bán hoặc loại vật phẩm, dòng thêm `outletCode`; web phân trang phía server, lọc `status`)
 7. **KPI Động & Báo cáo**:
    - `GET /api/dms/kpi-configurations/variables`, `/metrics`, `GET/POST /api/dms/kpi-configurations`, `POST /api/dms/kpi-configurations/{id}/versions`
    - `GET /api/dms/reports/team-kpis`, `/overview`, `/orders`, `/sales-out-grid`, `/birthdays`, `/leads`, `/maps/attendance`, `/maps/sales`, `/maps/visits`

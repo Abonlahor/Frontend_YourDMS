@@ -210,9 +210,11 @@ test("QA fixes: responsive CSS rules, synchronous search callbacks, and BE const
   const commerceSrc = fs.readFileSync(path.join(PUBLIC_DIR, "js", "views-commerce.js"), "utf8");
   const crmAdminSrc = fs.readFileSync(path.join(PUBLIC_DIR, "js", "views-crm-admin.js"), "utf8");
   const distSrc = fs.readFileSync(path.join(PUBLIC_DIR, "js", "views-distribution.js"), "utf8");
+  // Phase 3f: Viếng thăm & MCP, POSM, Nhân sự và Chấm công chuyển sang views-field-force.js.
+  const fieldForceSrc = fs.readFileSync(path.join(PUBLIC_DIR, "js", "views-field-force.js"), "utf8");
 
   // All search callbacks either redraw synchronously with cb() or trigger server-side search via onServerSearch
-  for (const src of [commerceSrc, crmAdminSrc, distSrc]) {
+  for (const src of [commerceSrc, crmAdminSrc, distSrc, fieldForceSrc]) {
     const localMatches = [...src.matchAll(/onSearch:\s*\([^)]*\)\s*=>\s*\{([^}]*)\}/g)];
     const serverMatches = [...src.matchAll(/onServerSearch:\s*\([^)]*\)\s*=>\s*\{([^}]*)\}/g)];
     assert.ok(localMatches.length + serverMatches.length > 0);
@@ -227,11 +229,11 @@ test("QA fixes: responsive CSS rules, synchronous search callbacks, and BE const
   }
 
   // Visit plan MCP uses checkboxes synced with visitsPerPeriod and omits routeId/mcp-vpp inputs
-  assert.doesNotMatch(commerceSrc, /id="mcp-days"\s+multiple/);
-  assert.doesNotMatch(commerceSrc, /id="mcp-vpp"/);
-  assert.doesNotMatch(commerceSrc, /name="routeId"/);
-  assert.match(commerceSrc, /visitsPerPeriod:\s*preferredDays\.length/);
-  assert.match(commerceSrc, /\/api\/dms\/orders\?orderType=SellOut&outletId=/);
+  assert.doesNotMatch(fieldForceSrc, /id="mcp-days"\s+multiple/);
+  assert.doesNotMatch(fieldForceSrc, /id="mcp-vpp"/);
+  assert.doesNotMatch(fieldForceSrc, /name="routeId"/);
+  assert.match(fieldForceSrc, /visitsPerPeriod:\s*preferredDays\.length/);
+  assert.match(fieldForceSrc, /\/api\/dms\/orders\?orderType=SellOut&outletId=/);
 
   // CRM Leads avoid native prompt() and lock default currency unset
   assert.doesNotMatch(crmAdminSrc, /\bprompt\(/);

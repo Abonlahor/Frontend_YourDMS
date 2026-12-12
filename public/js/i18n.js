@@ -280,6 +280,8 @@ export const EN_DICT = {
   "Mã NPP": "Distributor code",
   "Tên NPP": "Distributor name",
   "Vùng phủ GT": "GT coverage",
+  "Vùng phủ địa bàn": "Territory coverage",
+  "Quản lý NPP và vùng phủ địa bàn (1 địa bàn = 1 NPP).": "Manage distributors and territory coverage (1 territory = 1 distributor).",
   "Thêm nhà phân phối": "Add distributor",
   "Tạo NPP mới thuộc công ty hiện tại.": "Create a new distributor under the current company.",
   "Đã thêm nhà phân phối.": "Distributor added.",

@@ -228,18 +228,21 @@ function canUserAccessTrash(trashResource, explicitPermResource = "") {
 const DELETE_ACTION_IDS = ["delete", "del-uom", "del-conv", "delete-wa", "cancel"];
 // Phase 3b: "submit-doa" (gửi duyệt điểm bán nháp) và "coverage" (vùng phủ NPP) là thao tác ghi, cần quyền update của màn hình.
 // Phase 3e: "adjust-stock" (điều chỉnh kiểm kê) cần quyền update; "post-receipt" (ghi tăng tồn từ phiếu nhập) cần quyền approve như BE.
-const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register", "submit-doa", "coverage", "adjust-stock"];
+// Phase 3f: gán điểm bán vào tuyến, phân công nhân sự, check-out viếng thăm và ngừng kế hoạch MCP cần quyền update.
+const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register", "submit-doa", "coverage", "adjust-stock", "route-outlets", "assign-employee", "checkout", "deactivate-plan"];
+// Phase 3f: tạo phiên bản KPI, thêm báo cáo công tác và check-in nhanh từ lịch dự kiến tạo bản ghi mới, cần quyền create.
+const CREATE_ACTION_IDS = ["kpi-version", "work-plan-report", "quick-checkin"];
 // Phase 3d: "decision" (quyết định phiếu DOA) cần quyền approve, ẩn ở chế độ tập đoàn.
 const APPROVE_ACTION_IDS = ["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver", "decision", "post-receipt"];
 
 function isActionAllowedByPermission(actId, permKey) {
   // Chế độ xem toàn tập đoàn chỉ đọc: ẩn sửa, xóa, duyệt với mọi người dùng (BE trả 409 nếu vẫn gửi).
-  if (isGroupContext() && [...DELETE_ACTION_IDS, ...UPDATE_ACTION_IDS, ...APPROVE_ACTION_IDS].includes(actId)) return false;
+  if (isGroupContext() && [...DELETE_ACTION_IDS, ...UPDATE_ACTION_IDS, ...APPROVE_ACTION_IDS, ...CREATE_ACTION_IDS].includes(actId)) return false;
   if (!permKey || isAdminUser()) return true;
   const perms = state.user?.permissions || state.permissions;
   // Fail-closed (Phase 3a): chưa có ma trận quyền thì ẩn thao tác ghi; thao tác xem/xuất giữ hành vi cũ.
   if (!perms || typeof perms !== "object") {
-    return ![...DELETE_ACTION_IDS, ...UPDATE_ACTION_IDS, ...APPROVE_ACTION_IDS].includes(actId);
+    return ![...DELETE_ACTION_IDS, ...UPDATE_ACTION_IDS, ...APPROVE_ACTION_IDS, ...CREATE_ACTION_IDS].includes(actId);
   }
   if (DELETE_ACTION_IDS.includes(actId)) {
     return hasPermission(permKey, "delete");
@@ -249,6 +252,9 @@ function isActionAllowedByPermission(actId, permKey) {
   }
   if (APPROVE_ACTION_IDS.includes(actId)) {
     return hasPermission(permKey, "approve");
+  }
+  if (CREATE_ACTION_IDS.includes(actId)) {
+    return hasPermission(permKey, "create");
   }
   if (actId === "export") {
     return hasPermission(permKey, "export");
@@ -1288,6 +1294,29 @@ export function isStandardFieldVisible(schema, key) {
   if (!schema) return true;
   const field = normalizeArray(schema.standardFields).find((x) => x?.key === key);
   return field ? field.visible !== false : true;
+}
+
+/**
+ * Phase 3f: ẩn/hiện Kênh (GT/MT) và Hệ thống chuỗi ở các màn mạng lưới, lực lượng bán hàng theo cờ trường chuẩn
+ * của điểm bán (hồ sơ ngành, công ty ghi đè trong Cài đặt). Thiếu schema thì hiện như cũ. Chuỗi chỉ có nghĩa khi có Kênh.
+ */
+export function channelDisplayConfig(schema) {
+  const showChannel = isStandardFieldVisible(schema, "channel");
+  return { showChannel, showChain: showChannel && isStandardFieldVisible(schema, "chainId") };
+}
+
+/** Bỏ cột Kênh/Chuỗi khỏi danh sách cột khi ngành hoặc công ty tắt trường tương ứng. */
+export function filterChannelColumns(columns = [], config = {}) {
+  return columns.filter(([key]) => {
+    if (config.showChannel === false && /^(channel|businessChannel)$/.test(String(key))) return false;
+    if (config.showChain === false && /^chain(Id|Name)$/.test(String(key))) return false;
+    return true;
+  });
+}
+
+/** Nhãn phụ "(GT)" sau tên khi đang hiện Kênh; trả chuỗi rỗng khi Kênh bị ẩn hoặc không có giá trị. */
+export function channelSuffix(channel, config = {}) {
+  return config.showChannel === false || !channel ? "" : ` (${channel})`;
 }
 
 export function hasSchemaCapability(schema, capability) {

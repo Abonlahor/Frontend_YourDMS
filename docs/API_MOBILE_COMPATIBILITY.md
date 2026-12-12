@@ -81,6 +81,13 @@ Mỗi thay đổi API phải ghi:
 | 3e | `POST /api/dms/orders/{id}/issue-warehouse` | Sản phẩm theo dõi serial tự gán serial nhập trước xuất trước cho điểm bán của đơn. | Payload không đổi. |
 | 3e | `products` (GET/POST/PUT) | Thêm `trackSerial`, `warrantyMonths` (tùy chọn; `PUT` không gửi thì giữ nguyên). Migration `AddInventorySerialAndWarehouseCustomFields` chỉ thêm cột NULL và bảng `StockSerials`. | Additive. |
 | 3e | `warehouses` (GET/POST), `PUT /api/dms/warehouses/{id}`, `GET /api/dms/inventory/serials`, `custom-fields`/`master-data/schema` entity `warehouse` | Kho thêm `customFields`, tìm kiếm, sắp xếp, lọc `cf.<mã>`; API mới sửa kho và tra cứu serial. Key lỗi tạo kho/loại kho đổi thành `code`/`name`. | Additive cho client không gửi field mới. |
+| 3f | `POST /api/dms/visits/check-in` | Nhận `clientReferenceId` tùy chọn. Gửi lại cùng mã (cùng công ty, cùng nhân sự) trả `200` kèm lượt đã ghi thay vì tạo lượt mới; cùng mã khác điểm bán trả `400` (`errors.clientReferenceId`). Người dùng chốt 2026-12-12. | Có lợi cho đồng bộ offline. Client không gửi mã chạy như cũ (`201`). Client gửi mã nên coi `200` là thành công. |
+| 3f | `POST /api/dms/visits/{id}/check-out` | Body thêm `clientReferenceId` tùy chọn. Lượt đã `Completed` mà trùng mã của lượt hoặc `clientOccurredAt` trùng `checkOutAt` trả `200` kèm lượt; còn lại vẫn `409`. | **Đổi hành vi có lợi:** retry check-out không còn nhận `409`. Cần owner Mobile xác nhận (theo dõi ở Phase 4). |
+| 3f | `GET /api/dms/work-plans` | Bắt buộc quyền `work-plans:view` (trước không kiểm tra). Người dùng chốt 2026-12-12. | **Đổi hành vi:** tài khoản có ma trận quyền nhưng thiếu `work-plans:view` nhận `403`. Cần owner Mobile xác nhận (theo dõi ở Phase 4). |
+| 3f | `GET /api/dms/visits` | Thêm `status`, `search`; dòng thêm `employeeName`, `employeeNumber`, `outletName`, `outletCode`. | Additive. |
+| 3f | `GET /api/dms/visit-plans` | Thêm `search`; dòng thêm tên nhân sự, tên/mã điểm bán. | Additive. |
+| 3f | `GET /api/dms/attendance` | Thêm `search`; dòng thêm `employeeName`, `employeeNumber`. | Additive. |
+| 3f | `GET /api/dms/posm` | Thêm `search`; dòng thêm `outletCode`. | Additive. |
 
 ## Thay đổi contract đang chờ quyết định
 
@@ -88,4 +95,3 @@ Theo dõi chi tiết trong [PHASE_ROADMAP.md](./PHASE_ROADMAP.md).
 
 | Phase dự kiến | API | Vấn đề | Ảnh hưởng Mobile |
 |---|---|---|---|
-| 3f | `POST /api/dms/visits/check-in`, `/{id}/check-out` | Nhánh `wip` thêm idempotent theo `clientReferenceId`/`clientOccurredAt`. Client không gửi phải chạy như cũ. | Có lợi cho đồng bộ offline. |
