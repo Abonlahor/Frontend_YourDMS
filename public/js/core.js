@@ -818,7 +818,7 @@ let industryProfilesCache = null;
  */
 export async function loadMasterDataSchema(entity, options = {}) {
   const normalized = String(entity || "").trim().toLowerCase();
-  if (normalized !== "product" && normalized !== "outlet") throw new Error(t("Entity master data không được hỗ trợ."));
+  if (!["product", "outlet", "warehouse"].includes(normalized)) throw new Error(t("Entity master data không được hỗ trợ."));
   if (state.contextStatus !== "ready") throw new Error(t("Ngữ cảnh làm việc chưa sẵn sàng. Vui lòng thử lại."));
   const cacheKey = `${state.contextVersion}:${normalized}`;
   if (masterDataSchemaCache.has(cacheKey)) return masterDataSchemaCache.get(cacheKey);

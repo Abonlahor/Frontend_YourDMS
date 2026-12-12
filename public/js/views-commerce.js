@@ -14,6 +14,7 @@ import {
 } from "./ui-table.js";
 import { permAttr } from "./permission-guard.js";
 import { buildListQuery, getViewState, normalizePageSize } from "./view-state.js";
+import { renderInventoryWorkspace, renderUomTab } from "./views-inventory.js";
 
 export async function renderCommercePage(pageId, content) {
   if (["products", "product-attributes", "prices"].includes(pageId)) return renderProductsAndPrices(content, pageId);
@@ -127,6 +128,17 @@ export function applyPriceListResult(view, res) {
   return view;
 }
 
+/** Phase 3e: kiểm tra số tháng bảo hành (số nguyên 0–600, để trống là không bảo hành). */
+export function validateProductInventoryFields({ warrantyMonths = "" } = {}) {
+  const errors = {};
+  const raw = String(warrantyMonths ?? "").trim();
+  if (raw !== "") {
+    const months = Number(raw);
+    if (!Number.isInteger(months) || months < 0 || months > 600) errors.warrantyMonths = t("Số tháng bảo hành phải là số nguyên từ 0 đến 600.");
+  }
+  return errors;
+}
+
 /** Kiểm tra form thuộc tính sản phẩm; trả về lỗi theo trường `{ code, name, values }`. */
 export function validateAttributeInput({ code = "", name = "", values = [] } = {}) {
   const errors = {};
@@ -209,7 +221,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
     : state.tab === "attributes"
       ? `<button class="button button-primary" id="btn-create-attr" type="button" ${permAttr("products", "create")} data-write-action>＋ Thêm thuộc tính</button>`
       : state.tab === "uom"
-        ? (hasPermission("products", "create") ? `<button class="button" id="btn-create-uom" type="button">＋ Thêm ĐVT</button><button class="button button-primary" id="btn-create-conv" type="button">＋ Khai báo quy đổi</button>` : "")
+        ? `<button class="button" id="btn-create-uom" type="button" ${permAttr("products", "create")} data-write-action>＋ Thêm ĐVT</button><button class="button button-primary" id="btn-create-conv" type="button" ${permAttr("products", "update")} data-write-action>＋ Khai báo quy đổi</button>`
         : `<button class="button button-primary" id="btn-set-price" type="button" ${permAttr("prices", priceWritePerm)} data-write-action>＋ Thiết lập bảng giá</button>`;
   const sharedNote = state.companySettings?.shareCatalogInGroup ? t(" Đang bật chia sẻ danh mục dùng chung trong tập đoàn.") : "";
   content.innerHTML = `${pageHeading("Sản phẩm, biến thể & bảng giá", `${t("Quản lý sản phẩm đa ngành nghề, bộ thuộc tính biến thể SKU và bảng giá theo Vùng / Miền.")}${sharedNote}`, btn)}${renderTabs(tabs, state.tab)}<div id="prod-region">${loadingPanel()}</div>`;
@@ -503,6 +515,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
       if (!isViewActive(content)) return;
       const isEdit = Boolean(row);
       const requireLotExpiry = hasSchemaCapability(schema, "product.requireLotExpiry");
+      // Phase 3e: ngành có năng lực bảo hành (Điện tử) tự bật theo dõi serial, giống lô/HSD.
+      const requireSerial = hasSchemaCapability(schema, "product.warranty");
       const customFieldsHtml = customFieldInputsHtml(schema, row?.customFields);
       const isChildVariant = Boolean(row?.parentProductId);
       const isComboInitial = Boolean(row?.isCombo);
@@ -520,11 +534,13 @@ async function renderProductsAndPrices(content, pageId = "products") {
         <label class="field">Đơn vị tính *<select name="unit" required>${staticOptionsHtml(PRODUCT_UNIT_OPTIONS, row?.unit || "Hộp")}</select></label>
         <label class="field">Tiền tệ *<select name="currency" required>${currencyOptionsHtml(row?.currency || "")}</select></label>
         <label class="field">Giá niêm yết *<input name="listPrice" type="number" step="any" min="0" value="${escapeHtml(row?.listPrice ?? 0)}" required></label>
+        ${isStandardFieldVisible(schema, "warrantyMonths") ? `<label class="field">${escapeHtml(t("Số tháng bảo hành"))}<input name="warrantyMonths" type="number" step="1" min="0" max="600" value="${escapeHtml(row?.warrantyMonths ?? "")}" ${isChildVariant ? "readonly" : ""} placeholder="${escapeHtml(t("Để trống nếu không bảo hành"))}"><small class="field-error-text" data-field-error="warrantyMonths" hidden></small></label>` : ""}
         ${isChildVariant ? `<label class="field">Thuộc tính biến thể<input value="${escapeHtml(attrsSummary || "—")}" readonly></label>` : ""}
         <div class="field full"><div class="switch-grid">
           <label class="switch-card"><input type="checkbox" name="isAvailableForSellIn" id="pf-sellin" ${row?.isAvailableForSellIn !== false && !isComboInitial ? "checked" : ""} ${isComboInitial ? "disabled" : ""}><div><strong>Bán sell-in</strong><small>Combo không nhập kho trực tiếp</small></div></label>
           <label class="switch-card"><input type="checkbox" name="isAvailableForSellOut" ${row?.isAvailableForSellOut !== false ? "checked" : ""}><div><strong>Bán sell-out</strong></div></label>
           <label class="switch-card"><input type="checkbox" name="trackLotAndExpiry" id="pf-lot" ${(row?.trackLotAndExpiry || requireLotExpiry) && !isComboInitial ? "checked" : ""} ${isComboInitial || requireLotExpiry ? "disabled" : ""}><div><strong>Theo dõi lot / hạn sử dụng</strong>${requireLotExpiry ? `<small>${`${escapeHtml(t("Bắt buộc theo ngành"))} ${escapeHtml(schema?.industryProfile?.name || "")}`.trim()}</small>` : ""}</div></label>
+          ${isStandardFieldVisible(schema, "trackSerial") || requireSerial ? `<label class="switch-card"><input type="checkbox" name="trackSerial" id="pf-serial" ${(row?.trackSerial || requireSerial) && !isComboInitial ? "checked" : ""} ${isComboInitial || requireSerial || isChildVariant ? "disabled" : ""}><div><strong>${escapeHtml(t("Theo dõi serial"))}</strong><small>${escapeHtml(requireSerial ? `${t("Bắt buộc theo ngành")} ${schema?.industryProfile?.name || ""}`.trim() : t("Nhập kho và xuất kho ghi nhận từng serial"))}</small></div></label>` : ""}
           ${!isChildVariant ? `<label class="switch-card"><input type="checkbox" name="isVariantTemplate" id="pf-template" ${row?.isVariantTemplate ? "checked" : ""} ${isComboInitial ? "disabled" : ""}><div><strong>Sản phẩm có biến thể</strong><small>Cho phép sinh nhiều SKU con theo thuộc tính</small></div></label>
           <label class="switch-card"><input type="checkbox" name="isCombo" id="pf-combo" ${isComboInitial ? "checked" : ""} ${row?.isVariantTemplate ? "disabled" : ""}><div><strong>Sản phẩm combo (Phantom BOM)</strong><small>Chưa bán chưa trừ kho; trừ thành phần khi giao</small></div></label>` : ""}
         </div></div>
@@ -541,6 +557,7 @@ async function renderProductsAndPrices(content, pageId = "products") {
       const tplChk = $("#pf-template");
       const sellInChk = $("#pf-sellin");
       const lotChk = $("#pf-lot");
+      const serialChk = $("#pf-serial");
       const comboWrap = $("#pf-combo-wrap");
       const comboBox = $("#pf-combo-box");
       const addComboRow = (item = {}) => {
@@ -576,6 +593,11 @@ async function renderProductsAndPrices(content, pageId = "products") {
           if (isCombo) lotChk.checked = false;
           else if (requireLotExpiry) lotChk.checked = true;
         }
+        if (serialChk) {
+          serialChk.disabled = isCombo || requireSerial || isChildVariant;
+          if (isCombo) serialChk.checked = false;
+          else if (requireSerial) serialChk.checked = true;
+        }
       };
       comboChk?.addEventListener("change", syncProductTypeFlags);
       tplChk?.addEventListener("change", syncProductTypeFlags);
@@ -588,6 +610,11 @@ async function renderProductsAndPrices(content, pageId = "products") {
         const customFieldInput = readCustomFieldValues(f, schema);
         if (showFieldErrors(f, customFieldInput.errors)) {
           showErrorSummary(f, customFieldInput.errors);
+          return;
+        }
+        const inventoryFieldErrors = validateProductInventoryFields({ warrantyMonths: f.warrantyMonths?.value });
+        if (showFieldErrors(f, inventoryFieldErrors)) {
+          showErrorSummary(f, inventoryFieldErrors);
           return;
         }
         const isCombo = !isChildVariant && Boolean(f.isCombo?.checked);
@@ -616,6 +643,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
           isAvailableForSellIn: isCombo ? false : f.isAvailableForSellIn.checked,
           isAvailableForSellOut: f.isAvailableForSellOut.checked,
           trackLotAndExpiry: isCombo ? false : (f.trackLotAndExpiry.checked || requireLotExpiry),
+          // Phase 3e: không có ô (trường bị ẩn) thì không gửi để BE giữ giá trị cũ.
+          ...(serialChk && !isChildVariant ? { trackSerial: isCombo ? false : (serialChk.checked || requireSerial) } : {}),
+          ...(f.warrantyMonths && !isChildVariant ? { warrantyMonths: f.warrantyMonths.value === "" ? 0 : Number(f.warrantyMonths.value) } : {}),
           isActive: row?.isActive !== false,
           customFields: customFieldInput.values
         };
@@ -779,122 +809,8 @@ async function renderProductsAndPrices(content, pageId = "products") {
     });
     await loadAttrs();
   } else if (state.tab === "uom") {
-    let uomList = [];
-    let convList = [];
-    let prodList = [];
-
-    const openUomModal = (row = null) => {
-      const isEdit = Boolean(row);
-      showModal(isEdit ? "Cập nhật đơn vị tính" : "Thêm đơn vị tính", "", `<form id="uom-form"><div class="form-grid">
-        <label class="field">Mã ĐVT *<input name="code" value="${escapeHtml(row?.code || "")}" ${isEdit ? "readonly" : "required"} placeholder="VD: THUNG"></label>
-        <label class="field">Tên ĐVT *<input name="name" value="${escapeHtml(row?.name || "")}" required placeholder="VD: Thùng"></label>
-        <label class="field full">Mô tả<input name="description" value="${escapeHtml(row?.description || "")}"></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`);
-      $("#uom-form").addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        try {
-          await api(isEdit ? `/api/dms/uoms/${encodeURIComponent(row.id)}` : "/api/dms/uoms", {
-            method: isEdit ? "PUT" : "POST",
-            body: { code: fd.get("code"), name: fd.get("name"), description: fd.get("description") || null }
-          });
-          closeModal(); toast("Đã lưu đơn vị tính.", "success"); loadUomAndConversions();
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    };
-
-    const drawConversions = () => {
-      renderDataTable($("#uom-conv-table"), {
-        rows: convList,
-        search: state.search,
-        onSearch: (v, cb) => { state.search = v; drawConversions(); cb(); },
-        columns: [
-          ["productSku", "SKU"],
-          ["productName", "Sản phẩm"],
-          ["fromUnit", "ĐVT xuất / quy đổi"],
-          ["conversionFactor", "Tỷ lệ quy đổi", (r) => `1 ${escapeHtml(r.fromUnit)} = <strong>${escapeHtml(String(r.conversionFactor))}</strong> ${escapeHtml(r.baseUnit || r.toUnit)}`],
-          ["baseUnit", "ĐVT gốc (lưu kho)"]
-        ],
-        actions: [{ id: "del-conv", label: "Xóa" }],
-        bulkDeleteUrl: "/api/dms/product-unit-conversions",
-        ...trashFilterOptions("unit-conversions", loadUomAndConversions)
-      });
-    };
-
-    const loadUomAndConversions = async () => {
-      const loadTicket = beginViewLoad(content, "loadUomAndConversions");
-      const [uoms, convs, prods] = await Promise.all([
-        api(withDeletedQuery("/api/dms/uoms"), { signal: loadTicket.signal }).catch(() => []),
-        api(withDeletedQuery("/api/dms/product-unit-conversions"), { signal: loadTicket.signal }).catch(() => []),
-        api("/api/dms/products", { signal: loadTicket.signal }).catch(() => [])
-      ]);
-      if (!loadTicket.isCurrent()) return;
-      uomList = normalizeArray(uoms);
-      convList = normalizeArray(convs);
-      prodList = normalizeArray(prods).filter((p) => !p.isVariantTemplate);
-      state.pageData = convList;
-
-      region.innerHTML = `<div class="panel"><div class="panel-header"><div><h2>${escapeHtml(t("Danh mục đơn vị tính (ĐVT)"))}</h2></div></div><div id="uom-list-table"></div></div>
-        <div class="panel" style="margin-top:16px"><div class="panel-header"><div><h2>${escapeHtml(t("Bảng quy đổi ĐVT khi xuất kho"))}</h2><div class="panel-subtitle">${escapeHtml(t("Ví dụ: 1 Thùng = 24 Hộp (ĐVT gốc của sản phẩm)."))}</div></div></div><div id="uom-conv-table"></div></div>`;
-
-      renderDataTable($("#uom-list-table"), {
-        rows: uomList,
-        disableSearch: true,
-        columns: [["code", "Mã ĐVT"], ["name", "Tên ĐVT"], ["description", "Mô tả"]],
-        actions: [{ id: "edit-uom", label: "Sửa" }, { id: "del-uom", label: "Xóa" }],
-        bulkDeleteUrl: "/api/dms/uoms",
-        ...trashFilterOptions("uoms", loadUomAndConversions)
-      });
-      drawConversions();
-
-      $("#uom-list-table")?.addEventListener("click", async (ev) => {
-        const btnEl = ev.target.closest("[data-row-action]");
-        if (!btnEl) return;
-        const row = uomList.find((x) => String(x.id) === String(btnEl.dataset.id));
-        if (btnEl.dataset.rowAction === "edit-uom" && row) return openUomModal(row);
-        if (btnEl.dataset.rowAction === "del-uom" && confirm(t("Xóa đơn vị tính này?"))) {
-          try { await api(`/api/dms/uoms/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" }); toast("Đã xóa ĐVT.", "success"); loadUomAndConversions(); }
-          catch (e) { toast(e.message, "error"); }
-        }
-      });
-
-      $("#uom-conv-table")?.addEventListener("click", async (ev) => {
-        const btnEl = ev.target.closest("[data-row-action]");
-        if (!btnEl) return;
-        if (btnEl.dataset.rowAction === "del-conv" && confirm(t("Xóa quy đổi ĐVT này?"))) {
-          try { await api(`/api/dms/product-unit-conversions/${encodeURIComponent(btnEl.dataset.id)}`, { method: "DELETE" }); toast("Đã xóa quy đổi ĐVT.", "success"); loadUomAndConversions(); }
-          catch (e) { toast(e.message, "error"); }
-        }
-      });
-    };
-
-    $("#btn-create-uom")?.addEventListener("click", () => openUomModal());
-    $("#btn-create-conv")?.addEventListener("click", () => {
-      showModal("Khai báo quy đổi ĐVT", "1 đơn vị xuất = hệ số × đơn vị lưu kho gốc của sản phẩm.", `<form id="conv-form"><div class="form-grid">
-        <label class="field full">Sản phẩm *<select name="productId" id="cf-prod" required>${selectOptionsHtml(prodList, "", "Chọn sản phẩm", "id", (p) => `${p.sku} · ${p.name} (Gốc: ${p.unit})`)}</select></label>
-        <label class="field">Đơn vị xuất / quy đổi *<select name="fromUnit" required>${selectOptionsHtml(uomList, "", "Chọn ĐVT", "name", (u) => `${u.name} (${u.code})`)}</select></label>
-        <label class="field">Hệ số quy đổi (ra ĐVT gốc) *<input name="conversionFactor" type="number" step="any" min="0.0001" value="1" required></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu quy đổi</button></div></form>`);
-      $("#conv-form").addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        const prod = prodList.find((p) => String(p.id) === String(fd.get("productId")));
-        try {
-          await api("/api/dms/product-unit-conversions", {
-            method: "POST",
-            body: {
-              productId: fd.get("productId"),
-              fromUnit: fd.get("fromUnit"),
-              toUnit: prod?.unit || null,
-              conversionFactor: Number(fd.get("conversionFactor")),
-              isDefaultExportUnit: true
-            }
-          });
-          closeModal(); toast("Đã lưu quy đổi ĐVT.", "success"); loadUomAndConversions();
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    });
-    await loadUomAndConversions();
+    // Phase 3e (việc dồn từ 3c): tab ĐVT dùng state riêng, khung lỗi, lỗi tại field; xem views-inventory.js.
+    await renderUomTab(content, region);
   } else {
     // Phase 3a: bộ lọc bảng giá thuộc state riêng của màn hình, không dùng chung với màn Đơn hàng và không mang sang công ty khác.
     // Phase 3c: danh sách, phân trang, tìm kiếm và sắp xếp cũng thuộc state riêng và chạy phía server.
@@ -2232,350 +2148,6 @@ async function renderPromotions(content) {
 }
 
 // 4. INVENTORY, RECEIPTS, WAREHOUSES, OPTIONAL LOT/DATE & MIN/MAX
-async function renderInventoryWorkspace(content) {
-  setBreadcrumbs("Kho & tồn kho");
-  if (!["stock", "receipts", "warehouses", "lots", "minmax"].includes(state.tab)) state.tab = "stock";
-  const tabs = [
-    { label: "Tồn kho NPP", value: "stock" },
-    { label: "Phiếu nhập sell-in", value: "receipts" },
-    { label: "Kho & loại kho", value: "warehouses" },
-    { label: "Lot/date & FEFO", value: "lots" },
-    { label: "Min/max & cảnh báo", value: "minmax" }
-  ];
-  const dists = normalizeArray(await api("/api/dms/distributors").catch(() => []));
-  if (!isViewActive(content)) return;
-  if (!state.selectedDistributorId && dists.length) state.selectedDistributorId = dists[0].id;
-
-  const topAction = state.tab === "stock"
-    ? `<button class="button button-primary" id="btn-inv-export-convert" type="button">＋ Xuất kho (quy đổi ĐVT)</button>`
-    : state.tab === "receipts"
-    ? `<button class="button button-primary" id="btn-inv-create-rec" type="button">＋ Tạo phiếu nhập</button>`
-    : state.tab === "warehouses"
-      ? `<button class="button" id="btn-inv-create-wht" type="button">＋ Loại kho</button><button class="button button-primary" id="btn-inv-create-wh" type="button">＋ Tạo kho NPP</button>`
-      : state.tab === "lots" && state.companySettings?.enableLotDateFefo
-        ? `<button class="button button-primary" id="btn-inv-declare-lot" type="button">＋ Khai báo lot/date</button>`
-        : state.tab === "minmax" && state.companySettings?.enableMinMaxStockAlert
-          ? `<button class="button button-primary" id="btn-inv-create-rule" type="button">＋ Thêm ngưỡng min/max</button>` : "";
-
-  content.innerHTML = `${pageHeading("Quản lý kho, nhập kho & module nâng cao", "Theo dõi tồn thực tế/giữ/khả dụng, nhập kho sell-in, lot/date FEFO và cảnh báo min/max.", topAction)}${renderTabs(tabs, state.tab)}<div id="inv-region">${loadingPanel()}</div>`;
-  const region = $("#inv-region");
-
-  if (state.tab === "stock") {
-    if (!state.selectedDistributorId) {
-      region.innerHTML = `<div class="panel"><div class="empty-state">Chưa có NPP để xem tồn kho.</div></div>`;
-      return;
-    }
-    const [rows, comboStocks] = await Promise.all([
-      api(`/api/dms/inventory?distributorId=${encodeURIComponent(state.selectedDistributorId)}`),
-      api(`/api/dms/inventory/combos?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => [])
-    ]);
-    if (!isViewActive(content)) return;
-    state.pageData = normalizeArray(rows).map((r) => ({ ...r, id: r.id || `${r.warehouseId}::${r.productId}` }));
-    region.innerHTML = `<div id="inv-stock-table"></div><div id="inv-combo-section" style="margin-top:18px"></div>`;
-    const drawStock = () => {
-      renderDataTable($("#inv-stock-table"), {
-        rows: state.pageData, search: state.search,
-        onSearch: (v, cb) => { state.search = v; drawStock(); cb(); },
-        toolbarHtml: `<select id="inv-dist" class="filter-control">${selectOptionsHtml(dists, state.selectedDistributorId, null)}</select>`,
-        columns: [["warehouseName", "Kho"], ["sku", "SKU"], ["name", "Sản phẩm"], ["unit", "ĐVT"], ["onHandQuantity", "Tồn thực tế"], ["reservedQuantity", "Đang giữ"], ["availableQuantity", "Khả dụng"], ["stockedAt", "Cập nhật"]],
-        actions: [{ id: "adjust", label: "Điều chỉnh kiểm kê" }]
-      });
-      $("#inv-dist")?.addEventListener("change", (e) => { state.selectedDistributorId = e.target.value; renderInventoryWorkspace(content); });
-    };
-    drawStock();
-    $("#btn-inv-export-convert")?.addEventListener("click", async () => {
-      const [warehousesRes, convsRes] = await Promise.all([
-        api(`/api/dms/warehouses?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => []),
-        api("/api/dms/product-unit-conversions").catch(() => [])
-      ]);
-      if (!isViewActive(content)) return;
-      const warehouses = normalizeArray(warehousesRes);
-      const convs = normalizeArray(convsRes);
-      const stockProducts = Array.from(new Map(state.pageData.map((s) => [s.productId, s])).values());
-      if (!warehouses.length || !stockProducts.length) {
-        return toast("Cần có kho và tồn kho sản phẩm để xuất kho quy đổi.", "error");
-      }
-      showModal("Xuất kho quy đổi ĐVT", "Tự động quy đổi số lượng xuất sang đơn vị lưu kho gốc của sản phẩm.", `<form id="export-convert-form"><div class="form-grid">
-        <label class="field">Kho xuất *<select name="warehouseId" required>${selectOptionsHtml(warehouses, warehouses[0]?.id, null)}</select></label>
-        <label class="field">Sản phẩm *<select name="productId" id="ec-prod" required>${selectOptionsHtml(stockProducts, stockProducts[0]?.productId, null, "productId", (p) => `${p.sku} · ${p.name} (Gốc: ${p.unit})`)}</select></label>
-        <label class="field">Đơn vị xuất *<select name="exportUnit" id="ec-unit" required></select></label>
-        <label class="field">Số lượng xuất *<input name="exportQuantity" id="ec-qty" type="number" step="any" min="0.0001" value="1" required></label>
-        <div class="field full field-no-tooltip"><div id="ec-preview" class="badge"></div></div>
-        <label class="field full">Lý do xuất kho<input name="reason" placeholder="Xuất bán / điều chuyển / xuất mẫu..."></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Xác nhận xuất kho</button></div></form>`);
-
-      const syncUnits = () => {
-        const pid = $("#ec-prod")?.value;
-        const p = stockProducts.find((x) => String(x.productId) === String(pid));
-        const pConvs = convs.filter((c) => String(c.productId) === String(pid));
-        const unitOpts = [
-          { unit: p?.unit || "Hộp", factor: 1, label: `${p?.unit || "Hộp"} (Gốc · 1:1)` },
-          ...pConvs.map((c) => ({ unit: c.fromUnit, factor: Number(c.conversionFactor), label: `${c.fromUnit} (1 = ${c.conversionFactor} ${p?.unit || c.toUnit})` }))
-        ];
-        if ($("#ec-unit")) {
-          $("#ec-unit").innerHTML = unitOpts.map((u) => `<option value="${escapeHtml(u.unit)}" data-factor="${u.factor}">${escapeHtml(u.label)}</option>`).join("");
-        }
-        syncPreview();
-      };
-      const syncPreview = () => {
-        const pid = $("#ec-prod")?.value;
-        const p = stockProducts.find((x) => String(x.productId) === String(pid));
-        const opt = $("#ec-unit")?.selectedOptions?.[0];
-        const factor = Number(opt?.dataset?.factor || 1);
-        const qty = Number($("#ec-qty")?.value || 0);
-        const baseQty = Math.round(qty * factor * 10000) / 10000;
-        if ($("#ec-preview")) {
-          $("#ec-preview").textContent = `Quy đổi trừ tồn kho: ${qty} ${$("#ec-unit")?.value || ""} = ${baseQty} ${p?.unit || ""}`;
-        }
-      };
-      $("#ec-prod")?.addEventListener("change", syncUnits);
-      $("#ec-unit")?.addEventListener("change", syncPreview);
-      $("#ec-qty")?.addEventListener("input", syncPreview);
-      syncUnits();
-
-      $("#export-convert-form").addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        try {
-          const res = await api("/api/dms/warehouse/export-convert", {
-            method: "POST",
-            body: {
-              warehouseId: fd.get("warehouseId"),
-              productId: fd.get("productId"),
-              exportUnit: fd.get("exportUnit"),
-              exportQuantity: Number(fd.get("exportQuantity")),
-              reason: fd.get("reason") || null
-            }
-          });
-          closeModal();
-          toast(`Đã xuất ${res.exportQuantity} ${res.exportUnit} (-${res.baseQuantityDeducted} ${res.baseUnit}).`, "success");
-          renderInventoryWorkspace(content);
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    });
-    const combos = normalizeArray(comboStocks);
-    if (combos.length) {
-      $("#inv-combo-section").innerHTML = `<div class="panel"><div class="panel-header"><div><h2>${escapeHtml(t("Tồn khả dụng sản phẩm combo (Phantom BOM)"))}</h2><div class="panel-subtitle">${escapeHtml(t("Tính động theo tồn khả dụng của từng SKU thành phần; chưa bán chưa trừ kho."))}</div></div></div><div id="inv-combo-table"></div></div>`;
-      renderDataTable($("#inv-combo-table"), {
-        rows: combos,
-        disableSearch: true,
-        columns: [
-          ["sku", "SKU"],
-          ["name", "Tên combo"],
-          ["unit", "ĐVT"],
-          ["availableComboQuantity", "Khả dụng combo"],
-          ["components", "Chi tiết thành phần", (r) => normalizeArray(r.components).map((c) => `${escapeHtml(c.sku)} (cần ${c.requiredPerCombo}, khả dụng ${c.availableQuantity} → ${c.possibleCombos} combo)`).join(" · ") || "—"]
-        ]
-      });
-    }
-    region.addEventListener("click", (ev) => {
-      const btn = ev.target.closest("[data-row-action='adjust']");
-      if (!btn) return;
-      const row = state.pageData.find((x) => String(x.id) === String(btn.dataset.id));
-      if (!row) return;
-      showModal(`Điều chỉnh tồn: ${row.name}`, `Kho: ${row.warehouseName} · Đang giữ: ${row.reservedQuantity}`, `<form id="adj-form"><div class="form-grid">
-        <label class="field full">Số lượng thực tế mới (>= ${row.reservedQuantity}) *<input name="onHandQuantity" type="number" step="any" min="${row.reservedQuantity}" value="${row.onHandQuantity}" required></label>
-        <label class="field full">Lý do kiểm kê *<textarea name="adjustmentNote" required placeholder="Nhập lý do điều chỉnh"></textarea></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Cập nhật tồn</button></div></form>`);
-      $("#adj-form").addEventListener("submit", async (ev2) => {
-        ev2.preventDefault();
-        const fd = new FormData(ev2.currentTarget);
-        try {
-          await api("/api/dms/inventory", { method: "PUT", body: { warehouseId: row.warehouseId, productId: row.productId, onHandQuantity: Number(fd.get("onHandQuantity")), adjustmentNote: fd.get("adjustmentNote") } });
-          closeModal(); toast("Đã điều chỉnh tồn kho.", "success"); renderInventoryWorkspace(content);
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    });
-  } else if (state.tab === "receipts") {
-    const rows = normalizeArray(await api("/api/dms/inventory/receipts"));
-    if (!isViewActive(content)) return;
-    state.pageData = rows;
-    const receiptSourceLabels = { Manual: "Nhập thủ công", Api: "Đồng bộ hệ thống" };
-    const drawReceipts = () => renderDataTable(region, {
-      rows: state.pageData, search: state.search,
-      onSearch: (v, cb) => { state.search = v; drawReceipts(); cb(); },
-      columns: [["source", "Nguồn", (r) => escapeHtml(t(receiptSourceLabels[r.source] || r.source || "—"))], ["sourceReference", "Mã tham chiếu"], ["status", "Trạng thái"], ["createdAt", "Ngày tạo"], ["postedAt", "Ngày ghi tăng"]],
-      actions: (r) => [{ id: "detail", label: "Chi tiết" }, ...(r.status === "Draft" ? [{ id: "post", label: "Ghi tăng tồn" }] : [])]
-    });
-    drawReceipts();
-    $("#btn-inv-create-rec")?.addEventListener("click", async () => {
-      const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false&onlyCombos=false").catch(() => []));
-      if (!isViewActive(content)) return;
-      const firstDist = dists[0]?.id || "";
-      const whs = firstDist ? normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(firstDist)}`).catch(() => [])) : [];
-      showModal("Tạo phiếu nhập kho sell-in", "Trạng thái nháp chưa cộng tồn cho tới khi bấm Ghi tăng tồn.", `<form id="rec-form"><div class="form-grid">
-        <label class="field">NPP *<select name="distributorId" id="rf-dist" required>${selectOptionsHtml(dists, firstDist, "Chọn NPP")}</select></label>
-        <label class="field">Kho nhập *<select name="warehouseId" id="rf-wh" required>${selectOptionsHtml(whs, "", "Chọn kho")}</select></label>
-        <label class="field">Nguồn *<select name="source"><option value="Manual">Nhập thủ công</option><option value="Api">Đồng bộ hệ thống</option></select></label>
-        <label class="field">Mã tham chiếu (bắt buộc nếu đồng bộ hệ thống)<input name="sourceReference"></label>
-      </div>
-      <div style="margin:12px 0 6px;display:flex;justify-content:space-between;align-items:center"><strong style="font-size:13px">Dòng sản phẩm nhập</strong><button type="button" class="button button-small" id="btn-add-rline">＋ Thêm dòng</button></div>
-      <div id="rec-lines" class="line-items-box"></div>
-      <div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu phiếu</button></div></form>`, true);
-      const box = $("#rec-lines");
-      const addLine = () => {
-        const d = document.createElement("div");
-        d.className = "line-item-row cols-4";
-        d.innerHTML = `<select class="rl-prod" required>${selectOptionsHtml(prods, "", "Chọn sản phẩm", "id", (p) => `${p.name} (${p.sku})`)}</select>
-          <input class="rl-lot" placeholder="Số lô (tùy chọn)">
-          <input class="rl-exp" type="date" title="Hạn sử dụng">
-          <input class="rl-qty" type="number" step="any" min="0.01" value="1" required>
-          <button type="button" class="button button-small button-danger rl-del">×</button>`;
-        d.querySelector(".rl-del").addEventListener("click", () => {
-          if (box.children.length <= 1) return toast("Phiếu nhập cần ít nhất một dòng sản phẩm.", "warning");
-          d.remove();
-        });
-        box.appendChild(d);
-      };
-      addLine();
-      $("#btn-add-rline").addEventListener("click", addLine);
-      $("#rf-dist").addEventListener("change", async (e) => {
-        const list = normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(e.target.value)}`).catch(() => []));
-        $("#rf-wh").innerHTML = selectOptionsHtml(list, "", "Chọn kho");
-      });
-      $("#rec-form").addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        const lines = [...box.children].map((r) => ({
-          productId: r.querySelector(".rl-prod").value,
-          quantity: Number(r.querySelector(".rl-qty").value),
-          lotNumber: r.querySelector(".rl-lot").value.trim() || null,
-          expirationDate: r.querySelector(".rl-exp").value || null
-        }));
-        try {
-          await api("/api/dms/inventory/receipts", { method: "POST", body: { distributorId: fd.get("distributorId"), warehouseId: fd.get("warehouseId"), source: fd.get("source"), sourceReference: fd.get("sourceReference") || null, lines } });
-          closeModal(); toast("Đã tạo phiếu nhập.", "success"); renderInventoryWorkspace(content);
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    });
-    region.addEventListener("click", async (ev) => {
-      const btn = ev.target.closest("[data-row-action]");
-      if (!btn) return;
-      const row = state.pageData.find((x) => String(x.id) === String(btn.dataset.id));
-      if (btn.dataset.rowAction === "detail" && row) return showRecordDetailsModal(row, "Chi tiết phiếu nhập kho", "StockReceipt");
-      if (btn.dataset.rowAction === "post") {
-        if (!confirm(t("Ghi nhận phiếu nhập này vào tồn kho?"))) return;
-        try { await api(`/api/dms/inventory/receipts/${encodeURIComponent(btn.dataset.id)}/post`, { method: "POST", body: {} }); toast("Đã ghi tăng tồn kho.", "success"); renderInventoryWorkspace(content); }
-        catch (e) { toast(e.message, "error"); }
-      }
-    });
-  } else if (state.tab === "warehouses") {
-    const [whs, types] = await Promise.all([
-      state.selectedDistributorId ? api(`/api/dms/warehouses?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => []) : Promise.resolve([]),
-      api("/api/dms/warehouse-types").catch(() => [])
-    ]);
-    if (!isViewActive(content)) return;
-    state.pageData = normalizeArray(whs);
-    renderDataTable(region, {
-      rows: state.pageData,
-      toolbarHtml: `<select id="wh-dist" class="filter-control">${selectOptionsHtml(dists, state.selectedDistributorId, null)}</select><span class="cell-secondary">Loại kho hiện có: ${normalizeArray(types).map((t) => `${escapeHtml(t.name)} (${escapeHtml(t.code)})`).join(", ") || "Chưa có"}</span>`,
-      columns: [["code", "Mã kho"], ["name", "Tên kho"], ["isDefault", "Kho mặc định"], ["allocationPriority", "Độ ưu tiên"], ["warehouseTypes", "Loại kho", (r) => (r.warehouseTypes || []).map((t) => escapeHtml(t.name)).join(", ") || "—"]]
-    });
-    $("#wh-dist")?.addEventListener("change", (e) => { state.selectedDistributorId = e.target.value; renderInventoryWorkspace(content); });
-    $("#btn-inv-create-wht")?.addEventListener("click", () => {
-      showModal("Thêm loại kho", "", `<form id="wht-form"><div class="form-grid"><label class="field">Mã loại *<input name="code" required></label><label class="field">Tên loại kho *<input name="name" required></label></div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`);
-      $("#wht-form").addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        try { await api("/api/dms/warehouse-types", { method: "POST", body: Object.fromEntries(new FormData(ev.currentTarget)) }); closeModal(); toast("Đã tạo loại kho.", "success"); renderInventoryWorkspace(content); }
-        catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    });
-    $("#btn-inv-create-wh")?.addEventListener("click", () => {
-      showModal("Tạo kho NPP", "", `<form id="wh-form"><div class="form-grid">
-        <label class="field">NPP *<select name="distributorId" required>${selectOptionsHtml(dists, state.selectedDistributorId, "Chọn NPP")}</select></label>
-        <label class="field">Mã kho *<input name="code" required></label>
-        <label class="field">Tên kho *<input name="name" required></label>
-        <label class="field">Độ ưu tiên xuất<input name="allocationPriority" type="number" value="1"></label>
-        <div class="field full"><label class="switch-card"><input type="checkbox" name="isDefault"><div><strong>Đặt làm kho mặc định</strong></div></label></div>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu</button></div></form>`);
-      $("#wh-form").addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const f = ev.currentTarget;
-        try {
-          await api("/api/dms/warehouses", { method: "POST", body: { distributorId: f.distributorId.value, code: f.code.value, name: f.name.value, isDefault: f.isDefault.checked, allocationPriority: Number(f.allocationPriority.value || 1), warehouseTypeIds: [] } });
-          closeModal(); toast("Đã tạo kho.", "success"); renderInventoryWorkspace(content);
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    });
-  } else if (state.tab === "lots") {
-    if (!state.companySettings?.enableLotDateFefo) {
-      region.innerHTML = `<div class="panel"><div class="empty-state"><strong>Tính năng lô/hạn sử dụng &amp; FEFO đang tắt</strong>Vào mục <b>Quản trị hệ thống → Cấu hình công ty</b> và bật tùy chọn <b>Theo dõi lô/hạn sử dụng (FEFO)</b> để sử dụng.</div></div>`;
-      return;
-    }
-    const whs = state.selectedDistributorId ? normalizeArray(await api(`/api/dms/warehouses?distributorId=${encodeURIComponent(state.selectedDistributorId)}`).catch(() => [])) : [];
-    if (!isViewActive(content)) return;
-    if (!state.selectedWarehouseId && whs.length) state.selectedWarehouseId = whs[0].id;
-    const rows = state.selectedWarehouseId ? normalizeArray(await api(`/api/dms/inventory/lots?warehouseId=${encodeURIComponent(state.selectedWarehouseId)}`).catch(() => [])) : [];
-    if (!isViewActive(content)) return;
-    renderDataTable(region, {
-      rows,
-      toolbarHtml: `<select id="lot-dist" class="filter-control">${selectOptionsHtml(dists, state.selectedDistributorId, null)}</select><select id="lot-wh" class="filter-control">${selectOptionsHtml(whs, state.selectedWarehouseId, "Chọn kho")}</select>`,
-      columns: [["sku", "SKU"], ["name", "Sản phẩm"], ["lotNumber", "Số lot"], ["productionDate", "NSX"], ["expirationDate", "HSD"], ["onHandQuantity", "Tồn lot"], ["remainingPercent", "% còn lại"], ["alertColor", "Cảnh báo"]]
-    });
-    $("#lot-dist")?.addEventListener("change", (e) => { state.selectedDistributorId = e.target.value; state.selectedWarehouseId = ""; renderInventoryWorkspace(content); });
-    $("#lot-wh")?.addEventListener("change", (e) => { state.selectedWarehouseId = e.target.value; renderInventoryWorkspace(content); });
-    $("#btn-inv-declare-lot")?.addEventListener("click", async () => {
-      const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false&onlyCombos=false").catch(() => []));
-      showModal("Khai báo / phân bổ lot & HSD", "Tổng số lượng các lot phải <= tồn hiện có của kho.", `<form id="lot-form"><div class="form-grid">
-        <label class="field">Kho *<select name="warehouseId" required>${selectOptionsHtml(whs, state.selectedWarehouseId, "Chọn kho")}</select></label>
-        <label class="field">Sản phẩm *<select name="productId" required>${selectOptionsHtml(prods, "", "Chọn SP", "id", (p) => `${p.name} (${p.sku})`)}</select></label>
-        <label class="field">Số lot *<input name="lotNumber" required></label>
-        <label class="field">Số lượng *<input name="quantity" type="number" step="any" min="0.01" required></label>
-        <label class="field">Ngày sản xuất<input name="productionDate" type="date"></label>
-        <label class="field">Hạn sử dụng *<input name="expirationDate" type="date" required></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu lot</button></div></form>`);
-      $("#lot-form").addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        try {
-          await api("/api/dms/inventory/lots", { method: "PUT", body: { warehouseId: fd.get("warehouseId"), productId: fd.get("productId"), lines: [{ lotNumber: fd.get("lotNumber"), productionDate: fd.get("productionDate") || null, expirationDate: fd.get("expirationDate"), quantity: Number(fd.get("quantity")) }] } });
-          closeModal(); toast("Đã khai báo lô.", "success"); renderInventoryWorkspace(content);
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    });
-  } else if (state.tab === "minmax") {
-    if (!state.companySettings?.enableMinMaxStockAlert) {
-      region.innerHTML = `<div class="panel"><div class="empty-state"><strong>Tính năng cảnh báo tồn kho tối thiểu/tối đa đang tắt</strong>Vào mục <b>Quản trị hệ thống → Cấu hình công ty</b> và bật tùy chọn <b>Cảnh báo tồn kho tối thiểu/tối đa</b> để sử dụng.</div></div>`;
-      return;
-    }
-    const [rules, alerts] = await Promise.all([
-      api("/api/dms/inventory/min-max-rules").catch(() => []),
-      api("/api/dms/inventory/alerts").catch(() => ({ overMaxAlerts: [], missingRuleAlerts: [] }))
-    ]);
-    if (!isViewActive(content)) return;
-    region.innerHTML = `<div class="stats-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:16px">
-      <article class="stat-card"><div class="stat-top"><span>Vượt ngưỡng tối đa × 1.5</span></div><div class="stat-number">${(alerts.overMaxAlerts || []).length}</div></article>
-      <article class="stat-card"><div class="stat-top"><span>SKU có tồn chưa cài mức tối thiểu</span></div><div class="stat-number">${(alerts.missingRuleAlerts || []).length}</div></article>
-    </div><div id="mm-table"></div>`;
-    const criterionLabels = { Quantity: "Theo số lượng", SkuAmount: "Theo giá trị sản phẩm", WarehouseValue: "Theo tổng giá trị kho" };
-    renderDataTable($("#mm-table"), {
-      rows: normalizeArray(rules),
-      columns: [["criterionType", "Tiêu chí", (r) => escapeHtml(t(criterionLabels[r.criterionType] || r.criterionType || "—"))], ["minValue", "Tối thiểu"], ["maxValue", "Tối đa"], ["effectiveFrom", "Từ ngày"], ["effectiveTo", "Đến ngày"], ["isActive", "Trạng thái"]]
-    });
-    $("#btn-inv-create-rule")?.addEventListener("click", async () => {
-      const prods = normalizeArray(await api("/api/dms/products?onlyTemplates=false&onlyCombos=false").catch(() => []));
-      if (!isViewActive(content)) return;
-      const today = formatDateInput(new Date());
-      showModal("Thêm ngưỡng tồn kho tối thiểu/tối đa", "", `<form id="mm-form"><div class="form-grid">
-        <label class="field">NPP (để trống = tất cả)<select name="distributorId">${selectOptionsHtml(dists, "", "Tất cả NPP")}</select></label>
-        <label class="field">Sản phẩm (để trống = tất cả)<select name="productId">${selectOptionsHtml(prods, "", "Tất cả SKU", "id", (p) => `${p.name} (${p.sku})`)}</select></label>
-        <label class="field">Tiêu chí<select name="criterionType"><option value="Quantity">Theo số lượng</option><option value="SkuAmount">Theo giá trị sản phẩm</option><option value="WarehouseValue">Theo tổng giá trị kho</option></select></label>
-        <label class="field">Từ ngày<input name="effectiveFrom" type="date" value="${today}" required></label>
-        <label class="field">Mức tối thiểu *<input name="minValue" type="number" step="any" min="0" value="10" required></label>
-        <label class="field">Mức tối đa *<input name="maxValue" type="number" step="any" min="0" value="100" required></label>
-      </div><div class="form-error" id="modal-error"></div><div class="modal-actions"><button class="button" type="button" data-action="close-modal">Hủy</button><button class="button button-primary" type="submit">Lưu ngưỡng</button></div></form>`);
-      $("#mm-form").addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        const fd = new FormData(ev.currentTarget);
-        try {
-          await api("/api/dms/inventory/min-max-rules", { method: "POST", body: { distributorId: fd.get("distributorId") || null, productId: fd.get("productId") || null, criterionType: fd.get("criterionType"), minValue: Number(fd.get("minValue")), maxValue: Number(fd.get("maxValue")), effectiveFrom: fd.get("effectiveFrom"), isActive: true } });
-          closeModal(); toast("Đã lưu ngưỡng Min/Max.", "success"); renderInventoryWorkspace(content);
-        } catch (e) { $("#modal-error").textContent = e.message; }
-      });
-    });
-  }
-}
-
 // 5. VISITS & MCP
 async function renderVisitsWorkspace(content, pageId = "visits") {
   setBreadcrumbs("Viếng thăm & MCP");

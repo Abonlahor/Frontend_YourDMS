@@ -116,6 +116,8 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 
 **Gate:** xuất/nhập kho có quy đổi ĐVT đúng; FEFO đúng lô; chế độ tập đoàn chỉ xem.
 
+**Kết quả (2026-12-12):** hoàn tất, báo cáo [PHASE_3E_INVENTORY.md](./PHASE_3E_INVENTORY.md). Người dùng chốt trong thread Phase 3e, khác đề xuất ban đầu ở mục quyết định: (1) **làm luôn Serial/bảo hành** vì database đã có dữ liệu, thêm cột về sau rủi ro hơn; (2) phiếu nhập thủ công từ web bắt buộc lô/HSD (phương án A), phiếu `Api` vẫn tự sinh lô; (3) **làm luôn trường tùy chỉnh cho Kho**. DB chỉ thêm cột NULL và bảng mới. Việc chưa xong đã chép sang Phase 3i và Phase 4.
+
 ---
 
 ## Phase 3f — Slice Mạng lưới và lực lượng bán hàng
@@ -196,6 +198,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 1.2c → Phase 3: state riêng theo màn hình. Tiến độ: đã chuyển Sản phẩm, Bảng giá (bộ lọc), NPP, Chuỗi, Điểm bán; mỗi slice 3c–3h chuyển màn của mình, 3i chuyển phần còn lại và gỡ state chung.
 - Phase 3a: form chỉ đọc trong popup ở chế độ tập đoàn phải khai báo `data-allow-in-group`; rà toàn bộ khi gỡ state chung.
 - Phase 3d: bảng "Cấu hình quy trình đơn Sell-out" trong Cài đặt công ty (`views-crm-admin.js`, gọi `GET/PUT /api/dms/order-workflow-steps`) chưa chuyển state riêng, chưa có lỗi tại field; thuộc màn `company-settings`. Tiến độ state riêng: thêm Đơn sell-in, Đơn sell-out, Phê duyệt (yêu cầu và luồng DOA).
+- Phase 3e: tiến độ state riêng thêm màn Kho & tồn kho (6 tab) và tab ĐVT/quy đổi của màn Sản phẩm. Quản trị trường tùy chỉnh (`company-settings`) đã có entity Kho nhưng chưa chuyển state riêng.
 
 **Gate:** `grep state.pageData` trong `public/js/views-*.js` không còn kết quả; toàn bộ test pass.
 
@@ -226,6 +229,13 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3d: `GET /api/dms/orders` lọc, tìm, sắp xếp, phân trang trong bộ nhớ sau khi tải toàn bộ đơn trong phạm vi; `GET /api/approvals/requests?search=` dùng `lower()` (SQLite chỉ hạ chữ ASCII, PostgreSQL đúng), chưa bỏ dấu. Đo tải và chuyển truy vấn khi cần.
 - Phase 3d: chưa kiểm tra trên trình duyệt đơn sell-in, sửa/trả lại/hủy đơn, phiếu duyệt nhiều cấp gặp `409` và tài khoản thiếu `approvals:approve` (đã có test BE/FE); đưa vào bộ E2E.
 - Phase 3d: quy tắc nhập CSV điểm bán dòng `Status = Draft` từ tài khoản không gắn nhân sự (lỗi 422 tại cột Status) chưa có test BE riêng; đưa vào bộ E2E/contract.
+- Phase 3e: database PostgreSQL đang chạy phải chạy `database/postgres/upgrades/20261211_phase3e_inventory.sql` (BE) hoặc EF migration `AddInventorySerialAndWarehouseCustomFields` trước khi triển khai BE mới.
+- Phase 3e: `PUT /api/dms/inventory/lots` nay cần `inventory:update` (trước chỉ cần quyền xem); key lỗi kiểm kê đổi thành `onHandQuantity`/`adjustmentNote`. Cần owner Mobile xác nhận.
+- Phase 3e: phiếu trả hàng chưa hoàn serial về kho (serial đã xuất giữ `Issued`). Backlog, cần người dùng chốt có làm không.
+- Phase 3e: idempotency xuất kho quy đổi kiểm tra theo `StockMovement` đã ghi; hai request đến cùng lúc vẫn có thể cùng chạy (web đã chống bấm trùng). Cân nhắc chỉ mục duy nhất.
+- Phase 3e: `GET /api/dms/inventory` lọc/phân trang trong bộ nhớ; danh sách phiếu nhập chưa phân trang phía server. Đo tải.
+- Phase 3e: ngưỡng min/max chưa sửa/xóa được (BE chưa có API); bảng kho chưa gán loại kho từ web (API `PUT /warehouses/{id}/types` đã có). Backlog.
+- Phase 3e: chưa kiểm tra trên trình duyệt chế độ tập đoàn, tài khoản thiếu `inventory:update`/`inventory:approve`, xuất kho đơn hàng gán serial, khai báo lô và thêm ngưỡng min/max (đã có test FE/BE); đưa vào bộ E2E.
 
 **Quyết định cần người dùng**
 
@@ -248,7 +258,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 | 3b | Hoàn tất | `PHASE_3B_PARTY.md` | |
 | 3c | Hoàn tất | `PHASE_3C_PRICING_PROMO.md` | BE `06c868a`; ĐVT dồn 3e; đo tải giá, phạm vi giá mở, E2E nhập CSV dồn 4 |
 | 3d | Hoàn tất | `PHASE_3D_ORDERS_APPROVALS.md` | BE `b31c8f7` + tìm kiếm phiếu duyệt; Lead dùng stepper dồn 3g; cấu hình quy trình đơn dồn 3i; Mobile xác nhận quyền duyệt, người duyệt theo cấp, đo tải đơn dồn 4 |
-| 3e | Chưa bắt đầu | | |
+| 3e | Hoàn tất | `PHASE_3E_INVENTORY.md` | BE `daa2097`; người dùng chốt làm luôn Serial/bảo hành và trường tùy chỉnh Kho; state riêng màn còn lại dồn 3i; migration Postgres, quyền khai báo lô, serial phiếu trả hàng, đo tải, E2E dồn 4 |
 | 3f | Chưa bắt đầu | | |
 | 3g | Chưa bắt đầu | | |
 | 3h | Chưa bắt đầu | | |

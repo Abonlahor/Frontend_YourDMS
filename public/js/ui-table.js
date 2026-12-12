@@ -227,9 +227,10 @@ function canUserAccessTrash(trashResource, explicitPermResource = "") {
 
 const DELETE_ACTION_IDS = ["delete", "del-uom", "del-conv", "delete-wa", "cancel"];
 // Phase 3b: "submit-doa" (gửi duyệt điểm bán nháp) và "coverage" (vùng phủ NPP) là thao tác ghi, cần quyền update của màn hình.
-const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register", "submit-doa", "coverage"];
+// Phase 3e: "adjust-stock" (điều chỉnh kiểm kê) cần quyền update; "post-receipt" (ghi tăng tồn từ phiếu nhập) cần quyền approve như BE.
+const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register", "submit-doa", "coverage", "adjust-stock"];
 // Phase 3d: "decision" (quyết định phiếu DOA) cần quyền approve, ẩn ở chế độ tập đoàn.
-const APPROVE_ACTION_IDS = ["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver", "decision"];
+const APPROVE_ACTION_IDS = ["approve", "review", "return-ord", "issue-wh", "start-dlv", "deliver", "decision", "post-receipt"];
 
 function isActionAllowedByPermission(actId, permKey) {
   // Chế độ xem toàn tập đoàn chỉ đọc: ẩn sửa, xóa, duyệt với mọi người dùng (BE trả 409 nếu vẫn gửi).

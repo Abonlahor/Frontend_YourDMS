@@ -1027,7 +1027,8 @@ async function renderCompanySettings(content) {
 // 7. DYNAMIC ROLES & PERMISSION MATRIX
 const CUSTOM_FIELD_ENTITY_OPTIONS = [
   { value: "product", label: "Sản phẩm" },
-  { value: "outlet", label: "Điểm bán" }
+  { value: "outlet", label: "Điểm bán" },
+  { value: "warehouse", label: "Kho" }
 ];
 
 const CUSTOM_FIELD_TYPE_OPTIONS = [
@@ -1047,7 +1048,7 @@ async function renderCustomFieldsAdmin(content, region) {
   const canManage = isAdminUser() || hasPermission("settings", "update");
   const entityLabels = Object.fromEntries(CUSTOM_FIELD_ENTITY_OPTIONS.map((x) => [x.value, x.label]));
   const typeLabels = Object.fromEntries(CUSTOM_FIELD_TYPE_OPTIONS.map((x) => [x.value, x.label]));
-  if (!["product", "outlet"].includes(state.filters?.cfEntity)) state.filters = { ...state.filters, cfEntity: "product" };
+  if (!CUSTOM_FIELD_ENTITY_OPTIONS.some((x) => x.value === state.filters?.cfEntity)) state.filters = { ...state.filters, cfEntity: "product" };
   region.innerHTML = `<div class="panel" id="cf-visibility-panel">${loadingPanel()}</div><div id="cf-table-region" style="margin-top:18px">${loadingPanel()}</div>`;
   const visibilityPanel = $("#cf-visibility-panel");
   const tableRegion = $("#cf-table-region");
