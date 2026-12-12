@@ -1,6 +1,6 @@
 # Phase 3i: Slice Quản trị và dọn state toàn cục
 
-Ngày: 2026-12-12. Trạng thái: hoàn tất code và kiểm thử. BE đã commit và push (`e103610`). FE đang chờ người dùng xác nhận trước khi commit.
+Ngày: 2026-12-12. Trạng thái: hoàn tất code và kiểm thử. BE đã commit và push (`e103610`). FE đã commit và push sau khi người dùng xác nhận (`b57f91c`).
 
 ## Tài liệu đã đọc & ràng buộc áp dụng
 
@@ -149,7 +149,7 @@ Người dùng trả lời "đồng ý" cho cả 4 đề xuất:
 | Migration | Thêm cột `SalesReturnLines.SerialNumbersJson` (nullable). Database Postgres đang chạy phải chạy `database/postgres/upgrades/20261212_phase3i_sales_return_serials.sql` hoặc EF migration `AddSalesReturnLineSerials` trước khi triển khai BE mới. |
 | Idempotency | Không thêm thao tác cần `Idempotency-Key`. Duyệt phiếu trả lặp lại vẫn bị chặn theo trạng thái phiếu như trước. Web chống bấm trùng mọi thao tác ghi ở màn quản trị và min/max. |
 | Contract test | `AdminInventoryPhase3iTests.cs` (BE), `admin-state-slice.test.js` (FE). Contract test payload Mobile cũ/mới dồn Phase 4. |
-| Rollback | Revert commit BE `e103610` và commit FE của phase này. Cột `SerialNumbersJson` để lại không ảnh hưởng (nullable); muốn gỡ hẳn thì chạy `Down` của migration. |
+| Rollback | Revert commit BE `e103610` và commit FE `b57f91c`. Cột `SerialNumbersJson` để lại không ảnh hưởng (nullable); muốn gỡ hẳn thì chạy `Down` của migration. |
 
 ## Phase tiếp theo
 
