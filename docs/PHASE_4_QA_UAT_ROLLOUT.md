@@ -180,3 +180,22 @@ Không còn lỗi P0/P1 mở.
 - Danh sách vai trò, công ty, người dùng phân trang phía server.
 - Xuất CSV quá 5.000 dòng; ẩn tab theo quyền; đo tải bảng giá/đơn hàng/tồn kho/lead với khối lượng lớn trên PostgreSQL.
 - Mobile hiển thị trường tùy chỉnh (repository Mobile).
+
+## 11. Soát lỗi toàn diện sau Phase 4 (2026-12-12)
+
+Tài liệu đã đọc và ràng buộc áp dụng: `CLAUDE.md`, các skill trong `.agents/skills/skill/`, `docs/PHASE_*.md`, `docs/API_MOBILE_COMPATIBILITY.md`, `Main/All_api.md` và `docs/ARCHITECTURE.md` của BE. Không làm tính năng mới; mọi thay đổi API là additive hoặc chỉ đổi hành vi khi có xung đột/ở chế độ tập đoàn.
+
+| Mức | Lỗi | Sửa | Test |
+|---|---|---|---|
+| P1 | PostgreSQL chạy `ReadCommitted`, không có khóa lạc quan: hai request đồng thời duyệt/hủy/trả cùng đơn cộng công nợ hoặc hoàn kho hai lần, xuất kho đồng thời mất cập nhật tồn | BE `b8da0dd`: khóa lạc quan trên cột hệ thống `xmin` (không đổi schema, không cần script), xung đột và vi phạm chỉ mục duy nhất trả `409` | `ConcurrencyConflictTests` (model Npgsql có token, script tạo bảng không có `xmin`, middleware `409`) |
+| P1 | Chế độ tập đoàn chưa chỉ đọc ở BE: tài khoản tập đoàn duyệt, hủy, xuất kho, giao, hoàn thành đơn công ty con, tự hủy đơn quá hạn cho cả tập đoàn | BE `b8da0dd`: `GroupWriteGuardMiddleware` chặn chung (`409`) | `GroupWriteGuardTests` duyệt toàn bộ endpoint ghi với id thật |
+| P1 | Đơn trả lại, gửi lại, xuất kho rồi trả/hủy lần nữa hoàn kho cả vòng trước (tồn 25 thay vì 20); hoàn kho không trả lô, serial | BE `b8da0dd`: tính theo số đã xuất ròng, hoàn lô và serial chưa giao | `OrderRestockAuditTests` |
+| P1 | Trong container Linux (tên máy ngắn, PID 1) `SchedulerLockService` ném lỗi khởi tạo, mọi scheduler nền (xuất báo cáo, chính sách bán hàng, outbox) lỗi liên tục | BE `b8da0dd` | `SchedulerLockOwnerIdTests` |
+| P1 | Proxy `server.js` không chuyển `X-Client-App`: BE bỏ qua kiểm tra quyền truy cập Web, tài khoản không có quyền Web vẫn dùng được web qua proxy | `server.js` chuyển tiếp `x-client-app` | `tests/server-proxy.test.js` |
+| P2 | Proxy bỏ `Content-Disposition`: tệp xuất báo cáo mất tên do BE đặt | `server.js` trả lại header | `tests/server-proxy.test.js` |
+| P2 | Lọc chấm công dùng mốc ngày UTC: mất lượt chấm công 0h–7h sáng ở Việt Nam, lệch so với Dashboard | `views-field-force.js` dùng giờ địa phương | E2E |
+| P3 | Ô "Hiệu lực từ" khi thiết lập bảng giá mặc định là giờ UTC (lệch 7 giờ); tên tệp CSV lấy ngày UTC | `views-commerce.js`, `ui-table.js` dùng giờ địa phương | E2E |
+
+Kết quả: FE `npm test` 199/199, BE `dotnet test` 112/112, E2E 52/52 (Chromium + Firefox, BE `b8da0dd`).
+
+Còn mở, ghi nhận không sửa trong đợt này: `POST /api/dms/orders/auto-cancel-expired` vẫn cho vai trò RSM/ASM/SS chạy theo tên vai trò (không qua ma trận quyền) và hủy đơn quá hạn của cả công ty, không theo phạm vi địa bàn; đây là hủy theo chính sách công ty mà job nền cũng làm, cần người dùng quyết định có chuyển sang quyền `orders.sellout.cancel` hay không.

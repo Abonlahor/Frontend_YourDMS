@@ -78,3 +78,28 @@ test("server proxies province/ward and distributor endpoints to backend API", as
     await closeServer(mockBackend);
   }
 });
+
+test("proxy chuyển tiếp X-Client-App và header phạm vi sang BE, trả lại Content-Disposition cho tệp tải về", async () => {
+  let received = null;
+  const mockBackend = http.createServer((req, res) => {
+    received = req.headers;
+    res.writeHead(200, { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=\"bao-cao.csv\"" });
+    res.end("a,b");
+  });
+  const apiBaseUrl = await listenServer(mockBackend);
+  const appServer = createAppServer({ apiBaseUrl });
+  const feUrl = await listenServer(appServer);
+  try {
+    const res = await fetch(`${feUrl}/api/dms/data-transfer/outlets/export`, {
+      headers: { "X-Client-App": "web", "X-Company-Id": "11111111-1111-1111-1111-111111111111", Authorization: "Bearer t" }
+    });
+    assert.equal(res.status, 200);
+    assert.equal(received["x-client-app"], "web");
+    assert.equal(received["x-company-id"], "11111111-1111-1111-1111-111111111111");
+    assert.equal(received.authorization, "Bearer t");
+    assert.equal(res.headers.get("content-disposition"), "attachment; filename=\"bao-cao.csv\"");
+  } finally {
+    await closeServer(appServer);
+    await closeServer(mockBackend);
+  }
+});

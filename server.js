@@ -34,7 +34,8 @@ async function proxyApi(request, response, requestUrl, apiBaseUrl) {
   }
 
   const headers = {};
-  for (const name of ["accept", "authorization", "content-type", "x-company-id", "x-company-group-id", "idempotency-key"]) {
+  // X-Client-App phải tới BE: thiếu header này BE coi request không phải từ Web và bỏ qua kiểm tra quyền truy cập Web (CanAccessWebPortal).
+  for (const name of ["accept", "authorization", "content-type", "x-client-app", "x-company-id", "x-company-group-id", "idempotency-key"]) {
     if (request.headers[name]) headers[name] = request.headers[name];
   }
 
@@ -47,10 +48,14 @@ async function proxyApi(request, response, requestUrl, apiBaseUrl) {
       signal: AbortSignal.timeout(30000)
     });
 
-    response.writeHead(upstreamResponse.status, {
+    const responseHeaders = {
       "Content-Type": upstreamResponse.headers.get("content-type") || "application/json; charset=utf-8",
       "Cache-Control": "no-store"
-    });
+    };
+    // Giữ tên tệp tải về (xuất báo cáo, CSV) do BE đặt.
+    const contentDisposition = upstreamResponse.headers.get("content-disposition");
+    if (contentDisposition) responseHeaders["Content-Disposition"] = contentDisposition;
+    response.writeHead(upstreamResponse.status, responseHeaders);
     if (request.method === "HEAD" || upstreamResponse.status === 204) {
       return response.end();
     }

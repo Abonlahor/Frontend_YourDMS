@@ -913,7 +913,9 @@ async function renderProductsAndPrices(content, pageId = "products") {
         return toast(e.message || t("Không tải được danh mục sản phẩm."), "error");
       }
       if (!isViewActive(content)) return;
-      const nowIso = new Date().toISOString().slice(0, 16);
+      // Giá trị mặc định của ô datetime-local là giờ địa phương (toISOString là giờ UTC, lệch 7 giờ ở Việt Nam).
+      const nowLocal = new Date();
+      const nowIso = `${formatDateInput(nowLocal)}T${String(nowLocal.getHours()).padStart(2, "0")}:${String(nowLocal.getMinutes()).padStart(2, "0")}`;
       const initRegionId = priceView.filters.regionId || "";
       const initAreaList = getFilteredAreas(initRegionId);
       const skuRowsHtml = prods.map((p) => `

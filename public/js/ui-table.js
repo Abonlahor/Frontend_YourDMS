@@ -1,4 +1,4 @@
-import { $, escapeHtml, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state, toast, hasPermission, isAdminUser, isGroupContext, getCompanyNameById, isAbortError, isNetworkError } from "./core.js";
+import { $, escapeHtml, formatDateInput, getActiveCurrencies, getDefaultCurrencyCode, getValue, formatValue, statusBadge, api, normalizeArray, resolveActorDisplayName, showModal, state, toast, hasPermission, isAdminUser, isGroupContext, getCompanyNameById, isAbortError, isNetworkError } from "./core.js";
 import { t } from "./i18n.js";
 import { applyPermissionGuard } from "./permission-guard.js";
 
@@ -178,7 +178,7 @@ export function exportTableRowsCsv(selectedRows, activeColumns, fileNamePrefix =
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${fileNamePrefix}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `${fileNamePrefix}-${formatDateInput(new Date())}.csv`;
     document.body?.appendChild?.(a);
     a.click?.();
     a.remove?.();

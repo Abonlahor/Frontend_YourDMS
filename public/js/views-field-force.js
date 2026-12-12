@@ -692,8 +692,9 @@ async function renderAttendanceAndWorkPlans(content) {
       const loadTicket = beginViewLoad(content, "loadAttendance");
       try {
         const params = buildListQuery(view, {
-          from: new Date(`${view.filters.from}T00:00:00Z`).toISOString(),
-          to: new Date(`${view.filters.to}T23:59:59Z`).toISOString(),
+          // Khoảng ngày người dùng chọn theo giờ địa phương như Dashboard (mốc UTC làm mất lượt chấm công 0h–7h sáng ở Việt Nam).
+          from: new Date(`${view.filters.from}T00:00:00`).toISOString(),
+          to: new Date(`${view.filters.to}T23:59:59.999`).toISOString(),
           employeeId: view.filters.employeeId
         });
         params.delete("sortBy");
