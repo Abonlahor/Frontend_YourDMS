@@ -225,6 +225,11 @@ async function renderPage() {
   // Mỗi lần render dùng khung trang mới; request của màn hình cũ không ghi đè được màn hình hiện tại.
   const { view: content } = mountPageView(host);
   try {
+    // Phase 4: màn hình ghi phần đầu trang (nút tạo/thiết lập) đồng bộ trước lần `await` đầu tiên; microtask này chạy
+    // ngay sau phần đồng bộ đó để gỡ nút ghi không đủ quyền, tránh nút hiện chớp nhoáng trong lúc dữ liệu đang tải.
+    queueMicrotask(() => {
+      if (isViewActive(content)) applyPermissionGuard(content, { lockForms: false });
+    });
     return await renderPageContent(content);
   } catch (error) {
     // Màn hình cũ bị hủy khi người dùng chuyển trang: bỏ qua, không phát sinh lỗi chưa xử lý.

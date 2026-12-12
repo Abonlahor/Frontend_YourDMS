@@ -1,0 +1,14 @@
+{
+  "name": "yourdms-frontend-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bộ kiểm thử E2E trình duyệt cho YourDMS Frontend (Playwright), tách khỏi package gốc",
+  "scripts": {
+    "test": "playwright test",
+    "test:chromium": "playwright test --project=chromium",
+    "install-browsers": "playwright install chromium firefox"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
+  }
+}

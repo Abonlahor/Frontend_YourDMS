@@ -3,3 +3,9 @@
 # Tệp cục bộ của Claude Code (worktree tạm, cấu hình riêng máy)
 .claude/worktrees/
 .claude/settings.local.json
+
+# Bộ E2E Playwright (tests/e2e): gói, kết quả chạy, báo cáo
+tests/e2e/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/
+tests/e2e/.auth/

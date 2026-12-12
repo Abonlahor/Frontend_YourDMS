@@ -2113,3 +2113,20 @@ body.sidebar-collapsed .user-card { justify-content: center; padding: 10px 0 0; 
 .audit-timeline-item small { color: var(--muted); font-size: 12px; }
 .audit-timeline-item p { margin: 4px 0 0; font-size: 12px; }
 .order-lock-reason { margin: 0 0 12px; }
+
+/* ===== Phase 4: sửa tràn ngang trên mobile (phát hiện bởi E2E bố cục 375px) ===== */
+@media (max-width: 620px) {
+  /* Topbar: nhường chỗ cho ô chọn công ty, ngôn ngữ và nút giao diện; logo công ty đã có trong ô chọn và sidebar. */
+  .topbar { gap: 6px; }
+  .topbar-left { min-width: 0; flex: 1 1 0; }
+  .topbar-right { flex: 0 1 auto; gap: 4px; }
+  .topbar-company-box { display: none !important; }
+  .company-switcher, .company-switcher select { max-width: 118px; }
+  .lang-select { max-width: 92px; padding: 0 6px; }
+  .theme-trigger { gap: 0; padding: 0 9px; }
+  /* Form một cột: phần tử con không được nở theo nội dung dài (logo picker, bảng con). */
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .form-grid > * { min-width: 0; }
+  .form-grid > .field { grid-template-columns: minmax(0, 1fr); }
+  .theme-controls, .theme-section { min-width: 0; }
+}

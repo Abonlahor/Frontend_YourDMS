@@ -1820,7 +1820,8 @@ async function renderUsersPage(content) {
         }],
         ["isActive", "Trạng thái", (r) => `<span class="badge ${r.isActive !== false ? "badge-success" : "badge-neutral"}">${r.isActive !== false ? "Hoạt động" : "Ngưng hoạt động"}</span>`]
       ],
-      actions: [{ id: "edit-perms", label: "Cấu hình quyền" }]
+      // Chế độ tập đoàn chỉ xem: ẩn nút cấu hình quyền (popup vẫn tự chuyển chỉ xem nếu mở bằng cách khác).
+      actions: [{ id: "edit-perms", label: "Cấu hình quyền", hidden: isGroupContext() }]
     });
   }
 

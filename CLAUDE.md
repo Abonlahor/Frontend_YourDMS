@@ -17,6 +17,7 @@ Hướng dẫn bắt buộc cho Claude khi làm việc trong repository này. Đ
   - Request **GET** tự gắn tín hiệu hủy của phiên render trang (`mountPageView`); request bị hủy ném lỗi `isAbortError()` không có thông báo, `toast()` bỏ qua thông báo rỗng. Request dùng chung toàn app (context, điều hướng, cache) truyền `{ pageScoped: false }`. Không tự gắn tín hiệu hủy cho POST/PUT/PATCH/DELETE.
 - **Đa ngôn ngữ:** `public/js/i18n.js` (`t()`), tiếng Việt là ngôn ngữ gốc, có tiếng Anh.
 - **Test:** `node:test` + `node:assert/strict`, DOM giả lập tại `tests/helpers/dom-shim.js`. `tests/package.json` khai báo `"type": "module"` riêng cho thư mục test.
+- **E2E (Phase 4):** Playwright trong `tests/e2e` (có `package.json` và `node_modules` riêng, đã gitignore), Chromium + Firefox, tự khởi động BE `backend_YourDMS` trên SQLite tạm có dữ liệu mẫu và FE cổng 3999. Tài khoản kiểm thử ở `tests/e2e/fixtures/accounts.mjs`.
 
 ## 2. Cấu trúc thư mục
 
@@ -32,6 +33,7 @@ public/js/ui-table.js     Bảng dữ liệu và component dùng chung
 public/js/views-*.js      Màn hình theo domain
 public/js/i18n.js         Bản dịch
 tests/*.test.js           Kiểm thử
+tests/e2e/                E2E Playwright (specs/, helpers/, fixtures/, scripts/start-backend.mjs, scripts/load-test.mjs)
 docs/                     Kế hoạch tái cấu trúc, báo cáo phase, tương thích Mobile
 docs/brd/                 Tài liệu BRD gốc
 .agents/skills/skill/     Skill PO, BA/doc-first, Tester, UI/UX, BE-Mobile
@@ -85,6 +87,15 @@ npm start            # hoặc npm run dev (watch mode)
 
 Lưu ý: `npm test` hiện chưa import `public/app.js` và chưa khởi động `server.js`, nên bước 1 và bước 3 là bắt buộc, không được bỏ qua.
 
+Sửa giao diện hoặc luồng nghiệp vụ thì chạy thêm bộ E2E (cần .NET SDK và repo BE; dừng BE/FE đang chiếm cổng 5080/3999 trước):
+
+```powershell
+cd tests/e2e
+npm install; npm run install-browsers   # lần đầu
+npm test                                 # Chromium + Firefox
+npx playwright test --project=chromium specs/visual.spec.mjs --update-snapshots   # khi đổi giao diện có chủ đích
+```
+
 ## 6. Quy trình làm việc
 
 - Thay đổi lớn trên nhiều file: lập kế hoạch chi tiết, liệt kê các file sẽ sửa và chờ người dùng xác nhận trước khi chỉnh sửa code.
@@ -110,6 +121,6 @@ Các lệnh dưới đây do **người dùng gõ** trong khung chat; Claude kh�
 - Trong `views-*.js`, sau mỗi `await` trên đường tải dữ liệu (mở form, tải chi tiết) phải có `if (!isViewActive(content)) return;` trước khi ghi DOM, gắn sự kiện, mở modal hoặc cập nhật `state`. Hàm `load*` mở lượt tải ở dòng đầu bằng `const loadTicket = beginViewLoad(content, "<tên loader>");`, truyền `{ signal: loadTicket.signal }` cho GET và kiểm tra `if (!loadTicket.isCurrent()) return;` sau `await`. Test `tests/view-stale-write-guard.test.js` chặn loader thiếu các bước này.
 - Tải lại context sau thao tác quản trị dùng `reloadWorkspaceContext()` và dừng render khi nhận `false`; không gọi trần `await loadCompaniesAndSettings();`.
 - Việc còn mở sau Phase 1.2 (3 quyết định group data scope; state riêng theo màn hình chuyển sang Phase 3): xem `docs/PHASE_1_CONTEXT_SECURITY.md`.
-- **Phase hiện tại: Phase 3i hoàn tất (slice Quản trị và dọn state toàn cục; `state` không còn trường danh sách dùng chung, test `tests/admin-state-slice.test.js` chặn dùng lại); tiếp theo Phase 4 (QA, UAT và rollout)**. Thứ tự, phạm vi, việc dồn và quyết định của mọi phase còn lại (3c → 3i, 4) nằm trong `docs/PHASE_ROADMAP.md`; mỗi phase một luồng riêng, việc chưa xong phải chép vào mục "Việc dồn từ phase trước" của phase nhận và cập nhật bảng theo dõi cuối tài liệu đó. Xem thêm mục "Trạng thái hiện tại" trong `docs/PO_RESTRUCTURE_PLAN.md`, `docs/PHASE_3_FE_FOUNDATION.md`, `docs/PHASE_3B_PARTY.md`, `docs/PHASE_3C_PRICING_PROMO.md`, `docs/PHASE_3D_ORDERS_APPROVALS.md`, `docs/PHASE_3E_INVENTORY.md`, `docs/PHASE_3F_FIELD_FORCE.md`, `docs/PHASE_3G_CRM.md`, `docs/PHASE_3H_REPORTS_AUTOMATION.md` và `docs/PHASE_3I_ADMIN_STATE.md`. Dashboard, Tổng quan nhân viên, Báo cáo quản trị ở `views-dashboard-reports.js`; biểu đồ dashboard đọc `GET /reports/sales-daily`; xuất báo cáo cần quyền `export`. Màn tồn kho nằm ở `public/js/views-inventory.js` (kể cả tab ĐVT của màn Sản phẩm); Nhân sự & KPI, Chấm công, Viếng thăm & MCP, POSM nằm ở `public/js/views-field-force.js`; Liên hệ, Điểm bán tiềm năng, Hóa đơn điện tử, Tin nhắn nằm ở `public/js/views-crm.js` (màn Phê duyệt và Quản trị vẫn ở `views-crm-admin.js`). Kênh/Chuỗi ẩn theo cờ trường "Kênh" của điểm bán qua `channelDisplayConfig`/`filterChannelColumns` (`ui-table.js`), không thêm nhãn GT/MT cứng mới. Quy trình nhiều bước dùng `workflowStepperHtml`/`auditTimelineHtml`, thao tác ghi chống bấm trùng bằng `createActionGuard` (`ui-table.js`). Form dài dùng vùng làm việc trong trang `openPageWorkspace()` (`ui-table.js`) thay cho popup. Điểm bán nháp chỉ tạo và gửi duyệt trên Mobile, web không có chức năng này.
+- **Phase hiện tại: Phase 4 (QA, UAT và rollout) hoàn tất phần kiểm thử**: E2E 52/52, BE `1cd667a`; còn mở xác nhận owner Mobile, vai trò nhân viên bán hàng thiếu `work-plans:view`/`visit-plans:view`, chạy thử trên Postgres thật và backlog; xem `docs/PHASE_4_QA_UAT_ROLLOUT.md`. Phase 3i trước đó: `state` không còn trường danh sách dùng chung, test `tests/admin-state-slice.test.js` chặn dùng lại. Thứ tự, phạm vi, việc dồn và quyết định của mọi phase còn lại (3c → 3i, 4) nằm trong `docs/PHASE_ROADMAP.md`; mỗi phase một luồng riêng, việc chưa xong phải chép vào mục "Việc dồn từ phase trước" của phase nhận và cập nhật bảng theo dõi cuối tài liệu đó. Xem thêm mục "Trạng thái hiện tại" trong `docs/PO_RESTRUCTURE_PLAN.md`, `docs/PHASE_3_FE_FOUNDATION.md`, `docs/PHASE_3B_PARTY.md`, `docs/PHASE_3C_PRICING_PROMO.md`, `docs/PHASE_3D_ORDERS_APPROVALS.md`, `docs/PHASE_3E_INVENTORY.md`, `docs/PHASE_3F_FIELD_FORCE.md`, `docs/PHASE_3G_CRM.md`, `docs/PHASE_3H_REPORTS_AUTOMATION.md`, `docs/PHASE_3I_ADMIN_STATE.md` và `docs/PHASE_4_QA_UAT_ROLLOUT.md`. Dashboard, Tổng quan nhân viên, Báo cáo quản trị ở `views-dashboard-reports.js`; biểu đồ dashboard đọc `GET /reports/sales-daily`; xuất báo cáo cần quyền `export`. Màn tồn kho nằm ở `public/js/views-inventory.js` (kể cả tab ĐVT của màn Sản phẩm); Nhân sự & KPI, Chấm công, Viếng thăm & MCP, POSM nằm ở `public/js/views-field-force.js`; Liên hệ, Điểm bán tiềm năng, Hóa đơn điện tử, Tin nhắn nằm ở `public/js/views-crm.js` (màn Phê duyệt và Quản trị vẫn ở `views-crm-admin.js`). Kênh/Chuỗi ẩn theo cờ trường "Kênh" của điểm bán qua `channelDisplayConfig`/`filterChannelColumns` (`ui-table.js`), không thêm nhãn GT/MT cứng mới. Quy trình nhiều bước dùng `workflowStepperHtml`/`auditTimelineHtml`, thao tác ghi chống bấm trùng bằng `createActionGuard` (`ui-table.js`). Form dài dùng vùng làm việc trong trang `openPageWorkspace()` (`ui-table.js`) thay cho popup. Điểm bán nháp chỉ tạo và gửi duyệt trên Mobile, web không có chức năng này.
 - Mọi màn hình dùng state riêng `getViewState()` trong `public/js/view-state.js`; từ Phase 3i `state` không còn `pageData`, `pageNumber`, `pageSize`, `search`, `sortBy`, `sortDir`, `status`, `filters` (chỉ giữ `state.tab`/`state.territoryTab` chọn tab), `withDeletedQuery` nhận cờ thùng rác từ `view.filters.showDeleted`; nút ghi trên trang khai báo `data-perm`/`data-write-action`; popup ở chế độ tập đoàn tự chuyển chỉ xem qua `showModal`. Xong mỗi phase thì báo cáo kết quả; **chỉ commit/push sau khi người dùng xác nhận**.
 - Cây làm việc `backend_YourDMS` có thể chứa thay đổi dở của người khác: không sửa/commit các file đó; khi cây không build được, kiểm thử trên bản sao `HEAD` + thay đổi của mình và chỉ stage đúng hunk của mình.

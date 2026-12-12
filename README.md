@@ -24,6 +24,7 @@ Responsive bilingual (Vietnamese / English) Web Portal for the **YourDMS v2 (Mul
 > - [Phase 3g — Slice CRM](./docs/PHASE_3G_CRM.md)
 > - [Phase 3h — Slice Báo cáo và Tự động hóa](./docs/PHASE_3H_REPORTS_AUTOMATION.md)
 > - [Phase 3i — Slice Quản trị và dọn state toàn cục](./docs/PHASE_3I_ADMIN_STATE.md)
+> - [Phase 4 — QA, UAT và rollout](./docs/PHASE_4_QA_UAT_ROLLOUT.md)
 > - [Lộ trình các phase còn lại (3c → 4)](./docs/PHASE_ROADMAP.md)
 
 ## Requirements
@@ -88,6 +89,7 @@ Desktop uses the collapsible sidebar, Bento Executive shell, uniform `Plus Jakar
 ## Chạy & kiểm thử local
 - Chạy FE local: `npm start` (port mặc định `3000`, proxy `/api/*` tới `API_BASE_URL`).
 - Chạy unit & integration test FE (`node --test`): `npm test`.
+- Bộ E2E trình duyệt (Phase 4, Playwright, Chromium + Firefox) nằm ở `tests/e2e` với `package.json` riêng, không ảnh hưởng `npm start`/Docker: `cd tests/e2e; npm install; npm run install-browsers; npm test` (tự khởi động BE `backend_YourDMS` trên SQLite tạm có dữ liệu mẫu và FE cổng 3999; đặt `BACKEND_DIR` nếu repo BE ở chỗ khác). Đo tải: `node scripts/load-test.mjs` khi BE đang chạy. Chi tiết, kết quả và kế hoạch rollout: [PHASE_4_QA_UAT_ROLLOUT.md](./docs/PHASE_4_QA_UAT_ROLLOUT.md).
 - Kiểm tra sức khỏe container trên Linux: `GET /healthz`.
 - Quy ước gọi API theo màn hình (Phase 1.2):
   - `api()` tự gắn tín hiệu hủy của phiên render cho request **GET**; chuyển trang hoặc mở lại màn hình sẽ hủy request cũ ở tầng mạng. Request POST/PUT/PATCH/DELETE không bị hủy.
