@@ -1,6 +1,6 @@
 # Phase 3h — Slice Báo cáo và Tự động hóa
 
-Ngày: 2026-12-12. Trạng thái: hoàn tất code và kiểm thử. BE đã commit và push (`8d67cd9`); FE chờ người dùng xác nhận để commit/push.
+Ngày: 2026-12-12. Trạng thái: hoàn tất code và kiểm thử. BE đã commit và push (`8d67cd9`); FE đã commit và push sau khi người dùng xác nhận (`e2a8930`).
 
 ## Tài liệu đã đọc & ràng buộc áp dụng
 
@@ -79,7 +79,7 @@ Người dùng trả lời "chốt" cho cả 5 đề xuất:
 | Migration | Không thay đổi DB. |
 | Idempotency | Không thêm thao tác ghi mới; web chống bấm trùng thao tác tự động hóa. |
 | Contract test | `ReportingAutomationPhase3hTests.cs` (BE), `reports-automation-slice.test.js` (FE). Contract test payload Mobile cũ/mới dồn Phase 4. |
-| Rollback | Revert commit BE `8d67cd9` và commit FE; không có dữ liệu cần dọn. |
+| Rollback | Revert commit BE `8d67cd9` và commit FE `e2a8930`; không có dữ liệu cần dọn. |
 
 ## Phase tiếp theo
 

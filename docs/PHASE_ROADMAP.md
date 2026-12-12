@@ -282,6 +282,6 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 | 3e | Hoàn tất | `PHASE_3E_INVENTORY.md` | BE `daa2097`; người dùng chốt làm luôn Serial/bảo hành và trường tùy chỉnh Kho; state riêng màn còn lại dồn 3i; migration Postgres, quyền khai báo lô, serial phiếu trả hàng, đo tải, E2E dồn 4 |
 | 3f | Hoàn tất | `PHASE_3F_FIELD_FORCE.md` | BE `7676a1b`; tách `views-field-force.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận work-plans/check-in, đo tải tìm kiếm, E2E, tên cấp địa bàn và đổi tên GT/MT dồn 4 |
 | 3g | Hoàn tất | `PHASE_3G_CRM.md` | BE `b134653`, FE `4c01d37`; tách `views-crm.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận quyền ghi CRM và hành vi lead, đo tải tìm kiếm CRM, tích hợp hóa đơn điện tử, E2E dồn 4 |
-| 3h | Hoàn tất | `PHASE_3H_REPORTS_AUTOMATION.md` | BE `8d67cd9`; FE chờ người dùng xác nhận commit; state riêng màn còn lại và quyền xuất CSV khác dồn 3i; báo cáo hợp nhất tập đoàn, saved view, ngày theo múi giờ cho lưới sell-out/dataset, đo tải, Mobile xác nhận quyền xuất, E2E dồn 4 |
+| 3h | Hoàn tất | `PHASE_3H_REPORTS_AUTOMATION.md` | BE `8d67cd9`, FE `e2a8930`; state riêng màn còn lại và quyền xuất CSV khác dồn 3i; báo cáo hợp nhất tập đoàn, saved view, ngày theo múi giờ cho lưới sell-out/dataset, đo tải, Mobile xác nhận quyền xuất, E2E dồn 4 |
 | 3i | Chưa bắt đầu | | |
 | 4 | Chưa bắt đầu | | |
