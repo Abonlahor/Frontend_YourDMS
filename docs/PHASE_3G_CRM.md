@@ -1,6 +1,6 @@
 # Phase 3g — Slice CRM
 
-Ngày: 2026-12-12. Trạng thái: hoàn tất code và kiểm thử. BE đã commit và push (`b134653`); FE chờ người dùng xác nhận trước khi commit/push.
+Ngày: 2026-12-12. Trạng thái: hoàn tất code và kiểm thử. BE đã commit và push (`b134653`); FE đã commit và push sau khi người dùng xác nhận (`4c01d37`).
 
 ## Tài liệu đã đọc & ràng buộc áp dụng
 
