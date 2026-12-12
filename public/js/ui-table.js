@@ -229,7 +229,8 @@ const DELETE_ACTION_IDS = ["delete", "del-uom", "del-conv", "delete-wa", "cancel
 // Phase 3b: "submit-doa" (gửi duyệt điểm bán nháp) và "coverage" (vùng phủ NPP) là thao tác ghi, cần quyền update của màn hình.
 // Phase 3e: "adjust-stock" (điều chỉnh kiểm kê) cần quyền update; "post-receipt" (ghi tăng tồn từ phiếu nhập) cần quyền approve như BE.
 // Phase 3f: gán điểm bán vào tuyến, phân công nhân sự, check-out viếng thăm và ngừng kế hoạch MCP cần quyền update.
-const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register", "submit-doa", "coverage", "adjust-stock", "route-outlets", "assign-employee", "checkout", "deactivate-plan"];
+// Phase 3g: viếng thăm, chuyển đổi và đánh dấu thất bại lead cần quyền update (BE bắt buộc leads:update).
+const UPDATE_ACTION_IDS = ["edit", "edit-uom", "edit-company", "calc-promo", "apply-promo", "register", "submit-doa", "coverage", "adjust-stock", "route-outlets", "assign-employee", "checkout", "deactivate-plan", "visit", "convert", "lost"];
 // Phase 3f: tạo phiên bản KPI, thêm báo cáo công tác và check-in nhanh từ lịch dự kiến tạo bản ghi mới, cần quyền create.
 const CREATE_ACTION_IDS = ["kpi-version", "work-plan-report", "quick-checkin"];
 // Phase 3d: "decision" (quyết định phiếu DOA) cần quyền approve, ẩn ở chế độ tập đoàn.

@@ -94,11 +94,11 @@
    - `GET /api/dms/kpi-configurations/variables`, `/metrics`, `GET/POST /api/dms/kpi-configurations`, `POST /api/dms/kpi-configurations/{id}/versions`
    - `GET /api/dms/reports/team-kpis`, `/overview`, `/orders`, `/sales-out-grid`, `/birthdays`, `/leads`, `/maps/attendance`, `/maps/sales`, `/maps/visits`
 8. **CRM, DOA, Hóa đơn, Truyền thông & Kiểm toán**:
-   - `GET/POST/PUT/DELETE /api/crm/contacts`
-   - `GET/POST/PUT/DELETE /api/crm/leads`, `POST /{id}/visit`, `POST /{id}/lost`, `POST /{id}/convert`
+   - `GET/POST/PUT/DELETE /api/crm/contacts` (Phase 3g: ghi cần `contacts:create/update/delete`, nhân sự chưa gán quyền tường minh nào giữ hành vi cũ, tập đoàn `409`; web phân trang, tìm, sắp xếp phía server)
+   - `GET/POST/PUT/DELETE /api/crm/leads`, `POST /{id}/visit`, `POST /{id}/lost`, `POST /{id}/convert` (Phase 3g: ghi cần quyền `leads:*`, viếng thăm/thất bại/chuyển đổi cần `leads:update`; `GET` thêm `search`, `sortBy`/`sortDir`, `stage=Lost` để xem lead thất bại; `POST`/`PUT` không đặt được giai đoạn `PendingConversion`/`Converted`/`Lost`; chuyển đổi gửi lại khi phiếu còn chờ trả `200` kèm phiếu đang có; phiếu bị từ chối trả lead về `Visited`/`New`. Chi tiết lead đọc `GET /api/approvals/requests/{approvalRequestId}` khi có quyền `approvals:view`)
    - `GET/POST/DELETE /api/approvals/workflows`, `GET/POST /api/approvals/requests` (Phase 3d: web gửi `page`, `pageSize`, `search`, `status`, `documentType`), `POST /api/approvals/requests/{id}/decision` (Phase 3d: bắt buộc quyền `approvals:approve`; web gửi `expectedStep`, BE trả `409` khi phiếu đã sang cấp khác)
-   - `GET/POST /api/invoices/electronic`, `POST /{id}/issue` (`501`)
-   - `GET/POST /api/communications/messages`, `GET /api/communications/logs`
+   - `GET/POST /api/invoices/electronic`, `POST /{id}/issue` (`501`) (Phase 3g: `GET` thêm `search`, `status`; `POST` cần `invoices:create`, `issue` cần `invoices:update`; web phân trang phía server, nút phát hành giữ tắt)
+   - `GET/POST /api/communications/messages`, `GET /api/communications/logs` (Phase 3g: `GET /messages` thêm `search`, `channel`, `status`; `GET /logs` thêm `status`, `search`; `POST /messages` cần `communications:create`; web phân trang phía server)
    - `GET /api/audit` (`entityType`, `entityId`, `actor`, `from`, `to`; theo dõi `oldValue` / `newValue`)
 9. **Báo cáo Động (.xlsx), Hàng đợi Xuất & Menu Động Đa Cấp**:
    - `GET /api/dms/report-templates/datasets`, `/sample-xlsx`, `GET/DELETE /api/dms/report-templates`, `/{id}`

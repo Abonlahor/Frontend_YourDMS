@@ -163,6 +163,8 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 
 **Gate:** chuyển đổi Lead tạo đúng điểm bán qua phê duyệt; chế độ tập đoàn chỉ xem.
 
+**Kết quả (2026-12-12):** hoàn tất, báo cáo [PHASE_3G_CRM.md](./PHASE_3G_CRM.md). Người dùng đồng ý cả 5 đề xuất: (1) ghi CRM cần quyền Tạo/Sửa/Xóa của tài nguyên, viếng thăm/thất bại/chuyển đổi lead cần `leads:update`, nhân sự chưa gán quyền tường minh nào giữ hành vi cũ; (2) giai đoạn hệ thống của lead chỉ đổi qua nghiệp vụ; (3) chuyển đổi gửi lại khi đang chờ duyệt trả `200` kèm phiếu đang có; (4) phiếu bị từ chối trả lead về `Visited`/`New`; (5) nút phát hành hóa đơn điện tử giữ tắt, tích hợp thật để Phase 4. BE `b134653`; 4 màn tách sang `views-crm.js`. Gate chuyển đổi qua phê duyệt có test BE (từ chối rồi gửi lại, duyệt tạo điểm bán); chưa kiểm tra trên trình duyệt với BE thật (dồn Phase 4). Việc chưa xong đã chép sang Phase 3i và Phase 4.
+
 ---
 
 ## Phase 3h — Slice Báo cáo và Tự động hóa
@@ -202,6 +204,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3d: bảng "Cấu hình quy trình đơn Sell-out" trong Cài đặt công ty (`views-crm-admin.js`, gọi `GET/PUT /api/dms/order-workflow-steps`) chưa chuyển state riêng, chưa có lỗi tại field; thuộc màn `company-settings`. Tiến độ state riêng: thêm Đơn sell-in, Đơn sell-out, Phê duyệt (yêu cầu và luồng DOA).
 - Phase 3e: tiến độ state riêng thêm màn Kho & tồn kho (6 tab) và tab ĐVT/quy đổi của màn Sản phẩm. Quản trị trường tùy chỉnh (`company-settings`) đã có entity Kho nhưng chưa chuyển state riêng.
 - Phase 3f: tiến độ state riêng thêm Địa bàn (3 cấp và phân công phường), Tuyến, Nhân sự & KPI (3 tab), Chấm công & lịch công tác, Kế hoạch MCP & viếng thăm (3 tab), POSM. `state.territoryTab` và `state.tab` vẫn dùng để chọn tab (giống các màn trước); gỡ khi dọn state chung.
+- Phase 3g: tiến độ state riêng thêm Liên hệ, Điểm bán tiềm năng, Hóa đơn điện tử, Tin nhắn & tích hợp (2 tab, `views-crm.js`). Màn Tin nhắn vẫn dùng `state.tab` để chọn tab. Quyền ghi kèm hành vi cũ (`TenantContext.HasWriteOrLegacyAsync`, BE) mới áp dụng cho CRM; rà các màn quản trị còn ghi không kiểm tra quyền khi chuyển màn.
 
 **Gate:** `grep state.pageData` trong `public/js/views-*.js` không còn kết quả; toàn bộ test pass.
 
@@ -242,6 +245,10 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 - Phase 3f (quyết định 4): `GET /api/dms/work-plans` nay cần `work-plans:view` (trước không kiểm tra quyền); check-in gửi lại cùng `clientReferenceId` trả `200` kèm lượt cũ, check-out lặp hợp lệ trả `200` thay vì `409`. Cần owner Mobile xác nhận.
 - Phase 3f: tìm kiếm ở danh sách viếng thăm, kế hoạch MCP, POSM, chấm công tìm nhân sự/điểm bán trong bộ nhớ trên các công ty đang xem; đo tải với công ty nhiều điểm bán. Hai request check-in cùng mã đến cùng lúc vẫn có thể cùng chạy: cân nhắc chỉ mục duy nhất `(CompanyId, EmployeeId, ClientReferenceId)`.
 - Phase 3f: chưa kiểm tra trên trình duyệt với BE thật 6 màn Địa bàn, Tuyến, Nhân sự & KPI, Chấm công, Viếng thăm & MCP, POSM; công ty ngành ẩn Kênh (Dược phẩm), tài khoản thiếu quyền ghi, chế độ tập đoàn (đã có test FE/BE); đưa vào bộ E2E.
+- Phase 3g (quyết định 1 và 2): ghi CRM (liên hệ, lead, hóa đơn, tin nhắn) nay cần quyền Tạo/Sửa/Xóa (tài khoản có ma trận quyền nhưng thiếu quyền nhận `403`, nhân sự chưa gán quyền giữ hành vi cũ); `PUT` lead không đổi được giai đoạn hệ thống, `title` rỗng trả `400`; chuyển đổi gửi lại trả `200`. Cần owner Mobile xác nhận.
+- Phase 3g: tìm kiếm lead, liên hệ, hóa đơn, tin nhắn, nhật ký tích hợp lọc trong bộ nhớ; form lead/chuyển đổi đọc NPP, địa bàn, tuyến, nhân sự không phân trang. Đo tải. Hai request chuyển đổi cùng lúc vẫn có thể cùng tạo phiếu (web đã chống bấm trùng): cân nhắc khóa theo lead.
+- Phase 3g (quyết định 5): tích hợp nhà cung cấp hóa đơn điện tử thật (VNPT, Viettel, MISA...) là backlog; nút phát hành giữ tắt khi BE trả `501`. Lọc liên hệ theo loại cần tham số BE mới (backlog).
+- Phase 3g: chưa kiểm tra trên trình duyệt với BE thật 4 màn CRM, chuyển đổi lead qua phê duyệt nhiều cấp, tài khoản thiếu quyền ghi, chế độ tập đoàn, công ty ngành ẩn Kênh (đã có test FE/BE); đưa vào bộ E2E.
 - Phase 3f (quyết định 2 và 3 của người dùng): đổi tên kênh GT/MT theo ngành và tên cấp địa bàn cấu hình được (thay Vùng/Miền/Địa bàn cố định) là backlog, chỉ làm khi có công ty thật cần, additive theo `MASTER_DATA_TARGET.md`.
 
 **Quyết định cần người dùng**
@@ -267,7 +274,7 @@ Lý do thứ tự: theo "Thứ tự vertical slice" trong `PO_RESTRUCTURE_PLAN.m
 | 3d | Hoàn tất | `PHASE_3D_ORDERS_APPROVALS.md` | BE `b31c8f7` + tìm kiếm phiếu duyệt; Lead dùng stepper dồn 3g; cấu hình quy trình đơn dồn 3i; Mobile xác nhận quyền duyệt, người duyệt theo cấp, đo tải đơn dồn 4 |
 | 3e | Hoàn tất | `PHASE_3E_INVENTORY.md` | BE `daa2097`; người dùng chốt làm luôn Serial/bảo hành và trường tùy chỉnh Kho; state riêng màn còn lại dồn 3i; migration Postgres, quyền khai báo lô, serial phiếu trả hàng, đo tải, E2E dồn 4 |
 | 3f | Hoàn tất | `PHASE_3F_FIELD_FORCE.md` | BE `7676a1b`; tách `views-field-force.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận work-plans/check-in, đo tải tìm kiếm, E2E, tên cấp địa bàn và đổi tên GT/MT dồn 4 |
-| 3g | Chưa bắt đầu | | |
+| 3g | Hoàn tất | `PHASE_3G_CRM.md` | BE `b134653`; tách `views-crm.js`; state riêng màn còn lại dồn 3i; Mobile xác nhận quyền ghi CRM và hành vi lead, đo tải tìm kiếm CRM, tích hợp hóa đơn điện tử, E2E dồn 4 |
 | 3h | Chưa bắt đầu | | |
 | 3i | Chưa bắt đầu | | |
 | 4 | Chưa bắt đầu | | |

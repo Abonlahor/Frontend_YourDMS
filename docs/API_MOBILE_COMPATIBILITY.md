@@ -88,6 +88,10 @@ Mỗi thay đổi API phải ghi:
 | 3f | `GET /api/dms/visit-plans` | Thêm `search`; dòng thêm tên nhân sự, tên/mã điểm bán. | Additive. |
 | 3f | `GET /api/dms/attendance` | Thêm `search`; dòng thêm `employeeName`, `employeeNumber`. | Additive. |
 | 3f | `GET /api/dms/posm` | Thêm `search`; dòng thêm `outletCode`. | Additive. |
+| 3g | `POST/PUT/DELETE /api/crm/contacts`, `/api/crm/leads`, `POST /leads/{id}/visit|lost|convert`, `POST /api/invoices/electronic`, `POST /{id}/issue`, `POST /api/communications/messages` | Bắt buộc quyền Tạo/Sửa/Xóa của tài nguyên (viếng thăm, thất bại, chuyển đổi lead cần `leads:update`); tài khoản nhân sự chưa gán quyền tường minh nào giữ hành vi cũ; chế độ tập đoàn `409`. Người dùng chốt 2026-12-12. | **Đổi hành vi:** tài khoản có ma trận quyền nhưng thiếu quyền ghi CRM nhận `403` (trước không kiểm tra). Cần owner Mobile xác nhận (theo dõi ở Phase 4). |
+| 3g | `POST/PUT /api/crm/leads` | Không đặt được giai đoạn hệ thống `PendingConversion`/`Converted`/`Lost` (tạo mới về `New`, sửa giữ giai đoạn hiện tại); `PUT` kiểm tra `title`, `score`, `probability`, `contactId` như `POST` (`400`). | **Đổi hành vi:** client gửi giai đoạn hệ thống không còn đổi được giai đoạn; client sửa lead với `title` rỗng nhận `400`. |
+| 3g | `POST /api/crm/leads/{id}/convert` | Lead đang chờ duyệt với phiếu còn `Pending` trả `200` `{ lead, approval }` của phiếu đó, không tạo phiếu thứ hai. Phiếu bị từ chối trả lead về `Visited`/`New`, gửi lại được. | Có lợi cho retry offline; client đọc `approval` như cũ. |
+| 3g | `GET /api/crm/leads`, `GET /api/invoices/electronic`, `GET /api/communications/messages`, `GET /api/communications/logs` | Thêm `search`, `sortBy`/`sortDir`; lead thêm lọc `stage=Lost`; hóa đơn thêm `status`; tin nhắn thêm `channel`, `status`; nhật ký thêm `status`. | Additive; không gửi `page` vẫn là mảng. |
 
 ## Thay đổi contract đang chờ quyết định
 
