@@ -59,7 +59,8 @@ Kết quả cuối: **52/52 đạt** (28 Chromium, 24 Firefox), BE và database 
   3. Danh sách vốn phân trang giữ dạng `{ total, page, pageSize, items }`: điểm bán, điểm bán nháp, đơn hàng.
   4. Nhân viên bán hàng không gửi `X-Company-Id` dùng công ty trong token; gửi công ty ngoài phạm vi bị chặn.
 - Hành vi payload mới/cũ của từng API đã đổi có test riêng từ Phase 3c–3i (check-in/check-out `clientReferenceId`, gửi lại nháp, `expectedStep`, serial trả hàng…).
-- **Phát hiện cần owner Mobile và nghiệp vụ xác nhận (P1 trước triển khai):** vai trò mẫu "Nhân viên bán hàng GT" (`SR`) không có `work-plans:view` và `visit-plans:view`, nên sau Phase 3f nhân viên này nhận `403` khi đọc kế hoạch công tác và tần suất viếng thăm (thấy trong smoke). Nếu vai trò thật cấu hình giống vậy, app Mobile sẽ không tải được lịch MCP. Script `backend_YourDMS/database/postgres/upgrades/20261212_phase4_role_audit.sql` (chỉ đọc) liệt kê các vai trò bị ảnh hưởng bởi mọi thay đổi quyền Phase 3d–3i để bổ sung quyền trước khi triển khai.
+- **Phát hiện (P1, đã xử lý theo quyết định người dùng, xem dưới):** vai trò mẫu "Nhân viên bán hàng GT" (`SR`) không có `work-plans:view` và `visit-plans:view`, nên sau Phase 3f nhân viên này nhận `403` khi đọc kế hoạch công tác và tần suất viếng thăm (thấy trong smoke). Nếu vai trò thật cấu hình giống vậy, app Mobile sẽ không tải được lịch MCP. Script `backend_YourDMS/database/postgres/upgrades/20261212_phase4_role_audit.sql` (chỉ đọc) liệt kê các vai trò bị ảnh hưởng bởi mọi thay đổi quyền Phase 3d–3i để bổ sung quyền trước khi triển khai.
+- **Quyết định người dùng (2026-12-12): nhân viên xem lịch của chính mình, SS trở lên xem lịch của nhân viên cấp dưới.** Cây quản lý của BE (`DmsAccess`) đã giới hạn phạm vi đúng như vậy (SR chỉ thấy bản thân, SS/ASM/RSM/KAM thấy cấp dưới), nên chỉ cần cấp quyền xem. BE `bf5a503`: vai trò mẫu SR, MT_PG, SS, ASM, MT_KAM có `work-plans:view`/`visit-plans:view`; script sửa dữ liệu `20261212_phase4_schedule_view_permissions.sql` cấp hai quyền này cho mọi vai trò ghi viếng thăm trên database đang chạy (chạy lại an toàn, rollback theo `CreatedBy = 'phase4-schedule-view'`); test `LichLamViec_NhanVienChiXemLichCuaMinh_SsXemLichNhanVienCapDuoi` (nhân viên chỉ thấy lịch mình, xem lịch đồng nghiệp `403`, SS thấy lịch cấp dưới). BE 91/91.
 - Các điểm "Cần owner Mobile xác nhận" trong `API_MOBILE_COMPATIBILITY.md` vẫn mở vì chưa có owner/repository Mobile thật để đối chiếu (mục 7).
 
 ### Báo cáo tương thích cho thay đổi BE trong Phase 4 (`1cd667a`)
@@ -111,7 +112,7 @@ Chưa đo (backlog đo tải): bảng giá, đơn hàng, tồn kho, lead với k
    1. `database/postgres/upgrades/20261211_phase2_industry_custom_fields.sql` (**mới bổ sung ở Phase 4**: trước đây Phase 2 chưa có script, database cũ thiếu `Outlets.CustomFieldsJson`, `DmsProducts.CustomFieldsJson`, `CompanySettings.IndustryProfileCode`, `CompanySettings.FieldVisibilityJson`)
    2. `20261211_phase3e_inventory.sql`
    3. `20261212_phase3i_sales_return_serials.sql`
-3. Chạy `20261212_phase4_role_audit.sql`, bổ sung quyền cho vai trò bị liệt kê (đặc biệt người duyệt thiếu `approvals:approve`, nhân viên thị trường thiếu `work-plans:view`/`visit-plans:view`).
+3. Chạy `20261212_phase4_role_audit.sql`, bổ sung quyền cho vai trò bị liệt kê (đặc biệt người duyệt thiếu `approvals:approve`, nhân viên thị trường thiếu `work-plans:view`/`visit-plans:view` thì chạy `20261212_phase4_schedule_view_permissions.sql`).
 4. Triển khai BE mới, kiểm tra `/health`, `/readyz`.
 5. Triển khai FE mới, kiểm tra `/healthz`, chạy smoke UAT (mục 7) với 1 tài khoản mỗi persona.
 6. Theo dõi 24 giờ: tỷ lệ `403`/`409`/`5xx` theo endpoint, phản hồi từ người dùng Mobile.
@@ -143,7 +144,7 @@ Bước UAT bắt buộc phía người dùng: chạy 3 script nâng cấp trên
 |---|---|---|
 | P1 | Tìm kiếm viếng thăm/tần suất/POSM trả `500` khi từ khóa khớp hơn 32.766 điểm bán | Đã sửa (BE `1cd667a`) |
 | P1 | Database Postgres cũ thiếu cột Phase 2 vì chưa có script nâng cấp | Đã bổ sung script |
-| P1 (cần quyết định) | Vai trò nhân viên bán hàng mẫu thiếu `work-plans:view`/`visit-plans:view`, nhận `403` sau Phase 3f | Mở: rà vai trò thật bằng script, owner Mobile/nghiệp vụ xác nhận |
+| P1 | Vai trò nhân viên bán hàng mẫu thiếu `work-plans:view`/`visit-plans:view`, nhận `403` sau Phase 3f | Đã sửa theo quyết định "nhân viên xem lịch của chính mình, SS trở lên xem lịch của nhân viên cấp dưới" (BE `bf5a503`, script cấp quyền cho database đang chạy) |
 | P2 | Nút ghi ở đầu trang (ví dụ "Thiết lập bảng giá") hiện trong lúc trang tải với tài khoản thiếu quyền, chỉ bị gỡ khi tải xong | Đã sửa: áp guard ngay sau khi render phần đầu trang (`public/app.js`) |
 | P2 | Mobile 375px tràn ngang 84px ở mọi trang (topbar) và 273px ở Cấu hình công ty | Đã sửa (`public/styles.css`) |
 | P2 | Xuất CSV điểm bán (và các thực thể dùng `Take(5000)`) chỉ trả 5.000 dòng đầu, không báo người dùng | Mở, backlog: thông báo giới hạn hoặc chuyển sang hàng đợi xuất |
@@ -152,20 +153,20 @@ Bước UAT bắt buộc phía người dùng: chạy 3 script nâng cấp trên
 | P3 | Tài khoản thiếu quyền vẫn thấy tab gọi API bị `403` (ví dụ KAM: kế hoạch công tác, NPP; nhân viên bán hàng: nhân sự, tần suất) | Mở, backlog: ẩn tab theo quyền |
 | P3 | Ô chọn ngôn ngữ trên mobile 375px bị cắt chữ ("Tiếng Việ…") | Mở, chấp nhận được |
 
-Không còn lỗi P0. Còn một P1 cần quyết định (vai trò thiếu quyền xem kế hoạch).
+Không còn lỗi P0/P1 mở.
 
 ## 9. Gate release
 
 | Tiêu chí | Kết quả |
 |---|---|
 | Smoke | Đạt: 7 persona, 508 màn, Chromium + Firefox |
-| Regression | Đạt: FE `npm test` 198/198, BE `dotnet test` 90/90, E2E 52/52 |
+| Regression | Đạt: FE `npm test` 198/198, BE `dotnet test` 91/91, E2E 52/52 |
 | Security/RBAC | Đạt: ẩn nút theo quyền, BE `403` khi gọi thẳng, group context không cấp quyền ghi, đúng một header phạm vi |
 | Mobile compatibility | Đạt phần contract test; **chưa đạt phần xác nhận owner Mobile** (không có repository Mobile thật của BE này) |
-| Defect P0/P1 mở | 0 P0; 1 P1 cần quyết định nghiệp vụ trước triển khai |
+| Defect P0/P1 mở | 0 P0, 0 P1 |
 | Postgres thật | Chưa chạy (quyết định 2): bước UAT phía người dùng |
 
-**Kết luận gate:** chưa nghiệm thu release, vì theo SKILL_PO/SKILL_Tester còn 1 defect P1 mở (vai trò thiếu quyền xem kế hoạch), chưa có xác nhận owner Mobile và UAT trên Postgres thật. Phần kiểm thử tự động của Phase 4 đã hoàn tất.
+**Kết luận gate:** không còn defect P0/P1 mở; chưa nghiệm thu release vì chưa có xác nhận owner Mobile và UAT trên Postgres thật (gồm chạy script cấp quyền xem lịch). Phần kiểm thử tự động của Phase 4 đã hoàn tất.
 
 ## 10. Backlog (ghi lại, không làm trong Phase 4)
 
